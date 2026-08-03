@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Turso.Data</RootNamespace>
+    <Description>ADO.NET provider for Turso/libSQL (Hrana protocol over HTTP). Lower-level data access layer for Turso.EntityFrameworkCore.</Description>
+    <PackageTags>turso;libsql;entity-framework-core;ado.net;database</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Authors>TursoEntityFrameworkCore Contributors</Authors>
+    <RepositoryUrl>https://github.com/TursoEntityFrameworkCore/Turso.EntityFrameworkCore</RepositoryUrl>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Turso.EntityFrameworkCore</RootNamespace>
+    <Description>Entity Framework Core 10 provider for Turso/libSQL. Leverages the Hrana protocol via Turso.Data and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
+    <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Authors>TursoEntityFrameworkCore Contributors</Authors>
+    <RepositoryUrl>https://github.com/TursoEntityFrameworkCore/Turso.EntityFrameworkCore</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Turso.Data\Turso.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
+  </ItemGroup>
+
+</Project>

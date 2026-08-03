@@ -1,0 +1,53 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.DotSettings
+*.DotSettings.user
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+**/packages/*
+!**/packages/build/
+.vs/
+*.log
+
+# JetBrains Rider
+.idea/
+*.sln.DotSettings.user
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reasonix / AI agent configs — local only
+reasonix.toml
+AGENT.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.reasonix/
+.claude/
+.gemini/
+.cursor/
+.codex/
+.windsurf/
+.aider/
+**/skills/
+**/SKILL.md
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.local.json
+appsettings.*.local.json
+secrets.json
+*.pem
+*.key
