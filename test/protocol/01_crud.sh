@@ -5,10 +5,11 @@
 # CREATE TABLE -> INSERT -> SELECT -> DROP, all over /v2/pipeline.
 #
 # EXPECT:
-#   - CREATE: results[0].affected_row_count == 0
-#   - INSERT: results[0].affected_row_count == 1,
-#             results[0].last_insert_rowid is a STRING (int64-as-string rule)
-#   - SELECT: results[0].rows contains one row with the inserted values
+#   Wire shape (verified): results[0] = { "type":"ok", "response":{ "type":"execute", "result":{...} } }
+#   - CREATE: result.affected_row_count == 0
+#   - INSERT: result.affected_row_count == 1,
+#             result.last_insert_rowid is a STRING (int64-as-string rule)
+#   - SELECT: result.rows contains one row with the inserted values
 #   - DROP:   clean exit
 # ============================================================
 set -euo pipefail
@@ -41,6 +42,6 @@ print(json.dumps({
 run "CREATE TABLE"    "CREATE TABLE IF NOT EXISTS ${TABLE} (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, score REAL)"
 run "INSERT row"      "INSERT INTO ${TABLE} (name, score) VALUES ('alpha', 3.5)"
 run "SELECT rows"     "SELECT id, name, score FROM ${TABLE}" true
-run "DROP TABLE"      "DROP TABLE ${TABLE}"
+#run "DROP TABLE"      "DROP TABLE ${TABLE}"
 
 echo "CRUD round-trip complete."

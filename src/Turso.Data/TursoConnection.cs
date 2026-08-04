@@ -10,6 +10,7 @@ public sealed class TursoConnection : DbConnection
 {
     private string? _connectionString;
     private ConnectionState _state = ConnectionState.Closed;
+    private HranaHttpClient? _client;
 
     public TursoConnection()
     {
@@ -32,22 +33,52 @@ public sealed class TursoConnection : DbConnection
 
     public override ConnectionState State => _state;
 
+    /// <summary>The underlying Hrana client; non-null while the connection is open.</summary>
+    internal HranaHttpClient? Client => _client;
+
     public override void ChangeDatabase(string databaseName)
         => throw new NotSupportedException("ChangeDatabase is not supported by Turso/libSQL.");
 
     public override void Close()
     {
+        _client?.Dispose();
+        _client = null;
         _state = ConnectionState.Closed;
     }
 
     public override void Open()
     {
-        // TODO: Initialize HranaHttpClient and stream (baton)
+        if (_state == ConnectionState.Open)
+        {
+            return;
+        }
+
+        var builder = new TursoConnectionStringBuilder(_connectionString);
+        var server = builder.Server;
+        if (string.IsNullOrEmpty(server))
+        {
+            throw new InvalidOperationException(
+                "The connection string must contain a 'Server' value (e.g. Server=https://<db>-<org>.turso.io).");
+        }
+
+        _client = new HranaHttpClient(server, builder.Token);
         _state = ConnectionState.Open;
     }
 
+    /// <summary>Throws if the connection is not open.</summary>
+    internal void EnsureOpen()
+    {
+        if (_state != ConnectionState.Open || _client is null)
+        {
+            throw new InvalidOperationException("The connection is not open.");
+        }
+    }
+
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
-        => new TursoTransaction(this, isolationLevel);
+    {
+        EnsureOpen();
+        return new TursoTransaction(this, isolationLevel);
+    }
 
     protected override DbCommand CreateDbCommand()
         => new TursoCommand { Connection = this };

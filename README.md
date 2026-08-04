@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Turso.EntityFrameworkCore;
 
 var optionsBuilder = new DbContextOptionsBuilder<BlogDbContext>();
-optionsBuilder.UseTurso("Server=http://localhost:8080");
+optionsBuilder.UseTurso("Server=https://<database>-<organization>.turso.io;Token=<auth-token>");
 
 using var db = new BlogDbContext(optionsBuilder.Options);
 await db.Database.EnsureCreatedAsync();
@@ -59,13 +59,9 @@ See the **[Translation Status](docs/TRANSLATION_STATUS.md)** page for the curren
 
 - .NET 10
 - Entity Framework Core 10
-- A Turso database ([Turso Cloud](https://turso.tech)) or a local libSQL server (`sqld`)
+- A [Turso Cloud](https://turso.tech) database and its auth token
 
-### Running a Local Server
-
-```shell
-docker run -p 8080:8080 -e SQLD_NODE=primary ghcr.io/tursodatabase/libsql-server:latest
-```
+> **Environment:** this project targets **Turso Cloud only** — there is no local `sqld`/Docker workflow.
 
 ## Architecture
 
@@ -109,7 +105,6 @@ Flow: `dev` → `qa` → `pre-prod` → `master`.
 
 - [Turso Documentation](https://docs.turso.tech)
 - [Hrana Protocol Specification](https://docs.turso.tech/reference/hrana)
-- [libSQL Server (sqld)](https://github.com/tursodatabase/libsql)
 
 ## Contributing
 

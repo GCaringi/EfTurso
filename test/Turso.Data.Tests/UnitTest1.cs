@@ -5,16 +5,16 @@ public class TursoConnectionStringBuilderTests
     [Fact]
     public void Parse_ServerOnly_SetsServer()
     {
-        var builder = new TursoConnectionStringBuilder("Server=http://localhost:8080");
-        Assert.Equal("http://localhost:8080", builder.Server);
+        var builder = new TursoConnectionStringBuilder("Server=https://db-org.turso.io");
+        Assert.Equal("https://db-org.turso.io", builder.Server);
     }
 
     [Fact]
     public void Parse_FullConnectionString_ParsesAll()
     {
         var builder = new TursoConnectionStringBuilder(
-            "Server=http://localhost:8080;Token=my-token;Database=test-db");
-        Assert.Equal("http://localhost:8080", builder.Server);
+            "Server=https://db-org.turso.io;Token=my-token;Database=test-db");
+        Assert.Equal("https://db-org.turso.io", builder.Server);
         Assert.Equal("my-token", builder.Token);
         Assert.Equal("test-db", builder.Database);
     }
@@ -22,7 +22,7 @@ public class TursoConnectionStringBuilderTests
     [Fact]
     public void ToString_RoundTrips()
     {
-        var original = "Server=http://localhost:8080;Token=abc123";
+        var original = "Server=https://db-org.turso.io;Token=abc123";
         var builder = new TursoConnectionStringBuilder(original);
         Assert.Equal(original, builder.ToString());
     }
@@ -49,7 +49,7 @@ public class TursoConnectionTests
     [Fact]
     public void ConstructorWithConnectionString_SetsConnectionString()
     {
-        var conn = new TursoConnection("Server=http://localhost:8080");
-        Assert.Equal("Server=http://localhost:8080", conn.ConnectionString);
+        var conn = new TursoConnection("Server=https://db-org.turso.io");
+        Assert.Equal("Server=https://db-org.turso.io", conn.ConnectionString);
     }
 }

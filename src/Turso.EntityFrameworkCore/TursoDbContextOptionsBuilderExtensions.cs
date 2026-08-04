@@ -14,7 +14,7 @@ public static class TursoDbContextOptionsBuilderExtensions
     /// </summary>
     /// <param name="optionsBuilder">The options builder.</param>
     /// <param name="connectionString">
-    /// The Turso connection string (e.g. "Server=http://localhost:8080;Token=...").
+    /// The Turso connection string (e.g. "Server=https://db-org.turso.io;Token=...").
     /// </param>
     /// <returns>The options builder for chaining.</returns>
     public static DbContextOptionsBuilder UseTurso(

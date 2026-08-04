@@ -2,7 +2,7 @@
 # ============================================================
 # 00 — Health check / empty pipeline
 #
-# Verifies that the sqld server answers on /v2/pipeline and that
+# Verifies that the Turso Cloud Hrana server answers on /v2/pipeline and that
 # an empty request returns a fresh stream baton.
 #
 # EXPECT:

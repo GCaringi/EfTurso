@@ -6,16 +6,20 @@ namespace Turso.Data;
 /// <summary>
 /// ADO.NET transaction for Turso/libSQL.
 /// Transactions are modeled by sending BEGIN / COMMIT / ROLLBACK statements
-/// over the same Hrana stream.
+/// over the same Hrana stream (the stream baton is managed by the connection's
+/// <see cref="HranaHttpClient"/>).
 /// </summary>
 public sealed class TursoTransaction : DbTransaction
 {
-    private bool _disposed;
+    private readonly TursoConnection _connection;
+    private bool _completed;
 
     internal TursoTransaction(TursoConnection connection, IsolationLevel isolationLevel)
     {
+        _connection = connection;
         DbConnection = connection;
         IsolationLevel = isolationLevel;
+        Execute("BEGIN");
     }
 
     public override IsolationLevel IsolationLevel { get; }
@@ -24,20 +28,36 @@ public sealed class TursoTransaction : DbTransaction
 
     public override void Commit()
     {
-        // TODO: Send COMMIT via Hrana pipeline
+        Execute("COMMIT");
+        _completed = true;
     }
 
     public override void Rollback()
     {
-        // TODO: Send ROLLBACK via Hrana pipeline
+        Execute("ROLLBACK");
+        _completed = true;
+    }
+
+    private void Execute(string sql)
+    {
+        var client = _connection.Client
+            ?? throw new InvalidOperationException("The connection is not open.");
+        client.ExecuteStmt(sql, null, null, wantRows: false);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        if (disposing && !_completed)
         {
-            // Rollback if not committed
-            _disposed = true;
+            try
+            {
+                // Roll back if the transaction was not committed or rolled back
+                Execute("ROLLBACK");
+            }
+            catch
+            {
+                // Best effort — the stream may already have been closed by the server
+            }
         }
         base.Dispose(disposing);
     }

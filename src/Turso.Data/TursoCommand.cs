@@ -42,19 +42,24 @@ public sealed class TursoCommand : DbCommand
 
     public override void Cancel()
     {
-        // Not supported by Hrana protocol
+        // Hrana over HTTP has no statement cancellation
     }
 
     public override int ExecuteNonQuery()
     {
-        // TODO: Implement via Hrana pipeline
-        return -1;
+        var result = ExecuteCore(wantRows: false);
+        return checked((int)result.AffectedRowCount);
     }
 
     public override object? ExecuteScalar()
     {
-        // TODO: Implement via Hrana pipeline
-        return null;
+        var result = ExecuteCore(wantRows: true);
+        if (result.Rows.Count == 0 || result.Columns.Count == 0)
+        {
+            return null;
+        }
+        var value = result.Rows[0][0];
+        return value is DBNull ? null : value;
     }
 
     public override void Prepare()
@@ -67,7 +72,30 @@ public sealed class TursoCommand : DbCommand
 
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        // TODO: Execute via Hrana pipeline, return TursoDataReader
-        return new TursoDataReader();
+        var result = ExecuteCore(wantRows: true);
+        return new TursoDataReader(result.Columns, result.Rows);
+    }
+
+    private HranaExecuteResult ExecuteCore(bool wantRows)
+    {
+        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
+        connection.EnsureOpen();
+        var client = connection.Client!;
+
+        if (string.IsNullOrWhiteSpace(CommandText))
+        {
+            throw new InvalidOperationException("CommandText is empty.");
+        }
+
+        // Map ADO.NET parameters to Hrana named args (SQL uses :name, @name or $name bindings).
+        var namedArgs = new List<NamedArg>(_parameters.Count);
+        foreach (var parameter in _parameters)
+        {
+            var tursoParameter = (TursoParameter)parameter;
+            var name = (tursoParameter.ParameterName ?? string.Empty).TrimStart('@', ':', '$');
+            namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
+        }
+
+        return client.ExecuteStmt(CommandText, null, namedArgs, wantRows);
     }
 }

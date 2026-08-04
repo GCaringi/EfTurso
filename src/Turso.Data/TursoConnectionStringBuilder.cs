@@ -2,7 +2,7 @@ namespace Turso.Data;
 
 /// <summary>
 /// Parses and builds connection strings for Turso/libSQL.
-/// Expected format: "Server=http://localhost:8080;Token=..."
+/// Expected format: "Server=https://db-org.turso.io;Token=..."
 /// </summary>
 public sealed class TursoConnectionStringBuilder
 {
@@ -19,7 +19,7 @@ public sealed class TursoConnectionStringBuilder
     }
 
     /// <summary>
-    /// The Turso/libSQL server URL (e.g. "http://localhost:8080").
+    /// The Turso/libSQL server URL (e.g. "https://db-org.turso.io").
     /// </summary>
     public string? Server
     {
