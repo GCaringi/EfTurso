@@ -4,63 +4,57 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Turso.EntityFrameworkCore.Infrastructure;
 
 /// <summary>
-/// Options extension for Turso/libSQL.
-/// Registered by <c>UseTurso()</c> on <see cref="DbContextOptionsBuilder"/>.
+/// Options extension for Turso/libSQL, registered by <c>UseTurso()</c> on
+/// <see cref="DbContextOptionsBuilder"/>.
+///
+/// Inherits all relational option plumbing (connection string, command timeout, batch sizes,
+/// migrations history table, ...) from <see cref="RelationalOptionsExtension"/>, exactly like
+/// the Sqlite provider does; the only Turso-specific surface is the service registration in
+/// <see cref="ApplyServices"/>.
 /// </summary>
-public class TursoOptionsExtension : IDbContextOptionsExtension
+public class TursoOptionsExtension : RelationalOptionsExtension
 {
     private DbContextOptionsExtensionInfo? _info;
 
     /// <summary>
-    /// The connection string or server URL for Turso/libSQL.
+    /// Creates a new set of Turso options with default values.
     /// </summary>
-    public string? ConnectionString { get; }
-
-    public TursoOptionsExtension(string? connectionString)
+    public TursoOptionsExtension()
     {
-        ConnectionString = connectionString;
     }
 
-    public DbContextOptionsExtensionInfo Info
+    /// <summary>
+    /// Creates a copy of an existing set of Turso options. Used by <see cref="Clone"/>.
+    /// </summary>
+    protected TursoOptionsExtension(TursoOptionsExtension copyFrom)
+        : base(copyFrom)
+    {
+    }
+
+    /// <inheritdoc />
+    public override DbContextOptionsExtensionInfo Info
         => _info ??= new ExtensionInfo(this);
 
-    public void ApplyServices(IServiceCollection services)
-    {
-        // Register Turso-specific services.
-        // This method is called by EF Core to add the provider's services
-        // to the internal service container.
-        services.AddEntityFrameworkTurso();
-    }
+    /// <inheritdoc />
+    protected override RelationalOptionsExtension Clone()
+        => new TursoOptionsExtension(this);
 
-    public void Validate(IDbContextOptions options)
-    {
-        // Validate that a connection string or server is configured.
-        if (string.IsNullOrWhiteSpace(ConnectionString))
-        {
-            throw new InvalidOperationException(
-                "A connection string must be configured when using UseTurso(). "
-                + "Use UseTurso(connectionString) or set it on DbContext.OnConfiguring.");
-        }
-    }
+    /// <inheritdoc />
+    public override void ApplyServices(IServiceCollection services)
+        => services.AddEntityFrameworkTurso();
 
-    private sealed class ExtensionInfo : DbContextOptionsExtensionInfo
+    private sealed class ExtensionInfo(IDbContextOptionsExtension extension) : RelationalExtensionInfo(extension)
     {
-        public ExtensionInfo(IDbContextOptionsExtension extension)
-            : base(extension) { }
+        private new TursoOptionsExtension Extension
+            => (TursoOptionsExtension)base.Extension;
 
-        public override int GetServiceProviderHashCode() => 0;
+        public override bool IsDatabaseProvider
+            => true;
 
         public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other)
             => other is ExtensionInfo;
 
         public override void PopulateDebugInfo(IDictionary<string, string> debugInfo)
-        {
-            debugInfo["Turso:ConnectionString"] =
-                (Extension is TursoOptionsExtension opts) ? $"{opts.ConnectionString?[..Math.Min(20, opts.ConnectionString?.Length ?? 0)]}..." : "(none)";
-        }
-
-        public override bool IsDatabaseProvider => true;
-
-        public override string LogFragment => "Turso/libSQL";
+            => debugInfo["Turso"] = "1";
     }
 }

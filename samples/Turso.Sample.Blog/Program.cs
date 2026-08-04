@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using Turso.EntityFrameworkCore;
 
 // ============================================================
 // Turso.Sample.Blog — Demo console app for the Turso EF Core provider
@@ -24,24 +23,35 @@ var connectionString = $"Server={server};Token={token}";
 var optionsBuilder = new DbContextOptionsBuilder<BlogDbContext>();
 optionsBuilder.UseTurso(connectionString);
 
-// WARNING: This sample is a placeholder — the Turso EF Core provider
-// is under development. Once the provider is functional (Phase 3),
-// this code will work as shown.
+using var db = new BlogDbContext(optionsBuilder.Options);
+await db.Database.EnsureCreatedAsync();
 
-// using var db = new BlogDbContext(optionsBuilder.Options);
-// await db.Database.EnsureCreatedAsync();
-//
-// var user = await db.Users
-//     .Include(u => u.UserDetail)
-//     .FirstOrDefaultAsync(u => u.Id == 1);
-//
-// Console.WriteLine(user is not null
-//     ? $"Found user: {user.Name}"
-//     : "No user found.");
+// Seed a user (with a detail row) so the smoke query has something to find.
+var seed = new User
+{
+    Name = "Ada Lovelace",
+    Email = "ada@example.com",
+    UserDetail = new UserDetail { Bio = "First programmer.", AvatarUrl = "https://example.com/ada.png" },
+    Posts = [new Post { Title = "Hello Turso", Content = "First post via EF Core!", CreatedAt = DateTime.UtcNow }],
+};
+db.Users.Add(seed);
+await db.SaveChangesAsync();
 
-Console.WriteLine("Turso.Sample.Blog — ready.");
-Console.WriteLine($"Configured for: {server}");
-Console.WriteLine("(Provider implementation in progress — see AGENT_TURSO.md for roadmap)");
+// Canonical smoke test: Include + FirstOrDefaultAsync with navigation properties.
+var user = await db.Users
+    .Include(u => u.UserDetail)
+    .FirstOrDefaultAsync(u => u.Id == seed.Id);
+
+Console.WriteLine(user is not null
+    ? $"Found user: {user.Name} ({user.UserDetail?.Bio ?? "no detail"})"
+    : "No user found.");
+
+var post = await db.Posts
+    .OrderByDescending(p => p.CreatedAt)
+    .FirstOrDefaultAsync();
+Console.WriteLine(post is not null
+    ? $"Latest post: {post.Title}"
+    : "No posts found.");
 
 public class BlogDbContext : DbContext
 {

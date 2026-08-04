@@ -1,74 +1,58 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Turso.EntityFrameworkCore.Infrastructure;
 
 /// <summary>
-/// Database creator for Turso/libSQL. Currently a minimal wrapper
-/// that delegates to the Sqlite database creator since we inherit the
-/// Sqlite migrations SQL generator.
+/// Database creator for Turso/libSQL.
 ///
-/// TODO: Implement properly once the provider is wired up.
+/// A Turso Cloud database always exists (it is created via the dashboard/CLI), so
+/// <see cref="Exists"/> is always <see langword="true"/> and <see cref="Create"/> is a no-op.
+/// <c>EnsureCreated</c> therefore only creates the model's tables (and the migrations history
+/// table) when the remote database does not have any tables yet.
 /// </summary>
-public class TursoDatabaseCreator : IRelationalDatabaseCreator
+public class TursoDatabaseCreator : RelationalDatabaseCreator
 {
-    public bool CanConnect() => true;
-    public bool Exists() => true;
+    private readonly IRawSqlCommandBuilder _rawSqlCommandBuilder;
 
-    public bool HasTables()
+    /// <summary>
+    /// Creates a new Turso database creator.
+    /// </summary>
+    public TursoDatabaseCreator(
+        RelationalDatabaseCreatorDependencies dependencies,
+        IRawSqlCommandBuilder rawSqlCommandBuilder)
+        : base(dependencies)
+        => _rawSqlCommandBuilder = rawSqlCommandBuilder;
+
+    /// <inheritdoc />
+    public override void Create()
     {
-        // TODO: Query sqlite_master or equivalent via Hrana
-        return false;
+        // The remote database already exists; there is nothing to create.
     }
 
-    public void Create() { }
-    public void Delete() { }
+    /// <inheritdoc />
+    public override bool Exists()
+        => true;
 
-    public void CreateTables() { }
-
-    public Task<bool> CanConnectAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(true);
-
-    public Task<bool> ExistsAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(true);
-
-    public Task<bool> HasTablesAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(false);
-
-    public Task CreateAsync(CancellationToken cancellationToken = default)
+    /// <inheritdoc />
+    public override bool HasTables()
     {
-        Create();
-        return Task.CompletedTask;
+        var count = (long)_rawSqlCommandBuilder
+            .Build("SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL;")
+            .ExecuteScalar(
+                new RelationalCommandParameterObject(
+                    Dependencies.Connection,
+                    null,
+                    null,
+                    Dependencies.CurrentContext.Context,
+                    Dependencies.CommandLogger,
+                    CommandSource.Migrations))!;
+
+        return count != 0;
     }
 
-    public Task DeleteAsync(CancellationToken cancellationToken = default)
-    {
-        Delete();
-        return Task.CompletedTask;
-    }
-
-    public Task CreateTablesAsync(CancellationToken cancellationToken = default)
-    {
-        CreateTables();
-        return Task.CompletedTask;
-    }
-
-    public bool EnsureCreated()
-    {
-        CreateTables();
-        return true;
-    }
-
-    public Task<bool> EnsureCreatedAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(EnsureCreated());
-
-    public bool EnsureDeleted()
-    {
-        Delete();
-        return true;
-    }
-
-    public Task<bool> EnsureDeletedAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(EnsureDeleted());
-
-    public string GenerateCreateScript() => string.Empty;
+    /// <inheritdoc />
+    public override void Delete()
+        => throw new NotSupportedException(
+            "A Turso Cloud database cannot be deleted from the provider. Use the Turso Cloud dashboard or CLI to delete it.");
 }
