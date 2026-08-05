@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data.Common;
+using System.Globalization;
 
 namespace Turso.Data;
 
@@ -35,30 +36,33 @@ public sealed class TursoDataReader : DbDataReader
     public override int RecordsAffected => -1;
     public override int VisibleFieldCount => FieldCount;
 
-    public override bool GetBoolean(int ordinal) => (bool)this[ordinal];
-    public override byte GetByte(int ordinal) => (byte)this[ordinal];
+    public override bool GetBoolean(int ordinal) => Convert.ToBoolean(this[ordinal], CultureInfo.InvariantCulture);
+    public override byte GetByte(int ordinal) => Convert.ToByte(this[ordinal], CultureInfo.InvariantCulture);
     public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         => throw new NotSupportedException();
 
-    public override char GetChar(int ordinal) => (char)this[ordinal];
+    public override char GetChar(int ordinal) => Convert.ToChar(this[ordinal], CultureInfo.InvariantCulture);
     public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
         => throw new NotSupportedException();
 
     public override string GetDataTypeName(int ordinal) => GetFieldType(ordinal).Name;
 
-    public override DateTime GetDateTime(int ordinal) => (DateTime)this[ordinal];
-    public override decimal GetDecimal(int ordinal) => (decimal)this[ordinal];
-    public override double GetDouble(int ordinal) => (double)this[ordinal];
+    public override DateTime GetDateTime(int ordinal) => DateTime.Parse(
+        Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
+        DateTimeStyles.RoundtripKind);
+    public override decimal GetDecimal(int ordinal) => Convert.ToDecimal(this[ordinal], CultureInfo.InvariantCulture);
+    public override double GetDouble(int ordinal) => Convert.ToDouble(this[ordinal], CultureInfo.InvariantCulture);
 
     public override IEnumerator GetEnumerator() => _rows[_position].GetEnumerator();
 
     public override Type GetFieldType(int ordinal) => this[ordinal].GetType();
 
-    public override float GetFloat(int ordinal) => (float)this[ordinal];
-    public override Guid GetGuid(int ordinal) => (Guid)this[ordinal];
-    public override short GetInt16(int ordinal) => (short)this[ordinal];
-    public override int GetInt32(int ordinal) => (int)this[ordinal];
-    public override long GetInt64(int ordinal) => (long)this[ordinal];
+    public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
+    public override Guid GetGuid(int ordinal) => Guid.Parse(
+        Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!);
+    public override short GetInt16(int ordinal) => Convert.ToInt16(this[ordinal], CultureInfo.InvariantCulture);
+    public override int GetInt32(int ordinal) => Convert.ToInt32(this[ordinal], CultureInfo.InvariantCulture);
+    public override long GetInt64(int ordinal) => Convert.ToInt64(this[ordinal], CultureInfo.InvariantCulture);
     public override string GetName(int ordinal) => _columns[ordinal];
 
     public override int GetOrdinal(string name)

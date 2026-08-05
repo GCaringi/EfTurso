@@ -37,8 +37,11 @@ public class TursoDatabaseCreator : RelationalDatabaseCreator
     /// <inheritdoc />
     public override bool HasTables()
     {
+        // sqlite_% entries (sqlite_sequence, sqlite_stat1, ...) are system tables that always
+        // exist on Turso Cloud, so they must not count as "user tables" or EnsureCreated would
+        // skip schema creation. Same filter as the built-in SQLite provider.
         var count = (long)_rawSqlCommandBuilder
-            .Build("SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL;")
+            .Build("SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL AND \"name\" NOT LIKE 'sqlite_%';")
             .ExecuteScalar(
                 new RelationalCommandParameterObject(
                     Dependencies.Connection,
