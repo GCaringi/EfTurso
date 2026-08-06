@@ -12,4 +12,10 @@
     <ProjectReference Include="..\..\src\Turso.EntityFrameworkCore\Turso.EntityFrameworkCore.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Design-time only: enables `dotnet ef migrations add` / `dotnet ef database update`
+         against the sample context (PrivateAssets=all keeps it out of consumers). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" PrivateAssets="all" />
+  </ItemGroup>
+
 </Project>

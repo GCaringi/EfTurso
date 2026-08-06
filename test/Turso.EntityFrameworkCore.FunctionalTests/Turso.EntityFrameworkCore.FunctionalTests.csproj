@@ -13,6 +13,9 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Specification.Tests" Version="10.0.10" />
+    <!-- Design-time only (PrivateAssets=all): lets `dotnet ef migrations add` target this
+         project, generating the migrations that MigrationsTests applies against Turso Cloud. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
