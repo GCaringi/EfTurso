@@ -11,6 +11,7 @@ namespace Turso.EntityFrameworkCore.FunctionalTests;
 /// They share a fixed schema and clean up after themselves by dropping all non-sqlite_* tables,
 /// so EnsureCreated stays idempotent across runs.
 /// </summary>
+[Collection("Cloud")]
 public class TursoProviderCloudTests
 {
     private static string ConnectionString

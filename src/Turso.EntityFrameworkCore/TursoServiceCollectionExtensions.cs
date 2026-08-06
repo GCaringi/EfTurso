@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore.Sqlite.Update.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 using Turso.EntityFrameworkCore.Infrastructure;
+using Turso.EntityFrameworkCore.Migrations.Internal;
 
 // ReSharper disable once CheckNamespace
 namespace Microsoft.Extensions.DependencyInjection;
@@ -57,7 +58,7 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IRelationalConnection>(p => p.GetRequiredService<ITursoRelationalConnection>())
             .TryAdd<IMigrationsSqlGenerator, SqliteMigrationsSqlGenerator>()
             .TryAdd<IRelationalDatabaseCreator, TursoDatabaseCreator>()
-            .TryAdd<IHistoryRepository, SqliteHistoryRepository>()
+            .TryAdd<IHistoryRepository, TursoHistoryRepository>()
             .TryAdd<IRelationalQueryStringFactory, SqliteQueryStringFactory>()
             .TryAdd<IQueryCompilationContextFactory, SqliteQueryCompilationContextFactory>()
             .TryAdd<IMethodCallTranslatorProvider, SqliteMethodCallTranslatorProvider>()

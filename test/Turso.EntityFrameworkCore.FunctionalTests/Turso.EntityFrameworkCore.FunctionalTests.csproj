@@ -20,6 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Turso.EntityFrameworkCore\Turso.EntityFrameworkCore.csproj" />
+    <!-- The sample owns the committed InitialCreate migration (attributed to its BlogDbContext);
+         MigrationsTests applies that exact migration against Turso Cloud. -->
+    <ProjectReference Include="..\..\samples\Turso.Sample.Blog\Turso.Sample.Blog.csproj" />
   </ItemGroup>
 
   <ItemGroup>
