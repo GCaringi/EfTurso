@@ -31,6 +31,23 @@ public sealed record HranaExecuteResult(
 public sealed record NamedArg(string Name, JsonNode? Value);
 
 /// <summary>
+/// One statement to run as part of a <see cref="HranaHttpClient.ExecuteBatchAsync"/> call.
+/// </summary>
+public sealed record HranaBatchStatement(
+    string Sql,
+    IReadOnlyList<JsonNode?>? Args = null,
+    IReadOnlyList<NamedArg>? NamedArgs = null,
+    bool WantRows = false);
+
+/// <summary>
+/// Outcome of one statement within a batch: either <see cref="Result"/> is set, or the statement
+/// failed and <see cref="ErrorMessage"/> describes why. Unlike <see cref="HranaHttpClient.ExecuteStmtAsync"/>,
+/// a batch never throws for a per-statement SQL error — the whole batch runs to completion (Hrana
+/// does not abort the pipeline early) and every statement gets its own outcome to inspect.
+/// </summary>
+public sealed record HranaStatementOutcome(bool IsError, string? ErrorMessage, HranaExecuteResult? Result);
+
+/// <summary>
 /// Minimal HTTP client for the Hrana protocol (v2) over HTTP (<c>POST /v2/pipeline</c>).
 ///
 /// Stream lifecycle: the server returns a <c>baton</c> token that must be echoed back on the next
@@ -40,27 +57,39 @@ public sealed record NamedArg(string Name, JsonNode? Value);
 /// </summary>
 public sealed class HranaHttpClient : IDisposable
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
+
     private readonly HttpClient _httpClient;
     private string? _baton;
     private bool _disposed;
 
+    private static HttpClient GetOrCreateHttpClient(string serverUrl, string? token)
+    {
+        var key = (serverUrl, token ?? string.Empty);
+        return _sharedHttpClients.GetOrAdd(key, k =>
+        {
+            var url = k.Url;
+            if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
+            {
+                url = "https://" + url["libsql://".Length..];
+            }
+
+            var client = new HttpClient
+            {
+                BaseAddress = new Uri(url.TrimEnd('/')),
+                Timeout = TimeSpan.FromSeconds(100)
+            };
+            if (!string.IsNullOrEmpty(k.Token))
+            {
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", k.Token);
+            }
+            return client;
+        });
+    }
+
     public HranaHttpClient(string serverUrl, string? token = null)
     {
-        // Turso Cloud dashboard URLs use the libsql:// scheme, but the Hrana
-        // HTTP endpoint only accepts https:// (or http:// for a local server).
-        if (serverUrl.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
-        {
-            serverUrl = "https://" + serverUrl["libsql://".Length..];
-        }
-
-        _httpClient = new HttpClient
-        {
-            BaseAddress = new Uri(serverUrl.TrimEnd('/'))
-        };
-        if (!string.IsNullOrEmpty(token))
-        {
-            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+        _httpClient = GetOrCreateHttpClient(serverUrl, token);
     }
 
     /// <summary>Executes one statement and returns its parsed result (sync-over-async).</summary>
@@ -104,6 +133,62 @@ public sealed class HranaHttpClient : IDisposable
 
         var responseJson = await PostPipelineAsync(request, cancellationToken).ConfigureAwait(false);
         return ParseExecuteResult(responseJson);
+    }
+
+    /// <summary>
+    /// Executes several statements as a single <c>/v2/pipeline</c> HTTP call, i.e. on the same
+    /// underlying libSQL session. This is the only way to guarantee that session state set by one
+    /// statement (<c>PRAGMA foreign_keys = OFF</c>, an open <c>BEGIN</c>, ...) is visible to the
+    /// next: on Turso Cloud, reusing the response <c>baton</c> across <em>separate</em> HTTP calls
+    /// does not reliably preserve that state (observed: a statement that returns rows can cause the
+    /// next call's session to silently start fresh even though a baton was supplied) — see
+    /// BLOCKING_BUG.md for the verified repro. Statements that must share session state belong in
+    /// one <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls.
+    ///
+    /// Unlike <see cref="ExecuteStmtAsync"/>, a failing statement does not stop the batch or throw —
+    /// Hrana keeps executing the remaining requests in the pipeline regardless of earlier errors, so
+    /// every statement gets its own <see cref="HranaStatementOutcome"/> to inspect.
+    /// </summary>
+    public async Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
+        IReadOnlyList<HranaBatchStatement> statements,
+        CancellationToken cancellationToken = default)
+    {
+        if (statements.Count == 0)
+        {
+            return Array.Empty<HranaStatementOutcome>();
+        }
+
+        var requests = new JsonArray();
+        foreach (var s in statements)
+        {
+            var stmt = new JsonObject
+            {
+                ["sql"] = s.Sql,
+                ["args"] = s.Args is null
+                    ? new JsonArray()
+                    : new JsonArray(s.Args.Select(a => a?.DeepClone()).ToArray()),
+                ["named_args"] = s.NamedArgs is null
+                    ? new JsonArray()
+                    : new JsonArray(s.NamedArgs
+                        .Select(n => (JsonNode)new JsonObject
+                        {
+                            ["name"] = n.Name,
+                            ["value"] = n.Value?.DeepClone()
+                        })
+                        .ToArray()),
+                ["want_rows"] = s.WantRows
+            };
+            requests.Add(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
+        }
+
+        var request = new JsonObject
+        {
+            ["baton"] = _baton,
+            ["requests"] = requests
+        };
+
+        var responseJson = await PostPipelineAsync(request, cancellationToken).ConfigureAwait(false);
+        return ParseBatchResult(responseJson, statements.Count);
     }
 
     private async Task<string> PostPipelineAsync(JsonObject request, CancellationToken cancellationToken)
@@ -156,21 +241,50 @@ public sealed class HranaHttpClient : IDisposable
             throw new HranaException("Hrana response contains no results.");
         }
 
-        var first = results[0];
+        var outcome = ParseResultEntry(results[0]);
+        if (outcome.IsError)
+        {
+            throw new HranaException($"Hrana error: {outcome.ErrorMessage}");
+        }
+
+        return outcome.Result!;
+    }
+
+    private static List<HranaStatementOutcome> ParseBatchResult(string responseJson, int expectedCount)
+    {
+        using var doc = JsonDocument.Parse(responseJson);
+        var root = doc.RootElement;
+
+        if (!root.TryGetProperty("results", out var results))
+        {
+            throw new HranaException("Hrana response contains no results.");
+        }
+
+        var outcomes = new List<HranaStatementOutcome>(expectedCount);
+        foreach (var entry in results.EnumerateArray())
+        {
+            outcomes.Add(ParseResultEntry(entry));
+        }
+        return outcomes;
+    }
+
+    /// <summary>Parses one entry of the top-level <c>results</c> array (one per pipeline request).</summary>
+    private static HranaStatementOutcome ParseResultEntry(JsonElement first)
+    {
         if (first.TryGetProperty("type", out var type) && type.GetString() == "error")
         {
             var message = first.TryGetProperty("error", out var error)
                 && error.TryGetProperty("message", out var msg)
                 ? msg.GetString()
                 : "unknown pipeline error";
-            throw new HranaException($"Hrana error: {message}");
+            return new HranaStatementOutcome(true, message, null);
         }
 
-        // Verified wire shape: results[0] = { "type": "ok", "response": { "type": "execute", "result": {...} } }
+        // Verified wire shape: results[i] = { "type": "ok", "response": { "type": "execute", "result": {...} } }
         if (!first.TryGetProperty("response", out var response)
             || !response.TryGetProperty("result", out var result))
         {
-            throw new HranaException("Hrana response is not an execute result.");
+            return new HranaStatementOutcome(true, "Hrana response is not an execute result.", null);
         }
 
         var columns = new List<string>();
@@ -203,7 +317,7 @@ public sealed class HranaHttpClient : IDisposable
             lastInsertRowid = long.Parse(lir.GetString()!, CultureInfo.InvariantCulture);
         }
 
-        return new HranaExecuteResult(columns, rows, affectedRowCount, lastInsertRowid);
+        return new HranaStatementOutcome(false, null, new HranaExecuteResult(columns, rows, affectedRowCount, lastInsertRowid));
     }
 
     /// <summary>Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>).</summary>
@@ -247,6 +361,6 @@ public sealed class HranaHttpClient : IDisposable
             return;
         }
         _disposed = true;
-        _httpClient.Dispose();
+        _baton = null;
     }
 }

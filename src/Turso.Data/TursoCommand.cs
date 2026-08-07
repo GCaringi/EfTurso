@@ -76,6 +76,29 @@ public sealed class TursoCommand : DbCommand
         return new TursoDataReader(result.Columns, result.Rows);
     }
 
+    protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+    {
+        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
+        return new TursoDataReader(result.Columns, result.Rows);
+    }
+
+    public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    {
+        var result = await ExecuteCoreAsync(wantRows: false, cancellationToken).ConfigureAwait(false);
+        return checked((int)result.AffectedRowCount);
+    }
+
+    public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+    {
+        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
+        if (result.Rows.Count == 0 || result.Columns.Count == 0)
+        {
+            return null;
+        }
+        var value = result.Rows[0][0];
+        return value is DBNull ? null : value;
+    }
+
     private HranaExecuteResult ExecuteCore(bool wantRows)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
@@ -97,5 +120,27 @@ public sealed class TursoCommand : DbCommand
         }
 
         return client.ExecuteStmt(CommandText, null, namedArgs, wantRows);
+    }
+
+    private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
+    {
+        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
+        connection.EnsureOpen();
+        var client = connection.Client!;
+
+        if (string.IsNullOrWhiteSpace(CommandText))
+        {
+            throw new InvalidOperationException("CommandText is empty.");
+        }
+
+        var namedArgs = new List<NamedArg>(_parameters.Count);
+        foreach (var parameter in _parameters)
+        {
+            var tursoParameter = (TursoParameter)parameter;
+            var name = (tursoParameter.ParameterName ?? string.Empty).TrimStart('@', ':', '$');
+            namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
+        }
+
+        return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, cancellationToken).ConfigureAwait(false);
     }
 }

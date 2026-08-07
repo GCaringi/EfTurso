@@ -1,5 +1,7 @@
 using System.Data;
 using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Turso.Data;
 
@@ -35,6 +37,21 @@ public sealed class TursoConnection : DbConnection
 
     /// <summary>The underlying Hrana client; non-null while the connection is open.</summary>
     internal HranaHttpClient? Client => _client;
+
+    /// <summary>
+    /// Executes several statements as a single Hrana pipeline call, i.e. on one underlying libSQL
+    /// session — see <see cref="HranaHttpClient.ExecuteBatchAsync"/>. Use this instead of several
+    /// separate <see cref="DbCommand"/> executions whenever later statements depend on session state
+    /// set by earlier ones (e.g. <c>PRAGMA foreign_keys</c>, an open <c>BEGIN</c>): on Turso Cloud
+    /// that state is not guaranteed to survive a round trip back to the client and out again.
+    /// </summary>
+    public Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
+        IReadOnlyList<HranaBatchStatement> statements,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureOpen();
+        return _client!.ExecuteBatchAsync(statements, cancellationToken);
+    }
 
     public override void ChangeDatabase(string databaseName)
         => throw new NotSupportedException("ChangeDatabase is not supported by Turso/libSQL.");

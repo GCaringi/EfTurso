@@ -35,13 +35,79 @@ public class TursoTestStore : RelationalTestStore
     {
     }
 
+    private static bool _envLoaded;
+    private static readonly object _envLock = new();
+
+    public static void EnsureEnvLoaded()
+    {
+        if (_envLoaded) return;
+        lock (_envLock)
+        {
+            if (_envLoaded) return;
+            _envLoaded = true;
+
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
+                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN")))
+            {
+                return;
+            }
+
+            var currentDir = new DirectoryInfo(Directory.GetCurrentDirectory());
+            while (currentDir != null)
+            {
+                var candidates = new[]
+                {
+                    Path.Combine(currentDir.FullName, ".env"),
+                    Path.Combine(currentDir.FullName, "test", "protocol", ".env")
+                };
+                foreach (var path in candidates)
+                {
+                    if (File.Exists(path))
+                    {
+                        foreach (var line in File.ReadAllLines(path))
+                        {
+                            var trimmed = line.Trim();
+                            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#") || !trimmed.Contains('='))
+                                continue;
+                            var parts = trimmed.Split('=', 2);
+                            var key = parts[0].Trim();
+                            var val = parts[1].Trim().Trim('"', '\'');
+                            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+                            {
+                                Environment.SetEnvironmentVariable(key, val);
+                            }
+                        }
+                        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
+                            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN")))
+                        {
+                            return;
+                        }
+                    }
+                }
+                currentDir = currentDir.Parent;
+            }
+        }
+    }
+
     /// <summary>True when Turso Cloud credentials are available in the environment.</summary>
     public static bool CredentialsConfigured
-        => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
-            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN"));
+    {
+        get
+        {
+            EnsureEnvLoaded();
+            return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
+                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN"));
+        }
+    }
 
     public static string CloudConnectionString
-        => $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+    {
+        get
+        {
+            EnsureEnvLoaded();
+            return $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+        }
+    }
 
     private static TursoConnection CreateConnection()
         => new(CredentialsConfigured ? CloudConnectionString : "Server=;Token=");
@@ -113,6 +179,25 @@ public class TursoTestStore : RelationalTestStore
         }
     }
 
+    /// <summary>
+    /// Drops every user table/view so the next <c>EnsureCreated</c> starts from an empty schema.
+    ///
+    /// This must issue <c>PRAGMA foreign_keys = OFF</c> and every <c>DROP</c> as <b>one</b>
+    /// <see cref="TursoConnection.ExecuteBatchAsync"/> call (one Hrana pipeline / one libSQL
+    /// session), not as separate <see cref="System.Data.Common.DbCommand"/> executions. Verified
+    /// against Turso Cloud (see BLOCKING_BUG.md): the pragma does not reliably survive a round trip
+    /// back to the client and out again on a new request — even when the connection/baton is reused
+    /// — so a `PRAGMA OFF` followed later by a separate `DROP TABLE` call can silently run with FK
+    /// enforcement back ON. That is what produced the "no such table: main.&lt;parent&gt;" error
+    /// while dropping a child whose parent a previous (partial) run had already removed, which then
+    /// left the store half-dropped and self-poisoned every subsequent run. Batching the whole
+    /// sequence into a single call keeps it on one session, so FK enforcement is genuinely off for
+    /// every drop — no dependency ordering or stub-table workarounds are needed as a result.
+    ///
+    /// A batch failure is surfaced immediately instead of being swallowed: continuing past a real
+    /// drop failure is exactly what let the store limp on into cascading UNIQUE-constraint failures
+    /// during seeding in the old implementation.
+    /// </summary>
     private async Task DropAllTablesAsync()
     {
         if (!CredentialsConfigured)
@@ -120,42 +205,52 @@ public class TursoTestStore : RelationalTestStore
             return;
         }
 
-        await using (var connection = new TursoConnection(ConnectionString))
+        await using var connection = new TursoConnection(ConnectionString);
+        await connection.OpenAsync();
+
+        var schema = await connection.ExecuteBatchAsync(new List<HranaBatchStatement>
         {
-            await connection.OpenAsync();
+            new("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'", WantRows: true)
+        });
 
-            // Dropping the parent of a foreign-key relationship fails while FK enforcement is on;
-            // disable it for the duration of the cleanup (same connection, as SQLite pragmas are
-            // per-connection).
-            await using (var pragma = connection.CreateCommand())
-            {
-                pragma.CommandText = "PRAGMA foreign_keys = OFF";
-                await pragma.ExecuteNonQueryAsync();
-            }
+        if (schema[0].IsError)
+        {
+            throw new InvalidOperationException($"DropAllTablesAsync: failed to read sqlite_master: {schema[0].ErrorMessage}");
+        }
 
-            var tables = new List<string>();
-            await using (var select = connection.CreateCommand())
-            {
-                select.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
-                await using var reader = await select.ExecuteReaderAsync();
-                while (await reader.ReadAsync())
-                {
-                    tables.Add(reader.GetString(0));
-                }
-            }
+        var tables = new List<string>();
+        var views = new List<string>();
+        foreach (var row in schema[0].Result!.Rows)
+        {
+            var name = (string)row[0]!;
+            var type = (string)row[1]!;
+            (string.Equals(type, "view", StringComparison.OrdinalIgnoreCase) ? views : tables).Add(name);
+        }
 
-            foreach (var table in tables)
-            {
-                await using var drop = connection.CreateCommand();
-                drop.CommandText = $"DROP TABLE IF EXISTS \"{table}\"";
-                await drop.ExecuteNonQueryAsync();
-            }
+        if (tables.Count == 0 && views.Count == 0)
+        {
+            return;
+        }
 
-            await using (var pragma = connection.CreateCommand())
-            {
-                pragma.CommandText = "PRAGMA foreign_keys = ON";
-                await pragma.ExecuteNonQueryAsync();
-            }
+        var statements = new List<HranaBatchStatement> { new("PRAGMA foreign_keys = OFF") };
+        statements.AddRange(views.Select(v => new HranaBatchStatement($"DROP VIEW IF EXISTS \"{v}\"")));
+        statements.AddRange(tables.Select(t => new HranaBatchStatement($"DROP TABLE IF EXISTS \"{t}\"")));
+        statements.Add(new HranaBatchStatement("PRAGMA foreign_keys = ON"));
+
+        var outcomes = await connection.ExecuteBatchAsync(statements);
+
+        var errors = outcomes
+            .Zip(statements, (outcome, stmt) => (outcome, stmt))
+            .Where(x => x.outcome.IsError)
+            .Select(x => $"  {x.stmt.Sql} -> {x.outcome.ErrorMessage}")
+            .ToList();
+
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "DropAllTablesAsync failed to reset the shared Turso Cloud database; leaving it as-is "
+                + "rather than proceeding into EnsureCreated/seed against a half-dropped schema:\n"
+                + string.Join('\n', errors));
         }
     }
 }

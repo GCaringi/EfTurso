@@ -142,25 +142,7 @@ public class TursoProviderCloudTests
 
     private static async Task CleanupDatabaseAsync()
     {
-        await using var connection = new TursoConnection(ConnectionString);
-        connection.Open();
-
-        var tables = new List<string>();
-        using (var select = connection.CreateCommand())
-        {
-            select.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
-            using var reader = select.ExecuteReader();
-            while (reader.Read())
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        foreach (var table in tables)
-        {
-            using var drop = connection.CreateCommand();
-            drop.CommandText = $"DROP TABLE IF EXISTS \"{table}\"";
-            drop.ExecuteNonQuery();
-        }
+        using var db = CreateContext();
+        await db.Database.EnsureDeletedAsync();
     }
 }
