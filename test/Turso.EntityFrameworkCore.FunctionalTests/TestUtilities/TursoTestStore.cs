@@ -81,6 +81,38 @@ public class TursoTestStore : RelationalTestStore
     public override Task CleanAsync(DbContext context)
         => DropAllTablesAsync();
 
+    /// <summary>
+    /// Initializes the shared cloud database for a fixture: drop all user tables, recreate the
+    /// model schema via <c>EnsureCreated</c>, then seed. Mirrors <c>SqlServerTestStore</c>, which
+    /// performs schema creation in this slot (the base <see cref="TestStore"/> implementation only
+    /// cleans and seeds, assuming the schema already exists — true for Sqlite's prebuilt
+    /// <c>northwind.db</c>, not for an empty Turso Cloud database).
+    ///
+    /// The explicit <see cref="DropAllTablesAsync"/> is required because the fixture's own
+    /// <c>CleanAsync</c> is the base no-op; without it a second run seeds into the tables left
+    /// behind by the previous run and fails with UNIQUE constraint violations.
+    /// </summary>
+    protected override async Task InitializeAsync(
+        Func<DbContext> createContext,
+        Func<DbContext, Task>? seed,
+        Func<DbContext, Task>? clean)
+    {
+        await using var context = createContext();
+
+        if (clean != null)
+        {
+            await clean(context);
+        }
+
+        await DropAllTablesAsync();
+        await context.Database.EnsureCreatedResilientlyAsync();
+
+        if (seed != null)
+        {
+            await seed(context);
+        }
+    }
+
     private async Task DropAllTablesAsync()
     {
         if (!CredentialsConfigured)
@@ -91,6 +123,15 @@ public class TursoTestStore : RelationalTestStore
         await using (var connection = new TursoConnection(ConnectionString))
         {
             await connection.OpenAsync();
+
+            // Dropping the parent of a foreign-key relationship fails while FK enforcement is on;
+            // disable it for the duration of the cleanup (same connection, as SQLite pragmas are
+            // per-connection).
+            await using (var pragma = connection.CreateCommand())
+            {
+                pragma.CommandText = "PRAGMA foreign_keys = OFF";
+                await pragma.ExecuteNonQueryAsync();
+            }
 
             var tables = new List<string>();
             await using (var select = connection.CreateCommand())
@@ -108,6 +149,12 @@ public class TursoTestStore : RelationalTestStore
                 await using var drop = connection.CreateCommand();
                 drop.CommandText = $"DROP TABLE IF EXISTS \"{table}\"";
                 await drop.ExecuteNonQueryAsync();
+            }
+
+            await using (var pragma = connection.CreateCommand())
+            {
+                pragma.CommandText = "PRAGMA foreign_keys = ON";
+                await pragma.ExecuteNonQueryAsync();
             }
         }
     }

@@ -79,6 +79,150 @@ public sealed class TursoDataReader : DbDataReader
 
     public override string GetString(int ordinal) => (string)this[ordinal];
     public override object GetValue(int ordinal) => this[ordinal];
+
+    /// <summary>
+    /// Reads the column value converted to <typeparamref name="T"/>, mirroring
+    /// <c>Microsoft.Data.Sqlite.SqliteValueReader.GetFieldValue</c>. libSQL/Hrana returns integers
+    /// as <see cref="long"/>, floats as <see cref="double"/>, text as <see cref="string"/> and
+    /// blobs as <c>byte[]</c>; EF's materializer asks for the CLR type of the property (e.g.
+    /// <c>uint</c>, <c>ushort</c>), so the reader must convert rather than rely on the base class's
+    /// hard cast (which throws for <c>Int64 → UInt32</c>).
+    /// </summary>
+    public override T GetFieldValue<T>(int ordinal)
+    {
+        // Fast paths for the common CLR types; the JIT recognizes these and elides the rest.
+        if (typeof(T) == typeof(bool)) return (T)(object)GetBoolean(ordinal);
+        if (typeof(T) == typeof(byte)) return (T)(object)GetByte(ordinal);
+        if (typeof(T) == typeof(char)) return (T)(object)GetChar(ordinal);
+        if (typeof(T) == typeof(DateTime)) return (T)(object)GetDateTime(ordinal);
+        if (typeof(T) == typeof(DateTimeOffset)) return (T)(object)GetDateTimeOffset(ordinal);
+        if (typeof(T) == typeof(DateOnly)) return (T)(object)GetDateOnly(ordinal);
+        if (typeof(T) == typeof(TimeOnly)) return (T)(object)GetTimeOnly(ordinal);
+        if (typeof(T) == typeof(decimal)) return (T)(object)GetDecimal(ordinal);
+        if (typeof(T) == typeof(double)) return (T)(object)GetDouble(ordinal);
+        if (typeof(T) == typeof(float)) return (T)(object)GetFloat(ordinal);
+        if (typeof(T) == typeof(Guid)) return (T)(object)GetGuid(ordinal);
+        if (typeof(T) == typeof(int)) return (T)(object)GetInt32(ordinal);
+        if (typeof(T) == typeof(long)) return (T)(object)GetInt64(ordinal);
+        if (typeof(T) == typeof(sbyte)) return (T)(object)checked((sbyte)GetInt64(ordinal));
+        if (typeof(T) == typeof(short)) return (T)(object)GetInt16(ordinal);
+        if (typeof(T) == typeof(TimeSpan)) return (T)(object)GetTimeSpan(ordinal);
+        if (typeof(T) == typeof(uint)) return (T)(object)checked((uint)GetInt64(ordinal));
+        if (typeof(T) == typeof(ulong)) return (T)(object)(ulong)GetInt64(ordinal);
+        if (typeof(T) == typeof(ushort)) return (T)(object)checked((ushort)GetInt64(ordinal));
+
+        // Slow path: nulls, nullable<T>, enums and anything else.
+        if (IsDBNull(ordinal))
+        {
+            return default(T) is null
+                ? default!
+                : throw new InvalidCastException($"Cannot read a null value for column '{GetName(ordinal)}' as '{typeof(T)}'.");
+        }
+
+        if (typeof(T) == typeof(string)) return (T)(object)GetString(ordinal);
+
+        var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        if (type.IsEnum)
+        {
+            type = Enum.GetUnderlyingType(type);
+        }
+
+        if (type == typeof(bool)) return (T)(object)GetBoolean(ordinal);
+        if (type == typeof(byte)) return (T)(object)GetByte(ordinal);
+        if (type == typeof(byte[])) return (T)(object)GetBlob(ordinal);
+        if (type == typeof(char)) return (T)(object)GetChar(ordinal);
+        if (type == typeof(DateTime)) return (T)(object)GetDateTime(ordinal);
+        if (type == typeof(DateTimeOffset)) return (T)(object)GetDateTimeOffset(ordinal);
+        if (type == typeof(DateOnly)) return (T)(object)GetDateOnly(ordinal);
+        if (type == typeof(TimeOnly)) return (T)(object)GetTimeOnly(ordinal);
+        if (type == typeof(decimal)) return (T)(object)GetDecimal(ordinal);
+        if (type == typeof(double)) return (T)(object)GetDouble(ordinal);
+        if (type == typeof(float)) return (T)(object)GetFloat(ordinal);
+        if (type == typeof(Guid)) return (T)(object)GetGuid(ordinal);
+        if (type == typeof(int)) return (T)(object)GetInt32(ordinal);
+        if (type == typeof(long)) return (T)(object)GetInt64(ordinal);
+        if (type == typeof(sbyte)) return (T)(object)checked((sbyte)GetInt64(ordinal));
+        if (type == typeof(short)) return (T)(object)GetInt16(ordinal);
+        if (type == typeof(TimeSpan)) return (T)(object)GetTimeSpan(ordinal);
+        if (type == typeof(uint)) return (T)(object)checked((uint)GetInt64(ordinal));
+        if (type == typeof(ulong)) return (T)(object)(ulong)GetInt64(ordinal);
+        if (type == typeof(ushort)) return (T)(object)checked((ushort)GetInt64(ordinal));
+
+        return (T)this[ordinal];
+    }
+
+    private DateTimeOffset GetDateTimeOffset(int ordinal)
+    {
+        var value = this[ordinal];
+        return value switch
+        {
+            long ticks => new DateTimeOffset(FromJulianDate(ticks), TimeSpan.Zero),
+            double julian => new DateTimeOffset(FromJulianDate(julian), TimeSpan.Zero),
+            _ => DateTimeOffset.Parse(
+                Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal),
+        };
+    }
+
+    private DateOnly GetDateOnly(int ordinal)
+    {
+        var value = this[ordinal];
+        return value switch
+        {
+            long ticks => DateOnly.FromDateTime(FromJulianDate(ticks)),
+            double julian => DateOnly.FromDateTime(FromJulianDate(julian)),
+            _ => DateOnly.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        };
+    }
+
+    private TimeOnly GetTimeOnly(int ordinal)
+        => TimeOnly.Parse(Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
+
+    private TimeSpan GetTimeSpan(int ordinal)
+    {
+        var value = this[ordinal];
+        return value switch
+        {
+            long ticks => TimeSpan.FromDays(ticks),
+            double days => TimeSpan.FromDays(days),
+            _ => TimeSpan.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+        };
+    }
+
+    private byte[] GetBlob(int ordinal)
+        => (byte[])this[ordinal];
+
+    private static DateTime FromJulianDate(double julianDate)
+    {
+        // Same algorithm as Microsoft.Data.Sqlite (from SQLite's date.c).
+        var iJD = (long)(julianDate * 86400000.0 + 0.5);
+        var Z = (int)((iJD + 43200000) / 86400000);
+        var A = (int)((Z - 1867216.25) / 36524.25);
+        A = Z + 1 + A - (A / 4);
+        var B = A + 1524;
+        var C = (int)((B - 122.1) / 365.25);
+        var D = (36525 * (C & 32767)) / 100;
+        var E = (int)((B - D) / 30.6001);
+        var X1 = (int)(30.6001 * E);
+        var day = B - D - X1;
+        var month = E < 14 ? E - 1 : E - 13;
+        var year = month > 2 ? C - 4716 : C - 4715;
+
+        var s = (int)((iJD + 43200000) % 86400000);
+        var fracSecond = s / 1000.0;
+        s = (int)fracSecond;
+        fracSecond -= s;
+        var hour = s / 3600;
+        s -= hour * 3600;
+        var minute = s / 60;
+        fracSecond += s - minute * 60;
+
+        var second = (int)fracSecond;
+        var millisecond = (int)Math.Round((fracSecond - second) * 1000.0);
+
+        return new DateTime(year, month, day, hour, minute, second, millisecond);
+    }
+
     public override int GetValues(object[] values)
     {
         var row = _rows[_position];
