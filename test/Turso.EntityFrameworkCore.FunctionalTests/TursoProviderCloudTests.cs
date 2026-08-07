@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Turso.Data;
+using Turso.EntityFrameworkCore.FunctionalTests.TestUtilities;
 
 namespace Turso.EntityFrameworkCore.FunctionalTests;
 
@@ -31,6 +32,7 @@ public class TursoProviderCloudTests
         using var db = CreateContext();
         try
         {
+            await TursoTestStore.DropAllTablesAsync(ConnectionString);
             await db.Database.EnsureCreatedAsync();
 
             var seed = new User
@@ -65,6 +67,7 @@ public class TursoProviderCloudTests
         using var db = CreateContext();
         try
         {
+            await TursoTestStore.DropAllTablesAsync(ConnectionString);
             await db.Database.EnsureCreatedAsync();
 
             var author = new User { Name = "Grace Hopper", Email = "grace@example.com" };
@@ -105,6 +108,7 @@ public class TursoProviderCloudTests
         {
             try
             {
+                await TursoTestStore.DropAllTablesAsync(ConnectionString);
                 await db.Database.EnsureCreatedAsync();
 
                 var user = new User { Name = "Alan Turing", Email = "alan@example.com" };
@@ -141,8 +145,5 @@ public class TursoProviderCloudTests
     }
 
     private static async Task CleanupDatabaseAsync()
-    {
-        using var db = CreateContext();
-        await db.Database.EnsureDeletedAsync();
-    }
+        => await TursoTestStore.DropAllTablesAsync(ConnectionString);
 }

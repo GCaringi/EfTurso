@@ -12,4 +12,8 @@
     <RepositoryUrl>https://github.com/TursoEntityFrameworkCore/Turso.EntityFrameworkCore</RepositoryUrl>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Turso.Data.Tests" />
+  </ItemGroup>
+
 </Project>

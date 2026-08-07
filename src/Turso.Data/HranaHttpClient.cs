@@ -330,10 +330,17 @@ public sealed class HranaHttpClient : IDisposable
             "integer" => long.Parse(value.GetProperty("value").GetString()!, CultureInfo.InvariantCulture),
             "float" => value.GetProperty("value").GetDouble(),
             "text" => value.GetProperty("value").GetString(),
-            "blob" => Convert.FromBase64String(value.GetProperty("base64").GetString()!),
+            // Turso Cloud returns blobs as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes), while
+            // Convert.FromBase64String requires a multiple of 4. Re-pad before decoding; the
+            // server accepts padded input on the way in, so round-trips stay consistent.
+            "blob" => Convert.FromBase64String(PadBase64(value.GetProperty("base64").GetString()!)),
             _ => throw new HranaException($"Unknown Hrana value type: {type}")
         };
     }
+
+    /// <summary>Adds the '=' padding .NET's base64 decoder requires (no-op when already padded).</summary>
+    internal static string PadBase64(string base64)
+        => base64.Length % 4 == 0 ? base64 : base64.PadRight(base64.Length + (4 - base64.Length % 4), '=');
 
     /// <summary>Encodes a CLR object into a Hrana v2 value node.</summary>
     internal static JsonNode? EncodeValue(object? value) => value switch

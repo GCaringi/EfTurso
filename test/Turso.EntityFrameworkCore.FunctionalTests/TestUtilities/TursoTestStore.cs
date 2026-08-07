@@ -122,8 +122,16 @@ public class TursoTestStore : RelationalTestStore
                 "TURSO_URL and TURSO_TOKEN are not set; the Turso conformance suite requires cloud credentials.");
         }
 
+        // Pass the store's TursoConnection *instance*, not the connection string (mirroring
+        // SqliteTestStore.AddProviderOptions): the spec-suite transaction helpers
+        // (ExecuteWithStrategyInTransactionAsync -> fixture.UseTransaction) hand the store's
+        // connection's DbTransaction to the test context, and RelationalTransaction requires
+        // reference equality between the transaction's connection and the context's connection.
+        // With a connection string each context would create its own TursoConnection and every
+        // transaction-wrapped test would fail with "transaction is not associated with the
+        // current connection".
         return builder.UseTurso(
-            ConnectionString,
+            Connection,
             b =>
             {
                 b.CommandTimeout(CommandTimeout);
@@ -180,7 +188,17 @@ public class TursoTestStore : RelationalTestStore
     }
 
     /// <summary>
-    /// Drops every user table/view so the next <c>EnsureCreated</c> starts from an empty schema.
+    /// Instance wrapper over <see cref="DropAllTablesAsync(string)"/> that no-ops when cloud
+    /// credentials are not configured (the conformance suite is skip-gated via
+    /// <see cref="TursoCloudConditionAttribute"/>; the Fase 3 smoke tests use their own
+    /// <see cref="CloudFactAttribute"/> gate).
+    /// </summary>
+    private Task DropAllTablesAsync()
+        => CredentialsConfigured ? DropAllTablesAsync(ConnectionString) : Task.CompletedTask;
+
+    /// <summary>
+    /// Drops every user table/view in the given Turso Cloud database so the next
+    /// <c>EnsureCreated</c> starts from an empty schema.
     ///
     /// This must issue <c>PRAGMA foreign_keys = OFF</c> and every <c>DROP</c> as <b>one</b>
     /// <see cref="TursoConnection.ExecuteBatchAsync"/> call (one Hrana pipeline / one libSQL
@@ -198,14 +216,9 @@ public class TursoTestStore : RelationalTestStore
     /// drop failure is exactly what let the store limp on into cascading UNIQUE-constraint failures
     /// during seeding in the old implementation.
     /// </summary>
-    private async Task DropAllTablesAsync()
+    public static async Task DropAllTablesAsync(string connectionString)
     {
-        if (!CredentialsConfigured)
-        {
-            return;
-        }
-
-        await using var connection = new TursoConnection(ConnectionString);
+        await using var connection = new TursoConnection(connectionString);
         await connection.OpenAsync();
 
         var schema = await connection.ExecuteBatchAsync(new List<HranaBatchStatement>
