@@ -7,20 +7,11 @@ using System.Text.Json.Nodes;
 namespace Turso.Data;
 
 /// <summary>
-/// Thrown when the Hrana server reports an error (HTTP status or pipeline error result).
-/// </summary>
-public sealed class HranaException : Exception
-{
-    public HranaException(string message) : base(message)
-    {
-    }
-}
-
-/// <summary>
 /// Result of a single Hrana "execute" request.
 /// </summary>
 public sealed record HranaExecuteResult(
     IReadOnlyList<string> Columns,
+    IReadOnlyList<string?> DeclaredTypes,
     IReadOnlyList<IReadOnlyList<object?>> Rows,
     long AffectedRowCount,
     long? LastInsertRowid);
@@ -60,6 +51,13 @@ public sealed class HranaHttpClient : IDisposable
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
 
     private readonly HttpClient _httpClient;
+
+    // Guards the read-send-write sequence around _baton: without it, two overlapping pipeline
+    // calls on the same instance could both read the same baton before either writes the new one,
+    // sending a now-stale token twice and getting "stream not found: generation mismatch" back from
+    // the server. A DbConnection is not meant to be driven concurrently, but this makes the client
+    // safe (and simply sequences requests, at negligible cost) even if something upstream does.
+    private readonly SemaphoreSlim _streamLock = new(1, 1);
     private string? _baton;
     private bool _disposed;
 
@@ -125,13 +123,9 @@ public sealed class HranaHttpClient : IDisposable
                     .ToArray()),
             ["want_rows"] = wantRows
         };
-        var request = new JsonObject
-        {
-            ["baton"] = _baton,
-            ["requests"] = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = stmt })
-        };
+        var requests = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
 
-        var responseJson = await PostPipelineAsync(request, cancellationToken).ConfigureAwait(false);
+        var responseJson = await PostPipelineAsync(requests, cancellationToken).ConfigureAwait(false);
         return ParseExecuteResult(responseJson);
     }
 
@@ -181,37 +175,50 @@ public sealed class HranaHttpClient : IDisposable
             requests.Add(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
         }
 
-        var request = new JsonObject
-        {
-            ["baton"] = _baton,
-            ["requests"] = requests
-        };
-
-        var responseJson = await PostPipelineAsync(request, cancellationToken).ConfigureAwait(false);
+        var responseJson = await PostPipelineAsync(requests, cancellationToken).ConfigureAwait(false);
         return ParseBatchResult(responseJson, statements.Count);
     }
 
-    private async Task<string> PostPipelineAsync(JsonObject request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends one <c>/v2/pipeline</c> call. Reading <see cref="_baton"/> into the outgoing request,
+    /// awaiting the HTTP round trip, and writing back the response's baton all happen while holding
+    /// <see cref="_streamLock"/>, so two calls on the same instance can never interleave and race on
+    /// the stream token (see the field's comment).
+    /// </summary>
+    private async Task<string> PostPipelineAsync(JsonArray requests, CancellationToken cancellationToken)
     {
-        using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
-        using var response = await _httpClient.PostAsync("/v2/pipeline", content, cancellationToken).ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
+        await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}");
-        }
+            var request = new JsonObject
+            {
+                ["baton"] = _baton,
+                ["requests"] = requests
+            };
 
-        // The baton can change on every response while a stream stays open — always capture it.
-        using var doc = JsonDocument.Parse(body);
-        // The baton can change on every response while a stream stays open, and it becomes
-        // null once the stream is closed (e.g. after COMMIT/ROLLBACK) — always capture it,
-        // clearing any stale baton so the next request opens a fresh stream.
-        if (doc.RootElement.TryGetProperty("baton", out var baton))
-        {
-            _baton = baton.ValueKind == JsonValueKind.String ? baton.GetString() : null;
+            using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
+            using var response = await _httpClient.PostAsync("/v2/pipeline", content, cancellationToken).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode);
+            }
+
+            // The baton can change on every response while a stream stays open, and it becomes
+            // null once the stream is closed (e.g. after COMMIT/ROLLBACK) — always capture it,
+            // clearing any stale baton so the next request opens a fresh stream.
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("baton", out var baton))
+            {
+                _baton = baton.ValueKind == JsonValueKind.String ? baton.GetString() : null;
+            }
+            return body;
         }
-        return body;
+        finally
+        {
+            _streamLock.Release();
+        }
     }
 
     private static string ExtractHttpError(string body)
@@ -288,11 +295,13 @@ public sealed class HranaHttpClient : IDisposable
         }
 
         var columns = new List<string>();
+        var declaredTypes = new List<string?>();
         if (result.TryGetProperty("cols", out var cols))
         {
             foreach (var col in cols.EnumerateArray())
             {
                 columns.Add(col.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty);
+                declaredTypes.Add(col.TryGetProperty("decltype", out var decltype) && decltype.ValueKind == JsonValueKind.String ? decltype.GetString() : null);
             }
         }
 
@@ -317,7 +326,7 @@ public sealed class HranaHttpClient : IDisposable
             lastInsertRowid = long.Parse(lir.GetString()!, CultureInfo.InvariantCulture);
         }
 
-        return new HranaStatementOutcome(false, null, new HranaExecuteResult(columns, rows, affectedRowCount, lastInsertRowid));
+        return new HranaStatementOutcome(false, null, new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
     }
 
     /// <summary>Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>).</summary>
@@ -361,6 +370,13 @@ public sealed class HranaHttpClient : IDisposable
         _ => new JsonObject { ["type"] = "text", ["value"] = value.ToString() }
     };
 
+    /// <summary>
+    /// Clears the current stream baton so the next request opens a fresh Hrana session. Used by
+    /// the EF Core retry strategy after a transient network failure: replaying a stale or closed
+    /// baton on a retry could otherwise fail instead of recovering.
+    /// </summary>
+    internal void ResetStream() => _baton = null;
+
     public void Dispose()
     {
         if (_disposed)
@@ -369,5 +385,6 @@ public sealed class HranaHttpClient : IDisposable
         }
         _disposed = true;
         _baton = null;
+        _streamLock.Dispose();
     }
 }

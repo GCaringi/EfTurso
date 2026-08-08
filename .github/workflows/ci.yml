@@ -27,6 +27,9 @@ jobs:
       - name: Unit tests (no cloud credentials — cloud-gated tests skip)
         run: dotnet test test/Turso.Data.Tests/Turso.Data.Tests.csproj --no-build -c Release
 
+      - name: EF Core provider unit tests (retry strategy, no cloud)
+        run: dotnet test test/Turso.EntityFrameworkCore.Tests/Turso.EntityFrameworkCore.Tests.csproj --no-build -c Release
+
   pack:
     name: Pack NuGet packages
     if: startsWith(github.ref, 'refs/tags/')

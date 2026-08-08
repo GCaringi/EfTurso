@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Turso.Data.Tests" />
+    <InternalsVisibleTo Include="Turso.EntityFrameworkCore" />
   </ItemGroup>
 
 </Project>

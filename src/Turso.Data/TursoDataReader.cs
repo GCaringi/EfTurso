@@ -10,18 +10,24 @@ namespace Turso.Data;
 public sealed class TursoDataReader : DbDataReader
 {
     private readonly IReadOnlyList<string> _columns;
+    private readonly IReadOnlyList<string?> _declaredTypes;
     private readonly IReadOnlyList<IReadOnlyList<object?>> _rows;
     private int _position = -1;
 
     public TursoDataReader()
     {
         _columns = Array.Empty<string>();
+        _declaredTypes = Array.Empty<string?>();
         _rows = Array.Empty<IReadOnlyList<object?>>();
     }
 
-    internal TursoDataReader(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<object?>> rows)
+    internal TursoDataReader(
+        IReadOnlyList<string> columns,
+        IReadOnlyList<string?>? declaredTypes,
+        IReadOnlyList<IReadOnlyList<object?>> rows)
     {
         _columns = columns;
+        _declaredTypes = declaredTypes ?? Array.Empty<string?>();
         _rows = rows;
     }
 
@@ -45,7 +51,10 @@ public sealed class TursoDataReader : DbDataReader
     public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
         => throw new NotSupportedException();
 
-    public override string GetDataTypeName(int ordinal) => GetFieldType(ordinal).Name;
+    public override string GetDataTypeName(int ordinal)
+        => _declaredTypes.Count > ordinal && _declaredTypes[ordinal] is { } declaredType
+            ? declaredType
+            : GetFieldType(ordinal).Name;
 
     public override DateTime GetDateTime(int ordinal) => DateTime.Parse(
         Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
@@ -55,7 +64,34 @@ public sealed class TursoDataReader : DbDataReader
 
     public override IEnumerator GetEnumerator() => _rows[_position].GetEnumerator();
 
-    public override Type GetFieldType(int ordinal) => this[ordinal].GetType();
+    public override Type GetFieldType(int ordinal)
+    {
+        var declaredType = _declaredTypes.Count > ordinal ? _declaredTypes[ordinal] : null;
+        switch (declaredType)
+        {
+            // The four SQLite storage classes are the only declared types guaranteed to match the
+            // runtime value type (mirrors Microsoft.Data.Sqlite). DATETIME/BOOLEAN/NUMERIC/... are
+            // stored as TEXT/INTEGER/REAL and fall through to value-based inference.
+            case "INTEGER":
+                return typeof(long);
+            case "REAL":
+                return typeof(double);
+            case "TEXT":
+                return typeof(string);
+            case "BLOB":
+                return typeof(byte[]);
+        }
+
+        // EF Core's buffered reader (used when a retrying execution strategy is configured) calls
+        // GetFieldType/GetDataTypeName BEFORE any row is read (position == -1), so the type must
+        // never come from the current row. Infer from the first row's value instead; with no rows
+        // (or a null first value) the type is unknowable, so report object.
+        return _rows.Count > 0
+            && _rows[0].Count > ordinal
+            && _rows[0][ordinal] is { } firstValue
+                ? firstValue.GetType()
+                : typeof(object);
+    }
 
     public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
     public override Guid GetGuid(int ordinal) => Guid.Parse(

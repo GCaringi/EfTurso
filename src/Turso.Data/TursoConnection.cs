@@ -39,6 +39,13 @@ public sealed class TursoConnection : DbConnection
     internal HranaHttpClient? Client => _client;
 
     /// <summary>
+    /// Clears the current Hrana stream token so the next command starts a fresh session. Used by
+    /// the EF Core retry strategy (<c>TursoRetryingExecutionStrategy</c>) between retry attempts so
+    /// a retried command is never replayed against a stale or closed stream.
+    /// </summary>
+    internal void ResetStream() => _client?.ResetStream();
+
+    /// <summary>
     /// Executes several statements as a single Hrana pipeline call, i.e. on one underlying libSQL
     /// session — see <see cref="HranaHttpClient.ExecuteBatchAsync"/>. Use this instead of several
     /// separate <see cref="DbCommand"/> executions whenever later statements depend on session state

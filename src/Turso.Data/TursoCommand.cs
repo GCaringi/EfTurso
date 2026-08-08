@@ -73,13 +73,13 @@ public sealed class TursoCommand : DbCommand
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
         var result = ExecuteCore(wantRows: true);
-        return new TursoDataReader(result.Columns, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
     }
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
         var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        return new TursoDataReader(result.Columns, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
     }
 
     public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
