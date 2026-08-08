@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+    branches: [dev, master]
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    name: Build + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore Turso.EntityFrameworkCore.slnx
+
+      - name: Build (Release)
+        run: dotnet build Turso.EntityFrameworkCore.slnx --no-restore -c Release
+
+      - name: Unit tests (no cloud credentials — cloud-gated tests skip)
+        run: dotnet test test/Turso.Data.Tests/Turso.Data.Tests.csproj --no-build -c Release
+
+  pack:
+    name: Pack NuGet packages
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Pack Turso.Data
+        run: dotnet pack src/Turso.Data/Turso.Data.csproj -c Release -o artifacts
+
+      - name: Pack Turso.EntityFrameworkCore
+        run: dotnet pack src/Turso.EntityFrameworkCore/Turso.EntityFrameworkCore.csproj -c Release -o artifacts
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/*.nupkg

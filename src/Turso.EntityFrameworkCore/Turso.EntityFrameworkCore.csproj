@@ -7,10 +7,13 @@
     <RootNamespace>Turso.EntityFrameworkCore</RootNamespace>
     <Description>Entity Framework Core 10 provider for Turso/libSQL. Leverages the Hrana protocol via Turso.Data and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
     <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Authors>TursoEntityFrameworkCore Contributors</Authors>
-    <RepositoryUrl>https://github.com/TursoEntityFrameworkCore/Turso.EntityFrameworkCore</RepositoryUrl>
+    <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Turso.Data\Turso.Data.csproj" />
@@ -26,6 +29,13 @@
       not ship to consumers.
     -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" PrivateAssets="all" />
+    <!--
+      NU1903 fix: Microsoft.EntityFrameworkCore.Sqlite pulls SQLitePCLRaw.lib.e_sqlite3 2.1.11
+      (CVE-2025-6965, no fixed 2.1.x). This provider never loads native SQLite (Hrana over
+      HTTP), but nuget.org flags the vulnerable transitive native lib. An explicit reference
+      to the fixed 3.53.3 line unifies the graph (all upstream constraints are minimums).
+    -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
   </ItemGroup>
 
 </Project>

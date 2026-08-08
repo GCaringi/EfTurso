@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    Shared packaging metadata for the two NuGet packages (Turso.Data,
+    Turso.EntityFrameworkCore). Version is overridable per-pack with -p:Version=.
+    This file intentionally contains NO build/target items: it applies to the
+    test and sample projects too, so only metadata that is harmless there lives here.
+  -->
+
+  <PropertyGroup>
+    <Version>1.0.0-alpha.1</Version>
+    <Authors>TursoEntityFrameworkCore Contributors</Authors>
+    <RepositoryUrl>https://github.com/GCaringi/Turso.EntityFrameworkCore</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+</Project>
