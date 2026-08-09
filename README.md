@@ -1,13 +1,35 @@
-# Turso.EntityFrameworkCore
+<div align="center">
 
-**Entity Framework Core 10 provider for Turso/libSQL.**
+# 🦋 Turso.EntityFrameworkCore
 
-[![NuGet](https://img.shields.io/nuget/v/Turso.EntityFrameworkCore)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
+**Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL — write LINQ, not HTTP.**
+
+[![NuGet Version](https://img.shields.io/nuget/v/Turso.EntityFrameworkCore?label=NuGet&color=512BD4)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Turso.EntityFrameworkCore?label=Downloads&color=success)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
+[![CI](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Visitors](https://visitor-badge.laobi.icu/badge?page_id=GCaringi.Turso.EntityFrameworkCore)](https://github.com/GCaringi/Turso.EntityFrameworkCore)
 
-> **Disclaimer:** This is a community project, not officially affiliated with Turso. It is developed independently following the [Hrana protocol specification](https://docs.turso.tech/reference/hrana) and the libSQL ecosystem.
+*Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them — this provider speaks the [Hrana protocol](https://docs.turso.tech/reference/hrana) to Turso Cloud underneath.*
+
+> **Disclaimer:** community project, not officially affiliated with Turso. Developed independently on top of the public Hrana protocol spec and the libSQL ecosystem.
+
+</div>
 
 ---
+
+## Contents
+
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Try the samples](#-try-the-samples)
+- [Supported Features](#supported-features)
+- [Requirements](#requirements)
+- [Architecture](#architecture)
+- [Project Structure](#project-structure)
+- [Branch Flow](#branch-flow)
+- [Resources](#resources)
+- [Contributing](#contributing)
 
 ## Installation
 
@@ -50,6 +72,45 @@ public class BlogDbContext : DbContext
     }
 }
 ```
+
+## 🚀 Try the samples
+
+The repo ships two runnable demos in `/samples`. Both need only a [Turso Cloud](https://turso.tech) database + auth token — no local server, no Docker.
+
+```shell
+# credentials (either works for both samples)
+export TURSO_URL=https://<database>-<organization>.turso.io
+export TURSO_TOKEN=<your-auth-token>
+```
+
+### 1. `Turso.Sample.Blog` — console smoke test
+
+Minimal end-to-end check: seeds a `User` + `UserDetail` + `Post`, then runs an `Include` + `FirstOrDefaultAsync` query.
+
+```shell
+dotnet run --project samples/Turso.Sample.Blog
+```
+
+Expect `Ada Lovelace` printed to the console — that's the provider round-tripping a real query through Hrana.
+
+### 2. `Turso.Sample.Api` — ASP.NET Core minimal API
+
+A small e-commerce API exercising all four relationship cardinalities (1:1, 1:n, n:1, n:n) with full CRUD, EF migrations, and Swagger.
+
+```shell
+# 1) install dotnet-ef once, if you don't have it
+dotnet tool install --global dotnet-ef
+
+# 2) apply migrations
+dotnet ef database update --project samples/Turso.Sample.Api
+
+# 3) run — seeds demo data on first launch
+dotnet run --project samples/Turso.Sample.Api
+```
+
+Then open **<http://localhost:5099/swagger>** and poke at `/api/customers`, `/api/orders`, `/api/products`.
+
+📖 Full walkthrough (endpoints, data model, regenerating migrations): [`samples/Turso.Sample.Api/README.md`](samples/Turso.Sample.Api/README.md).
 
 ## Supported Features
 
