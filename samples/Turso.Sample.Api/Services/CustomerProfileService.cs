@@ -5,7 +5,7 @@ using Turso.Sample.Api.Entities;
 
 namespace Turso.Sample.Api.Services;
 
-/// <summary>CRUD sul CustomerProfile (relazione 1:1 con Customer).</summary>
+/// <summary>CRUD for CustomerProfile (1:1 relationship with Customer).</summary>
 public class CustomerProfileService(AppDbContext db)
 {
     public async Task<List<CustomerProfileDto>> ListAsync(int? customerId)
@@ -35,12 +35,12 @@ public class CustomerProfileService(AppDbContext db)
     {
         if (!await db.Customers.AnyAsync(c => c.Id == request.CustomerId))
         {
-            throw new InvalidOperationException($"Il cliente {request.CustomerId} non esiste.");
+            throw new InvalidOperationException($"Customer {request.CustomerId} does not exist.");
         }
 
         if (await db.CustomerProfiles.AnyAsync(p => p.CustomerId == request.CustomerId))
         {
-            throw new InvalidOperationException($"Il cliente {request.CustomerId} ha già un profilo (relazione 1:1).");
+            throw new InvalidOperationException($"Customer {request.CustomerId} already has a profile (1:1 relationship).");
         }
 
         var profile = new CustomerProfile

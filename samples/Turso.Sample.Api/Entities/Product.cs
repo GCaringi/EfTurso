@@ -1,7 +1,7 @@
 namespace Turso.Sample.Api.Entities;
 
 /// <summary>
-/// Prodotto — lato "n" della relazione n:n con <see cref="Order"/> (attraverso <see cref="OrderItem"/>).
+/// Product — the "n" side of the n:n relationship with <see cref="Order"/> (through <see cref="OrderItem"/>).
 /// </summary>
 public class Product
 {

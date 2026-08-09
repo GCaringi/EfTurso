@@ -4,8 +4,9 @@ using Turso.Sample.Api.Entities;
 namespace Turso.Sample.Api.Data;
 
 /// <summary>
-/// Dati demo inseriti al primo avvio (solo se il database è vuoto), così da poter
-/// provare subito API, filtri e relazioni. Idempotente: se esiste già un Customer non fa nulla.
+/// Demo data inserted on first launch (only if the database is empty), so you can
+/// try the API, filters, and relationships right away. Idempotent: does nothing if a
+/// Customer already exists.
 /// </summary>
 public static class SeedData
 {
@@ -86,14 +87,14 @@ public static class SeedData
             },
         };
 
-        // TotalAmount calcolato come somma delle righe (come fa OrderService.CreateAsync).
+        // TotalAmount computed as the sum of the line items (same as OrderService.CreateAsync).
         foreach (var order in orders)
         {
             order.TotalAmount = order.Items.Sum(i => i.Quantity * i.UnitPrice);
         }
 
-        // Coerenza stock: come in OrderService.CreateAsync, le righe degli ordini
-        // "consumano" scorte (un prodotto ordinato ha Stock ridotto).
+        // Stock consistency: as in OrderService.CreateAsync, order line items
+        // "consume" stock (an ordered product has its Stock reduced).
         foreach (var item in orders.SelectMany(o => o.Items))
         {
             item.Product!.Stock -= item.Quantity;

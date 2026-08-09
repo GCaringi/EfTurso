@@ -2,13 +2,13 @@ using Turso.Sample.Api.Entities;
 
 namespace Turso.Sample.Api.Dtos;
 
-/// <summary>Risultato paginato restituito dalle query di lista.</summary>
+/// <summary>Paged result returned by list queries.</summary>
 public record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize);
 
 // ---------------------------------------------------------------- Customer
 public record CustomerDto(int Id, string FirstName, string LastName, string Email, DateTime CreatedAt);
 
-/// <summary>Customer con il suo profilo 1:1 e il numero di ordini (1:n).</summary>
+/// <summary>Customer with its 1:1 profile and its order count (1:n).</summary>
 public record CustomerDetailDto(CustomerDto Customer, CustomerProfileDto? Profile, int OrderCount);
 
 public record CreateCustomerRequest(string FirstName, string LastName, string Email);
@@ -31,7 +31,7 @@ public record OrderItemDto(int OrderId, int ProductId, string ProductName, int Q
 
 public record OrderDto(int Id, string OrderNumber, int CustomerId, string CustomerName, DateTime OrderDate, string Status, decimal TotalAmount, int ItemCount);
 
-/// <summary>Ordine con le righe e i prodotti collegati (n:n attraverso OrderItem).</summary>
+/// <summary>Order with its line items and linked products (n:n through OrderItem).</summary>
 public record OrderDetailDto(OrderDto Order, IReadOnlyList<OrderItemDto> Items);
 
 public record CreateOrderItemRequest(int ProductId, int Quantity);

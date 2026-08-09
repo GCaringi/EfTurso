@@ -1,8 +1,8 @@
 namespace Turso.Sample.Api.Entities;
 
 /// <summary>
-/// Riga d'ordine — join entity della relazione n:n Order ↔ Product.
-/// Chiave primaria composita (OrderId, ProductId) e payload (quantità, prezzo al momento dell'ordine).
+/// Order line item — join entity of the n:n Order ↔ Product relationship.
+/// Composite primary key (OrderId, ProductId) and payload (quantity, price at order time).
 /// </summary>
 public class OrderItem
 {

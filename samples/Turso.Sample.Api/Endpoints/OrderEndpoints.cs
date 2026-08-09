@@ -4,29 +4,29 @@ using Turso.Sample.Api.Services;
 
 namespace Turso.Sample.Api.Endpoints;
 
-/// <summary>Endpoint per Order + OrderItem (n:1 con Customer, n:n con Product).</summary>
+/// <summary>Endpoints for Order + OrderItem (n:1 with Customer, n:n with Product).</summary>
 public static class OrderEndpoints
 {
     public static WebApplication MapOrderEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/orders").WithTags("Orders");
 
-        // Lista con filtri di base: ?customerId=1&status=paid&from=2026-01-01&to=2026-12-31&page=1&pageSize=20
+        // List with basic filters: ?customerId=1&status=paid&from=2026-01-01&to=2026-12-31&page=1&pageSize=20
         group.MapGet("/", async (OrderService svc, int? customerId, string? status, DateTime? from, DateTime? to,
                 int page = 1, int pageSize = 20) =>
             {
                 if (!string.IsNullOrWhiteSpace(status)
                     && !Enum.TryParse<OrderStatus>(status, ignoreCase: true, out _))
                 {
-                    return Results.BadRequest(new { error = $"Stato non valido: {status} (usa pending|paid|shipped|cancelled)." });
+                    return Results.BadRequest(new { error = $"Invalid status: {status} (use pending|paid|shipped|cancelled)." });
                 }
 
                 return Results.Ok(await svc.ListAsync(customerId, status, from, to, page, pageSize));
             })
             .WithName("ListOrders")
-            .WithDescription("Filtri: customerId, status (pending|paid|shipped|cancelled), from, to, page, pageSize");
+            .WithDescription("Filters: customerId, status (pending|paid|shipped|cancelled), from, to, page, pageSize");
 
-        // GetById con Include delle righe e dei prodotti (attraversa la n:n Order↔Product).
+        // GetById with Include of the line items and products (traverses the n:n Order↔Product).
         group.MapGet("/{id:int}", async (int id, OrderService svc) =>
             {
                 var order = await svc.GetByIdAsync(id);
@@ -34,7 +34,7 @@ public static class OrderEndpoints
             })
             .WithName("GetOrderById");
 
-        // Creazione ordine con righe (decrementa lo stock dei prodotti).
+        // Create an order with line items (decrements product stock).
         group.MapPost("/", async (CreateOrderRequest request, OrderService svc) =>
             {
                 try
@@ -49,7 +49,7 @@ public static class OrderEndpoints
             })
             .WithName("CreateOrder");
 
-        // Aggiornamento dello stato dell'ordine.
+        // Update the order status.
         group.MapPut("/{id:int}", async (int id, UpdateOrderRequest request, OrderService svc) =>
             {
                 var updated = await svc.UpdateAsync(id, request);
@@ -61,7 +61,7 @@ public static class OrderEndpoints
                 await svc.DeleteAsync(id) ? Results.NoContent() : Results.NotFound())
             .WithName("DeleteOrder");
 
-        // Ordini che contengono un dato prodotto (lato Product della n:n).
+        // Orders that contain a given product (Product side of the n:n).
         group.MapGet("/by-product/{productId:int}", async (int productId, OrderService svc) =>
                 Results.Ok(await svc.GetOrdersForProductAsync(productId)))
             .WithName("GetOrdersByProduct");
@@ -73,7 +73,7 @@ public static class OrderEndpoints
                 Results.Ok(await svc.ListAsync(orderId)))
             .WithName("ListOrderItems");
 
-        // GetById di una riga (chiave composita OrderId+ProductId).
+        // GetById of a line item (composite key OrderId+ProductId).
         items.MapGet("/{productId:int}", async (int orderId, int productId, OrderItemService svc) =>
             {
                 var item = await svc.GetAsync(orderId, productId);
@@ -81,7 +81,7 @@ public static class OrderEndpoints
             })
             .WithName("GetOrderItemById");
 
-        // Aggiunta di una riga all'ordine (decrementa lo stock).
+        // Add a line item to the order (decrements stock).
         items.MapPost("/", async (int orderId, CreateOrderItemRequest request, OrderItemService svc) =>
             {
                 try
@@ -96,7 +96,7 @@ public static class OrderEndpoints
             })
             .WithName("AddOrderItem");
 
-        // Cambio quantità (aggiusta lo stock e ricalcola il totale).
+        // Change quantity (adjusts stock and recalculates the total).
         items.MapPut("/{productId:int}", async (int orderId, int productId, UpdateOrderItemRequest request,
                 OrderItemService svc) =>
             {
@@ -112,7 +112,7 @@ public static class OrderEndpoints
             })
             .WithName("UpdateOrderItem");
 
-        // Rimozione riga (ripristina lo stock).
+        // Remove a line item (restores stock).
         items.MapDelete("/{productId:int}", async (int orderId, int productId, OrderItemService svc) =>
             {
                 try

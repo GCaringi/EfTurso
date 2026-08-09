@@ -4,34 +4,34 @@ using Turso.Sample.Api.Endpoints;
 using Turso.Sample.Api.Services;
 
 // ============================================================
-// Turso.Sample.Api — Minimal API demo del provider Turso.EntityFrameworkCore
+// Turso.Sample.Api — Minimal API demo of the Turso.EntityFrameworkCore provider
 // ============================================================
-// Mostra le quattro cardinalità (1:1, 1:n, n:1, n:n) con CRUD completo per ogni
-// entità, GetById e filtri di base. Le query vivono nei Service (DbContext iniettato,
-// nessun repository pattern). Swagger UI su /swagger.
+// Shows all four cardinalities (1:1, 1:n, n:1, n:n) with full CRUD for every
+// entity, GetById, and basic filters. Queries live in the Services (DbContext
+// injected, no repository pattern). Swagger UI at /swagger.
 //
-// Prerequisiti — credenziali Turso Cloud, una di queste tre (in ordine di precedenza):
-//   1. Variabili d'ambiente TURSO_URL / TURSO_TOKEN;
-//   2. Sezione "Turso" (Turso:Url / Turso:Token) o ConnectionStrings:Turso in appsettings.json;
-//   3. Stesse chiavi in appsettings.local.json (gitignorato — consigliato per il token).
+// Prerequisites — Turso Cloud credentials, one of these three (in precedence order):
+//   1. TURSO_URL / TURSO_TOKEN environment variables;
+//   2. "Turso" section (Turso:Url / Turso:Token) or ConnectionStrings:Turso in appsettings.json;
+//   3. Same keys in appsettings.local.json (gitignored — recommended for the token).
 // ============================================================
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Carica anche appsettings.local.json (gitignorato): qui puoi mettere le credenziali
-// senza rischiare di committarle. Precedenza: env vars > appsettings.local.json > appsettings.json.
+// Also load appsettings.local.json (gitignored): put credentials there without
+// risking committing them. Precedence: env vars > appsettings.local.json > appsettings.json.
 builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
 
 var connectionString = TursoConnection.Resolve(builder.Configuration)
     ?? throw new InvalidOperationException(
-        "Mancano le credenziali Turso. Impostale in appsettings.json (sezione Turso oppure " +
-        "ConnectionStrings:Turso), in appsettings.local.json, oppure con le variabili " +
-        "d'ambiente TURSO_URL e TURSO_TOKEN.");
+        "Turso credentials are missing. Set them in appsettings.json (Turso section or " +
+        "ConnectionStrings:Turso), in appsettings.local.json, or via the TURSO_URL and " +
+        "TURSO_TOKEN environment variables.");
 
-// ---- EF Core + provider Turso ----
+// ---- EF Core + Turso provider ----
 builder.Services.AddDbContext<AppDbContext>(options => options.UseTurso(connectionString));
 
-// ---- Service layer: le query stanno qui, il DbContext è iniettato ----
+// ---- Service layer: queries live here, the DbContext is injected ----
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<CustomerProfileService>();
 builder.Services.AddScoped<OrderService>();
@@ -47,14 +47,14 @@ builder.Services.AddSwaggerGen(options =>
         Title = "Turso.Sample.Api",
         Version = "v1",
         Description =
-            "Minimal API demo del provider Turso.EntityFrameworkCore: relazioni 1:1, 1:n, n:1 e n:n " +
-            "con CRUD completo, GetById e filtri di base.",
+            "Minimal API demo of the Turso.EntityFrameworkCore provider: 1:1, 1:n, n:1, and n:n " +
+            "relationships with full CRUD, GetById, and basic filters.",
     });
 });
 
 var app = builder.Build();
 
-// ---- Applica le migration e (opzionale) inserisce i dati demo ----
+// ---- Apply migrations and (optionally) seed demo data ----
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

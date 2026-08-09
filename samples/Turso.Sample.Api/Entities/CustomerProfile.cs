@@ -1,8 +1,8 @@
 namespace Turso.Sample.Api.Entities;
 
 /// <summary>
-/// Profilo del cliente — lato dipendente della relazione 1:1 con <see cref="Customer"/>.
-/// La FK <see cref="CustomerId"/> è univoca: un cliente può avere al più un profilo.
+/// Customer profile — the dependent side of the 1:1 relationship with <see cref="Customer"/>.
+/// The <see cref="CustomerId"/> FK is unique: a customer can have at most one profile.
 /// </summary>
 public class CustomerProfile
 {

@@ -5,10 +5,10 @@ using Turso.Sample.Api.Entities;
 
 namespace Turso.Sample.Api.Services;
 
-/// <summary>CRUD sugli Order (relazione n:1 con Customer e n:n con Product via OrderItem).</summary>
+/// <summary>CRUD for Order (n:1 relationship with Customer and n:n with Product via OrderItem).</summary>
 public class OrderService(AppDbContext db)
 {
-    /// <summary>Lista paginata con filtri di base: cliente, stato, intervallo di date.</summary>
+    /// <summary>Paged list with basic filters: customer, status, date range.</summary>
     public async Task<PagedResult<OrderDto>> ListAsync(
         int? customerId, string? status, DateTime? from, DateTime? to, int page, int pageSize)
     {
@@ -51,7 +51,7 @@ public class OrderService(AppDbContext db)
         return new PagedResult<OrderDto>(items, total, page, pageSize);
     }
 
-    /// <summary>GetById con Include delle righe e dei prodotti (attraversa la n:n).</summary>
+    /// <summary>GetById with Include of the line items and products (traverses the n:n).</summary>
     public async Task<OrderDetailDto?> GetByIdAsync(int id)
     {
         return await db.Orders
@@ -72,11 +72,11 @@ public class OrderService(AppDbContext db)
             .FirstOrDefaultAsync();
     }
 
-    /// <summary>Crea un ordine con le sue righe, decrementando lo stock dei prodotti.</summary>
+    /// <summary>Creates an order with its line items, decrementing product stock.</summary>
     public async Task<OrderDto> CreateAsync(CreateOrderRequest request)
     {
         var customer = await db.Customers.FindAsync(request.CustomerId)
-            ?? throw new InvalidOperationException($"Il cliente {request.CustomerId} non esiste.");
+            ?? throw new InvalidOperationException($"Customer {request.CustomerId} does not exist.");
 
         var duplicates = request.Items
             .GroupBy(i => i.ProductId)
@@ -85,7 +85,7 @@ public class OrderService(AppDbContext db)
             .ToList();
         if (duplicates.Count > 0)
         {
-            throw new InvalidOperationException($"Il prodotto {duplicates[0]} è presente più volte nello stesso ordine.");
+            throw new InvalidOperationException($"Product {duplicates[0]} appears more than once in the same order.");
         }
 
         var items = new List<OrderItem>();
@@ -93,15 +93,15 @@ public class OrderService(AppDbContext db)
         {
             if (line.Quantity <= 0)
             {
-                throw new InvalidOperationException($"La quantità del prodotto {line.ProductId} deve essere maggiore di zero.");
+                throw new InvalidOperationException($"The quantity for product {line.ProductId} must be greater than zero.");
             }
 
             var product = await db.Products.FindAsync(line.ProductId)
-                ?? throw new InvalidOperationException($"Il prodotto {line.ProductId} non esiste.");
+                ?? throw new InvalidOperationException($"Product {line.ProductId} does not exist.");
 
             if (product.Stock < line.Quantity)
             {
-                throw new InvalidOperationException($"Stock insufficiente per {product.Name} (disponibili {product.Stock}).");
+                throw new InvalidOperationException($"Insufficient stock for {product.Name} ({product.Stock} available).");
             }
 
             product.Stock -= line.Quantity;
@@ -153,15 +153,15 @@ public class OrderService(AppDbContext db)
 
         foreach (var item in order.Items)
         {
-            item.Product!.Stock += item.Quantity; // ripristina lo stock
+            item.Product!.Stock += item.Quantity; // restore stock
         }
 
-        db.Orders.Remove(order); // le OrderItem vengono eliminate in cascata
+        db.Orders.Remove(order); // the OrderItems are deleted in cascade
         await db.SaveChangesAsync();
         return true;
     }
 
-    /// <summary>Ordini che contengono un dato prodotto (lato Product della relazione n:n).</summary>
+    /// <summary>Orders that contain a given product (Product side of the n:n relationship).</summary>
     public async Task<List<OrderDto>> GetOrdersForProductAsync(int productId)
     {
         return await db.OrderItems

@@ -1,66 +1,66 @@
 # Turso.Sample.Api
 
-Demo **ASP.NET Core (minimal API + Swagger)** del provider `Turso.EntityFrameworkCore`:
-un piccolo e-commerce con tutte e quattro le cardinalità, CRUD completo per ogni
-entità, `GetById` e filtri di base. Le query vivono nei `Services` (il `DbContext`
-è iniettato direttamente — niente repository pattern).
+Demo **ASP.NET Core (minimal API + Swagger)** of the `Turso.EntityFrameworkCore` provider:
+a small e-commerce app with all four cardinalities, full CRUD for every entity,
+`GetById`, and basic filters. Queries live in the `Services` (the `DbContext` is
+injected directly — no repository pattern).
 
-## Modello dati
+## Data model
 
-| Relazione | Entità |
+| Relationship | Entities |
 |---|---|
-| 1:1 | `Customer` ↔ `CustomerProfile` (FK univoca su `CustomerProfile.CustomerId`) |
+| 1:1 | `Customer` ↔ `CustomerProfile` (unique FK on `CustomerProfile.CustomerId`) |
 | 1:n | `Customer` → `Order` |
-| n:1 | `Order` → `Customer` (stessa relazione vista dal lato "n") |
-| n:n | `Order` ↔ `Product` attraverso la join entity `OrderItem` (PK composita + payload quantità/prezzo) |
+| n:1 | `Order` → `Customer` (same relationship seen from the "n" side) |
+| n:n | `Order` ↔ `Product` through the `OrderItem` join entity (composite PK + quantity/price payload) |
 
-## Prerequisiti
+## Prerequisites
 
 - .NET 10 SDK + `dotnet-ef` 10.x (`dotnet tool install --global dotnet-ef`)
-- Un database [Turso Cloud](https://turso.tech) e il suo auth token
+- A [Turso Cloud](https://turso.tech) database and its auth token
 
-## Esecuzione
+## Running it
 
 ```shell
-# 1) Credenziali — scegline uno:
+# 1) Credentials — pick one:
 
-# a) variabili d'ambiente
+# a) environment variables
 export TURSO_URL=https://<database>-<organization>.turso.io
-export TURSO_TOKEN=IL_TUO_TOKEN
+export TURSO_TOKEN=YOUR_TOKEN
 
 # b) appsettings.json / appsettings.local.json
 # {
-#   "Turso": { "Url": "https://<database>-<organization>.turso.io", "Token": "IL_TUO_TOKEN" }
+#   "Turso": { "Url": "https://<database>-<organization>.turso.io", "Token": "YOUR_TOKEN" }
 # }
-# (oppure ConnectionStrings:Turso con la stringa completa)
+# (or ConnectionStrings:Turso with the full connection string)
 
-# 2) Crea le tabelle dal database (migration InitialCreate)
+# 2) Create the tables in the database (InitialCreate migration)
 dotnet ef database update --project samples/Turso.Sample.Api
 
-# 3) Avvia l'API: applica le migration residue e inserisce i dati demo
-#    (solo se il DB è vuoto; disattivabile con Seed:Enabled=false)
+# 3) Start the API: applies any remaining migrations and seeds demo data
+#    (only if the DB is empty; disable with Seed:Enabled=false)
 dotnet run --project samples/Turso.Sample.Api
 ```
 
 Swagger UI: <http://localhost:5099/swagger>
 
-Per rigenerare la migration da zero (dopo modifiche al modello):
+To regenerate the migration from scratch (after model changes):
 
 ```shell
-dotnet ef migrations add <NomeMigration> --project samples/Turso.Sample.Api
+dotnet ef migrations add <MigrationName> --project samples/Turso.Sample.Api
 ```
 
-## Endpoint principali
+## Main endpoints
 
-- `/api/customers` — CRUD + `?search=` (nome/cognome/email) + `/{id}` (Include profilo 1:1 e conteggio ordini) + `/{id}/orders` (1:n)
-- `/api/profiles` — CRUD del profilo (1:1, un solo profilo per cliente → 409 se duplicato)
-- `/api/orders` — CRUD + filtri `?customerId=&status=&from=&to=`; `/{id}` Include righe e prodotti (n:n); `by-product/{productId}` (lato Product della n:n)
-- `/api/orders/{orderId}/items` — CRUD delle righe (aggiornano stock e totale dell'ordine)
-- `/api/products` — CRUD + filtri `?search=&minPrice=&maxPrice=&inStockOnly=`
+- `/api/customers` — CRUD + `?search=` (first name/last name/email) + `/{id}` (Include of the 1:1 profile and order count) + `/{id}/orders` (1:n)
+- `/api/profiles` — profile CRUD (1:1, one profile per customer → 409 if duplicated)
+- `/api/orders` — CRUD + `?customerId=&status=&from=&to=` filters; `/{id}` Include of line items and products (n:n); `by-product/{productId}` (Product side of the n:n)
+- `/api/orders/{orderId}/items` — line item CRUD (updates order stock and total)
+- `/api/products` — CRUD + `?search=&minPrice=&maxPrice=&inStockOnly=` filters
 
-Nota: i confronti su `decimal` funzionano su Turso Cloud perché il provider riscrive
-le query con `CAST(AS REAL)` (vedi `TursoSqlTranslatingExpressionVisitor`).
+Note: comparisons on `decimal` work against Turso Cloud because the provider rewrites
+those queries with `CAST(AS REAL)` (see `TursoSqlTranslatingExpressionVisitor`).
 
-Semplificazioni demo: la gestione dello stock non è transazionale rispetto ad accessi
-concorrenti (in produzione servirebbe un aggiornamento atomico o una transazione);
-quantità negative o prodotti duplicati nella stessa richiesta vengono rifiutati (409).
+Demo simplifications: stock management isn't transactional against concurrent access
+(production would need an atomic update or a transaction); negative quantities or
+duplicate products in the same request are rejected (409).

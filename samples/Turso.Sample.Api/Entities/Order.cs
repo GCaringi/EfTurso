@@ -1,6 +1,6 @@
 namespace Turso.Sample.Api.Entities;
 
-/// <summary>Stato dell'ordine, salvato come stringa (es. "Pending") nel database.</summary>
+/// <summary>Order status, stored as a string (e.g. "Pending") in the database.</summary>
 public enum OrderStatus
 {
     Pending,
@@ -10,8 +10,8 @@ public enum OrderStatus
 }
 
 /// <summary>
-/// Ordine — lato "n" della relazione n:1 con <see cref="Customer"/>
-/// e lato "n" della relazione n:n con <see cref="Product"/> (attraverso <see cref="OrderItem"/>).
+/// Order — the "n" side of the n:1 relationship with <see cref="Customer"/>
+/// and the "n" side of the n:n relationship with <see cref="Product"/> (through <see cref="OrderItem"/>).
 /// </summary>
 public class Order
 {
@@ -22,9 +22,9 @@ public class Order
     public OrderStatus Status { get; set; } = OrderStatus.Pending;
     public decimal TotalAmount { get; set; }
 
-    // Relazione n:1 — Order n—1 Customer.
+    // n:1 relationship — Order n—1 Customer.
     public Customer? Customer { get; set; }
 
-    // Relazione n:n — Order n—n Product con payload (quantità e prezzo) nella join OrderItem.
+    // n:n relationship — Order n—n Product with payload (quantity and price) in the OrderItem join.
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
 }

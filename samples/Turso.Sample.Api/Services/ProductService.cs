@@ -5,13 +5,13 @@ using Turso.Sample.Api.Entities;
 
 namespace Turso.Sample.Api.Services;
 
-/// <summary>CRUD sui Product (lato "n" della relazione n:n con Order).</summary>
+/// <summary>CRUD for Product (the "n" side of the n:n relationship with Order).</summary>
 public class ProductService(AppDbContext db)
 {
     /// <summary>
-    /// Lista paginata con filtri di base: ricerca per nome/SKU e range di prezzo.
-    /// I confronti su decimal vengono riscritti dal provider come CAST(AS REAL) (vedi
-    /// TursoSqlTranslatingExpressionVisitor), quindi funzionano su Turso Cloud.
+    /// Paged list with basic filters: search by name/SKU and a price range.
+    /// Comparisons on decimal are rewritten by the provider as CAST(AS REAL) (see
+    /// TursoSqlTranslatingExpressionVisitor), so they work against Turso Cloud.
     /// </summary>
     public async Task<PagedResult<ProductDto>> ListAsync(
         string? search, decimal? minPrice, decimal? maxPrice, bool? inStockOnly, int page, int pageSize)
@@ -66,7 +66,7 @@ public class ProductService(AppDbContext db)
     {
         if (await db.Products.AnyAsync(p => p.Sku == request.Sku))
         {
-            throw new InvalidOperationException($"Esiste già un prodotto con SKU {request.Sku}.");
+            throw new InvalidOperationException($"A product with SKU {request.Sku} already exists.");
         }
 
         var product = new Product
@@ -93,7 +93,7 @@ public class ProductService(AppDbContext db)
 
         if (await db.Products.AnyAsync(p => p.Sku == request.Sku && p.Id != id))
         {
-            throw new InvalidOperationException($"Esiste già un prodotto con SKU {request.Sku}.");
+            throw new InvalidOperationException($"A product with SKU {request.Sku} already exists.");
         }
 
         product.Name = request.Name.Trim();
@@ -106,7 +106,7 @@ public class ProductService(AppDbContext db)
         return new ProductDto(product.Id, product.Name, product.Sku, product.Price, product.Stock);
     }
 
-    /// <summary>Delete: fallisce con un errore se il prodotto è presente in qualche ordine (n:n).</summary>
+    /// <summary>Delete: fails with an error if the product is present in any order (n:n).</summary>
     public async Task<bool> DeleteAsync(int id)
     {
         var product = await db.Products.FindAsync(id);
@@ -117,7 +117,7 @@ public class ProductService(AppDbContext db)
 
         if (await db.OrderItems.AnyAsync(i => i.ProductId == id))
         {
-            throw new InvalidOperationException("Impossibile eliminare un prodotto presente in un ordine (relazione n:n).");
+            throw new InvalidOperationException("Cannot delete a product that is present in an order (n:n relationship).");
         }
 
         db.Products.Remove(product);

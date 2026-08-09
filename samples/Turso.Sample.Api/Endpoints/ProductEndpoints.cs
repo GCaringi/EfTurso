@@ -3,19 +3,19 @@ using Turso.Sample.Api.Services;
 
 namespace Turso.Sample.Api.Endpoints;
 
-/// <summary>Endpoint CRUD + filtri per Product (lato "n" della relazione n:n).</summary>
+/// <summary>CRUD + filter endpoints for Product (the "n" side of the n:n relationship).</summary>
 public static class ProductEndpoints
 {
     public static WebApplication MapProductEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/products").WithTags("Products");
 
-        // Lista con filtri: ?search=turso&minPrice=10&maxPrice=100&inStockOnly=true&page=1&pageSize=20
+        // List with filters: ?search=turso&minPrice=10&maxPrice=100&inStockOnly=true&page=1&pageSize=20
         group.MapGet("/", async (ProductService svc, string? search, decimal? minPrice, decimal? maxPrice,
                 bool? inStockOnly, int page = 1, int pageSize = 20) =>
                 await svc.ListAsync(search, minPrice, maxPrice, inStockOnly, page, pageSize))
             .WithName("ListProducts")
-            .WithDescription("Filtri: search (nome/SKU), minPrice, maxPrice, inStockOnly, page, pageSize");
+            .WithDescription("Filters: search (name/SKU), minPrice, maxPrice, inStockOnly, page, pageSize");
 
         group.MapGet("/{id:int}", async (int id, ProductService svc) =>
             {

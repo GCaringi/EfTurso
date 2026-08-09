@@ -4,11 +4,11 @@ using Turso.Sample.Api.Entities;
 namespace Turso.Sample.Api.Data;
 
 /// <summary>
-/// DbContext dell'esempio. Configurazione via Fluent API delle quattro cardinalità:
-///   - 1:1  Customer ↔ CustomerProfile (FK univoca su CustomerProfile.CustomerId)
+/// The sample's DbContext. Fluent API configuration of all four cardinalities:
+///   - 1:1  Customer ↔ CustomerProfile (unique FK on CustomerProfile.CustomerId)
 ///   - 1:n  Customer → Order
-///   - n:1  Order → Customer (stessa relazione vista dal lato "n")
-///   - n:n  Order ↔ Product attraverso la join entity OrderItem (con payload)
+///   - n:1  Order → Customer (same relationship seen from the "n" side)
+///   - n:n  Order ↔ Product through the OrderItem join entity (with payload)
 /// </summary>
 public class AppDbContext : DbContext
 {
@@ -29,12 +29,12 @@ public class AppDbContext : DbContext
             entity.HasIndex(c => c.Email).IsUnique();
             entity.HasIndex(c => c.LastName);
 
-            // 1:1 — Customer 1—1 CustomerProfile (la FK vive su CustomerProfile).
+            // 1:1 — Customer 1—1 CustomerProfile (the FK lives on CustomerProfile).
             entity.HasOne(c => c.Profile)
                 .WithOne(p => p.Customer)
                 .HasForeignKey<CustomerProfile>(p => p.CustomerId);
 
-            // 1:n — Customer 1—n Order (specularmente configurata anche dal lato Order).
+            // 1:n — Customer 1—n Order (mirrored on the Order side too).
             entity.HasMany(c => c.Orders)
                 .WithOne(o => o.Customer)
                 .HasForeignKey(o => o.CustomerId)
@@ -45,7 +45,7 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(p => p.Id);
             entity.Property(p => p.Bio).HasMaxLength(1000);
-            // Unicità della FK: rende concreta la cardinalità 1:1.
+            // FK uniqueness: makes the 1:1 cardinality concrete.
             entity.HasIndex(p => p.CustomerId).IsUnique();
         });
 
@@ -65,7 +65,7 @@ public class AppDbContext : DbContext
                 .HasForeignKey(o => o.CustomerId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            // n:n — Order n—n Product: la join OrderItem collega le due entità.
+            // n:n — Order n—n Product: the OrderItem join links the two entities.
             entity.HasMany(o => o.Items)
                 .WithOne(i => i.Order)
                 .HasForeignKey(i => i.OrderId)
@@ -80,7 +80,7 @@ public class AppDbContext : DbContext
             entity.HasIndex(p => p.Sku).IsUnique();
             entity.HasIndex(p => p.Name);
 
-            // Lato Product della n:n.
+            // Product side of the n:n.
             entity.HasMany(p => p.OrderItems)
                 .WithOne(i => i.Product)
                 .HasForeignKey(i => i.ProductId)
@@ -89,7 +89,7 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<OrderItem>(entity =>
         {
-            // Chiave primaria composita della join entity.
+            // Composite primary key of the join entity.
             entity.HasKey(i => new { i.OrderId, i.ProductId });
             entity.Property(i => i.UnitPrice);
         });

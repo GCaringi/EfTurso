@@ -6,8 +6,8 @@ using Turso.Sample.Api.Entities;
 namespace Turso.Sample.Api.Services;
 
 /// <summary>
-/// CRUD sulle righe d'ordine (OrderItem — la join entity della relazione n:n Order ↔ Product).
-/// Ogni modifica aggiorna lo stock del prodotto e ricalcola il totale dell'ordine.
+/// CRUD for order line items (OrderItem — the join entity of the n:n Order ↔ Product relationship).
+/// Every change updates the product's stock and recalculates the order total.
 /// </summary>
 public class OrderItemService(AppDbContext db)
 {
@@ -36,23 +36,23 @@ public class OrderItemService(AppDbContext db)
     {
         if (request.Quantity <= 0)
         {
-            throw new InvalidOperationException("La quantità deve essere maggiore di zero.");
+            throw new InvalidOperationException("The quantity must be greater than zero.");
         }
 
         var order = await db.Orders.FindAsync(orderId)
-            ?? throw new InvalidOperationException($"L'ordine {orderId} non esiste.");
+            ?? throw new InvalidOperationException($"Order {orderId} does not exist.");
 
         var product = await db.Products.FindAsync(request.ProductId)
-            ?? throw new InvalidOperationException($"Il prodotto {request.ProductId} non esiste.");
+            ?? throw new InvalidOperationException($"Product {request.ProductId} does not exist.");
 
         if (product.Stock < request.Quantity)
         {
-            throw new InvalidOperationException($"Stock insufficiente per {product.Name} (disponibili {product.Stock}).");
+            throw new InvalidOperationException($"Insufficient stock for {product.Name} ({product.Stock} available).");
         }
 
         if (await db.OrderItems.AnyAsync(i => i.OrderId == orderId && i.ProductId == request.ProductId))
         {
-            throw new InvalidOperationException("Il prodotto è già presente nell'ordine; usa PUT per cambiare la quantità.");
+            throw new InvalidOperationException("The product is already in the order; use PUT to change the quantity.");
         }
 
         product.Stock -= request.Quantity;
@@ -66,7 +66,7 @@ public class OrderItemService(AppDbContext db)
         };
 
         db.OrderItems.Add(item);
-        order.TotalAmount += item.Quantity * item.UnitPrice; // aggiornamento incrementale (la riga non è ancora in DB)
+        order.TotalAmount += item.Quantity * item.UnitPrice; // incremental update (the row isn't in the DB yet)
         await db.SaveChangesAsync();
 
         return new OrderItemDto(item.OrderId, item.ProductId, product.Name, item.Quantity, item.UnitPrice,
@@ -77,7 +77,7 @@ public class OrderItemService(AppDbContext db)
     {
         if (quantity <= 0)
         {
-            throw new InvalidOperationException("La quantità deve essere maggiore di zero.");
+            throw new InvalidOperationException("The quantity must be greater than zero.");
         }
 
         var item = await db.OrderItems
@@ -91,14 +91,14 @@ public class OrderItemService(AppDbContext db)
         var delta = quantity - item.Quantity;
         if (item.Product!.Stock < delta)
         {
-            throw new InvalidOperationException($"Stock insufficiente per {item.Product.Name} (disponibili {item.Product.Stock}).");
+            throw new InvalidOperationException($"Insufficient stock for {item.Product.Name} ({item.Product.Stock} available).");
         }
 
         item.Product.Stock -= delta;
         item.Quantity = quantity;
 
         var order = await db.Orders.FindAsync(orderId)
-            ?? throw new InvalidOperationException($"L'ordine {orderId} non esiste.");
+            ?? throw new InvalidOperationException($"Order {orderId} does not exist.");
         order.TotalAmount += delta * item.UnitPrice;
         await db.SaveChangesAsync();
 
@@ -116,10 +116,10 @@ public class OrderItemService(AppDbContext db)
             return false;
         }
 
-        item.Product!.Stock += item.Quantity; // ripristina lo stock
+        item.Product!.Stock += item.Quantity; // restore stock
 
         var order = await db.Orders.FindAsync(orderId)
-            ?? throw new InvalidOperationException($"L'ordine {orderId} non esiste.");
+            ?? throw new InvalidOperationException($"Order {orderId} does not exist.");
         order.TotalAmount -= item.Quantity * item.UnitPrice;
         db.OrderItems.Remove(item);
         await db.SaveChangesAsync();

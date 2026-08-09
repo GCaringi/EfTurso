@@ -3,14 +3,14 @@ using Turso.Sample.Api.Services;
 
 namespace Turso.Sample.Api.Endpoints;
 
-/// <summary>Endpoint CRUD per CustomerProfile (relazione 1:1).</summary>
+/// <summary>CRUD endpoints for CustomerProfile (1:1 relationship).</summary>
 public static class CustomerProfileEndpoints
 {
     public static WebApplication MapCustomerProfileEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/profiles").WithTags("CustomerProfiles");
 
-        // Lista con filtro opzionale sul cliente: ?customerId=1.
+        // List with optional filter on the customer: ?customerId=1.
         group.MapGet("/", async (int? customerId, CustomerProfileService svc) =>
                 await svc.ListAsync(customerId))
             .WithName("ListCustomerProfiles");

@@ -3,20 +3,20 @@ using Turso.Sample.Api.Services;
 
 namespace Turso.Sample.Api.Endpoints;
 
-/// <summary>Endpoint CRUD + filtri per Customer (1:1 con Profile, 1:n con Order).</summary>
+/// <summary>CRUD + filter endpoints for Customer (1:1 with Profile, 1:n with Order).</summary>
 public static class CustomerEndpoints
 {
     public static WebApplication MapCustomerEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/customers").WithTags("Customers");
 
-        // Lista con filtro libero (nome/cognome/email) e paginazione.
+        // List with free-text filter (first name/last name/email) and paging.
         group.MapGet("/", async (CustomerService svc, string? search, int page = 1, int pageSize = 20) =>
                 await svc.ListAsync(search, page, pageSize))
             .WithName("ListCustomers")
-            .WithDescription("Filtro: ?search=ada (nome, cognome o email), ?page=1&pageSize=20");
+            .WithDescription("Filter: ?search=ada (first name, last name, or email), ?page=1&pageSize=20");
 
-        // GetById con Include del profilo (1:1) e conteggio ordini (1:n).
+        // GetById with Include of the profile (1:1) and order count (1:n).
         group.MapGet("/{id:int}", async (int id, CustomerService svc) =>
             {
                 var customer = await svc.GetByIdAsync(id);
@@ -24,7 +24,7 @@ public static class CustomerEndpoints
             })
             .WithName("GetCustomerById");
 
-        // Ordini del cliente — esempio di query sulla relazione 1:n.
+        // Customer's orders — example of a query over the 1:n relationship.
         group.MapGet("/{id:int}/orders", async (int id, CustomerService svc) =>
             {
                 var orders = await svc.GetOrdersAsync(id);

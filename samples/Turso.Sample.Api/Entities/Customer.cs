@@ -1,8 +1,8 @@
 namespace Turso.Sample.Api.Entities;
 
 /// <summary>
-/// Cliente — lato "1" della relazione 1:n con <see cref="Order"/>
-/// e lato "1" della relazione 1:1 con <see cref="CustomerProfile"/>.
+/// Customer — the "1" side of the 1:n relationship with <see cref="Order"/>
+/// and the "1" side of the 1:1 relationship with <see cref="CustomerProfile"/>.
 /// </summary>
 public class Customer
 {
@@ -12,9 +12,9 @@ public class Customer
     public string Email { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-    // Relazione 1:1 — Customer 1—1 CustomerProfile (FK su CustomerProfile.CustomerId, unique).
+    // 1:1 relationship — Customer 1—1 CustomerProfile (FK on CustomerProfile.CustomerId, unique).
     public CustomerProfile? Profile { get; set; }
 
-    // Relazione 1:n — un Customer può avere molti Order.
+    // 1:n relationship — a Customer can have many Orders.
     public ICollection<Order> Orders { get; set; } = new List<Order>();
 }

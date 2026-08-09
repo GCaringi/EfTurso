@@ -6,11 +6,11 @@ using Turso.Sample.Api.Entities;
 namespace Turso.Sample.Api.Services;
 
 /// <summary>
-/// Query e comandi sui Customer. Nessun repository: il DbContext è iniettato direttamente.
+/// Queries and commands for Customer. No repository: the DbContext is injected directly.
 /// </summary>
 public class CustomerService(AppDbContext db)
 {
-    /// <summary>Lista paginata con filtro libero su nome/cognome/email.</summary>
+    /// <summary>Paged list with a free-text filter on first name/last name/email.</summary>
     public async Task<PagedResult<CustomerDto>> ListAsync(string? search, int page, int pageSize)
     {
         var query = db.Customers.AsNoTracking();
@@ -38,7 +38,7 @@ public class CustomerService(AppDbContext db)
         return new PagedResult<CustomerDto>(items, total, page, pageSize);
     }
 
-    /// <summary>GetById con Include sulla relazione 1:1 (Profile) e conteggio ordini (1:n).</summary>
+    /// <summary>GetById with Include on the 1:1 relationship (Profile) and order count (1:n).</summary>
     public async Task<CustomerDetailDto?> GetByIdAsync(int id)
     {
         return await db.Customers
@@ -53,7 +53,7 @@ public class CustomerService(AppDbContext db)
             .FirstOrDefaultAsync();
     }
 
-    /// <summary>Ordini di un cliente (esempio di query sulla relazione 1:n); null se il cliente non esiste.</summary>
+    /// <summary>A customer's orders (example of a query over the 1:n relationship); null if the customer doesn't exist.</summary>
     public async Task<List<OrderDto>?> GetOrdersAsync(int customerId)
     {
         if (!await db.Customers.AnyAsync(c => c.Id == customerId))
@@ -75,7 +75,7 @@ public class CustomerService(AppDbContext db)
     {
         if (await db.Customers.AnyAsync(c => c.Email == request.Email))
         {
-            throw new InvalidOperationException($"Esiste già un cliente con email {request.Email}.");
+            throw new InvalidOperationException($"A customer with email {request.Email} already exists.");
         }
 
         var customer = new Customer
@@ -101,7 +101,7 @@ public class CustomerService(AppDbContext db)
 
         if (await db.Customers.AnyAsync(c => c.Email == request.Email && c.Id != id))
         {
-            throw new InvalidOperationException($"Esiste già un cliente con email {request.Email}.");
+            throw new InvalidOperationException($"A customer with email {request.Email} already exists.");
         }
 
         customer.FirstName = request.FirstName.Trim();
@@ -113,7 +113,7 @@ public class CustomerService(AppDbContext db)
         return new CustomerDto(customer.Id, customer.FirstName, customer.LastName, customer.Email, customer.CreatedAt);
     }
 
-    /// <summary>Delete: fallisce con un errore se il cliente ha ordini (FK Restrict).</summary>
+    /// <summary>Delete: fails with an error if the customer has orders (FK Restrict).</summary>
     public async Task<bool> DeleteAsync(int id)
     {
         var customer = await db.Customers.FindAsync(id);
@@ -124,7 +124,7 @@ public class CustomerService(AppDbContext db)
 
         if (await db.Orders.AnyAsync(o => o.CustomerId == id))
         {
-            throw new InvalidOperationException("Impossibile eliminare un cliente che ha ordini (relazione 1:n).");
+            throw new InvalidOperationException("Cannot delete a customer that has orders (1:n relationship).");
         }
 
         db.Customers.Remove(customer);

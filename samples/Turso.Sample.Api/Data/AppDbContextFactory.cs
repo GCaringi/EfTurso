@@ -5,16 +5,16 @@ using Microsoft.Extensions.Configuration;
 namespace Turso.Sample.Api.Data;
 
 /// <summary>
-/// Factory design-time per <see cref="AppDbContext"/>, usata da `dotnet ef` per costruire il
-/// context senza avviare l'host web:
+/// Design-time factory for <see cref="AppDbContext"/>, used by `dotnet ef` to build the
+/// context without starting the web host:
 ///
 ///   dotnet ef migrations add InitialCreate --project samples/Turso.Sample.Api
 ///   dotnet ef database update             --project samples/Turso.Sample.Api
 ///
-/// Le credenziali vengono risolte dalle stesse fonti dell'app (vedi <see cref="TursoConnection"/>):
-/// env vars TURSO_URL/TURSO_TOKEN, appsettings.json / appsettings.local.json (sezione Turso o
-/// ConnectionStrings:Turso). <c>migrations add</c> non si connette mai al database, quindi in
-/// assenza di credenziali usa placeholder innocui.
+/// Credentials are resolved from the same sources as the app (see <see cref="TursoConnection"/>):
+/// TURSO_URL/TURSO_TOKEN env vars, appsettings.json / appsettings.local.json (Turso section or
+/// ConnectionStrings:Turso). <c>migrations add</c> never connects to the database, so in the
+/// absence of credentials it falls back to harmless placeholders.
 /// </summary>
 public class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
 {
@@ -28,7 +28,7 @@ public class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
             .Build();
 
         var connectionString = TursoConnection.Resolve(configuration)
-            // Placeholder solo per `migrations add`; `database update` esige credenziali reali.
+            // Placeholder only for `migrations add`; `database update` requires real credentials.
             ?? "Server=https://design-time.invalid;Token=design-time-token";
 
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -39,9 +39,9 @@ public class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
     }
 
     /// <summary>
-    /// `dotnet ef` può essere lanciato da qualsiasi cartella (es. dalla root del repo):
-    /// risale dalla cartella di output (bin/...) fino a trovare la cartella del progetto,
-    /// così appsettings.json viene letto anche con `--project samples/Turso.Sample.Api`.
+    /// `dotnet ef` can be launched from any directory (e.g. the repo root): this walks up
+    /// from the output directory (bin/...) until it finds the project directory, so
+    /// appsettings.json is still read correctly with `--project samples/Turso.Sample.Api`.
     /// </summary>
     private static string FindProjectDirectory()
     {
