@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🦋 Turso.EntityFrameworkCore
+# Turso.EntityFrameworkCore
 
 **Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL — write LINQ, not HTTP.**
 
@@ -22,7 +22,7 @@
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [Try the samples](#-try-the-samples)
+- [Try the samples](#try-the-samples)
 - [Supported Features](#supported-features)
 - [Requirements](#requirements)
 - [Architecture](#architecture)
@@ -73,7 +73,7 @@ public class BlogDbContext : DbContext
 }
 ```
 
-## 🚀 Try the samples
+## Try the samples
 
 The repo ships two runnable demos in `/samples`. Both need only a [Turso Cloud](https://turso.tech) database + auth token — no local server, no Docker.
 
@@ -110,7 +110,7 @@ dotnet run --project samples/Turso.Sample.Api
 
 Then open **<http://localhost:5099/swagger>** and poke at `/api/customers`, `/api/orders`, `/api/products`.
 
-📖 Full walkthrough (endpoints, data model, regenerating migrations): [`samples/Turso.Sample.Api/README.md`](samples/Turso.Sample.Api/README.md).
+Full walkthrough (endpoints, data model, regenerating migrations): [`samples/Turso.Sample.Api/README.md`](samples/Turso.Sample.Api/README.md).
 
 ## Supported Features
 
@@ -150,10 +150,6 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   Turso.Sample.Api/                   # ASP.NET Core minimal API demo (1:1, 1:n, n:1, n:n + migrations)
 ```
 
-## Development Roadmap
-
-See [AGENT_TURSO.md](AGENT_TURSO.md) for the full development plan and architectural decisions.
-
 ## Branch Flow
 
 - `master` — production/stable, the default branch.
@@ -170,7 +166,7 @@ Flow: `dev` → `qa` → `pre-prod` → `master`.
 
 ## Contributing
 
-Please read [AGENT_TURSO.md](AGENT_TURSO.md) before contributing — it contains the architectural decisions and development conventions for this project.
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR — it covers the project's technical scope and the contribution workflow.
 
 ## License
 
