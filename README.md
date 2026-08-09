@@ -85,7 +85,8 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   Turso.Data.Tests/
   Turso.EntityFrameworkCore.FunctionalTests/
 /samples
-  Turso.Sample.Blog/
+  Turso.Sample.Blog/                  # Console demo (User/UserDetail/Post)
+  Turso.Sample.Api/                   # ASP.NET Core minimal API demo (1:1, 1:n, n:1, n:n + migrations)
 ```
 
 ## Development Roadmap
