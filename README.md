@@ -138,7 +138,7 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 
 ## Project Structure
 
-```
+```text
 /src
   Turso.Data/                        # ADO.NET layer (System.Data.Common)
   Turso.EntityFrameworkCore/          # EF Core provider
