@@ -61,7 +61,7 @@ See the **[Translation Status](docs/TRANSLATION_STATUS.md)** page for the curren
 - Entity Framework Core 10
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
-> **Environment:** this project targets **Turso Cloud only** — there is no local `sqld`/Docker workflow.
+> **Environment:** this project targets **Turso Cloud only** — there is no local `sqld`/Docker workflow yet (tracked in [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)). Run the functional/conformance tests against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1` (reads credentials from `test/protocol/.env`, never leaves them set in your shell).
 
 ## Architecture
 
