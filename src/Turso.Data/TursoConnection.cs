@@ -101,7 +101,14 @@ public sealed class TursoConnection : DbConnection
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
     {
         EnsureOpen();
-        return new TursoTransaction(this, isolationLevel);
+        return TursoTransaction.Begin(this, isolationLevel);
+    }
+
+    protected override async ValueTask<DbTransaction> BeginDbTransactionAsync(
+        IsolationLevel isolationLevel, CancellationToken cancellationToken)
+    {
+        EnsureOpen();
+        return await TursoTransaction.BeginAsync(this, isolationLevel, cancellationToken).ConfigureAwait(false);
     }
 
     protected override DbCommand CreateDbCommand()

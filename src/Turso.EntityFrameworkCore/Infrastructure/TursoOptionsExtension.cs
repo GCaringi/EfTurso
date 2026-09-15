@@ -51,6 +51,10 @@ public class TursoOptionsExtension : RelationalOptionsExtension
         public override bool IsDatabaseProvider
             => true;
 
+        // TODO: only checks the type, not option values (unlike RelationalExtensionInfo subclasses
+        // in other providers). Harmless today since this extension stores no Turso-specific options
+        // beyond what the base class already compares, but revisit once one is added. Deferred as a
+        // future enhancement.
         public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other)
             => other is ExtensionInfo;
 

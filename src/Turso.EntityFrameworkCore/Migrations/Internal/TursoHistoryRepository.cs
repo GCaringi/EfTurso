@@ -26,6 +26,12 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
+    // A lock row older than this is assumed to belong to a migrator that crashed before releasing
+    // it (the row's Timestamp is set when the lock is claimed, in CreateInsertLockSql) — without
+    // this, every future migration would retry forever with no way to detect or break a stale lock
+    // short of manually deleting the row.
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(5);
+
     public TursoHistoryRepository(HistoryRepositoryDependencies dependencies) : base(dependencies)
     {
     }
@@ -41,9 +47,14 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             .ExecuteNonQuery(parameters);
 
         // Claim the single lock row; INSERT OR IGNORE reports affected rows, so 1 means
-        // we acquired it and 0 means another migrator holds it (retry with backoff).
+        // we acquired it and 0 means another migrator holds it (retry with backoff), unless
+        // it is stale — in which case reclaim it so we don't retry forever.
         while (ExecuteInsertOrIgnore(parameters) == 0)
         {
+            Dependencies.RawSqlCommandBuilder
+                .Build(CreateReclaimStaleLockSql())
+                .ExecuteNonQuery(parameters);
+
             Thread.Sleep(RetryDelay);
         }
 
@@ -65,6 +76,11 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
         while (await ExecuteInsertOrIgnoreAsync(parameters, cancellationToken).ConfigureAwait(false) == 0)
         {
+            await Dependencies.RawSqlCommandBuilder
+                .Build(CreateReclaimStaleLockSql())
+                .ExecuteNonQueryAsync(parameters, cancellationToken)
+                .ConfigureAwait(false);
+
             await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
         }
 
@@ -98,6 +114,12 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
     private string CreateDeleteLockSql()
         => $"DELETE FROM \"{LockTableName}\";";
+
+    private string CreateReclaimStaleLockSql()
+    {
+        var cutoff = DateTimeOffset.UtcNow.Subtract(LockTimeout).ToString("O", CultureInfo.InvariantCulture);
+        return $"DELETE FROM \"{LockTableName}\" WHERE \"Id\" = 1 AND \"Timestamp\" < '{cutoff}';";
+    }
 
     private RelationalCommandParameterObject CreateRelationalCommandParameters()
         => new(

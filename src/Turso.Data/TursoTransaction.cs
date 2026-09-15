@@ -14,12 +14,26 @@ public sealed class TursoTransaction : DbTransaction
     private readonly TursoConnection _connection;
     private bool _completed;
 
-    internal TursoTransaction(TursoConnection connection, IsolationLevel isolationLevel)
+    private TursoTransaction(TursoConnection connection, IsolationLevel isolationLevel)
     {
         _connection = connection;
         DbConnection = connection;
         IsolationLevel = isolationLevel;
-        Execute("BEGIN");
+    }
+
+    internal static TursoTransaction Begin(TursoConnection connection, IsolationLevel isolationLevel)
+    {
+        var transaction = new TursoTransaction(connection, isolationLevel);
+        transaction.Execute("BEGIN");
+        return transaction;
+    }
+
+    internal static async Task<TursoTransaction> BeginAsync(
+        TursoConnection connection, IsolationLevel isolationLevel, CancellationToken cancellationToken)
+    {
+        var transaction = new TursoTransaction(connection, isolationLevel);
+        await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
+        return transaction;
     }
 
     public override IsolationLevel IsolationLevel { get; }
@@ -38,11 +52,30 @@ public sealed class TursoTransaction : DbTransaction
         _completed = true;
     }
 
+    public override async Task CommitAsync(CancellationToken cancellationToken = default)
+    {
+        await ExecuteAsync("COMMIT", cancellationToken).ConfigureAwait(false);
+        _completed = true;
+    }
+
+    public override async Task RollbackAsync(CancellationToken cancellationToken = default)
+    {
+        await ExecuteAsync("ROLLBACK", cancellationToken).ConfigureAwait(false);
+        _completed = true;
+    }
+
     private void Execute(string sql)
     {
         var client = _connection.Client
             ?? throw new InvalidOperationException("The connection is not open.");
         client.ExecuteStmt(sql, null, null, wantRows: false);
+    }
+
+    private async Task ExecuteAsync(string sql, CancellationToken cancellationToken)
+    {
+        var client = _connection.Client
+            ?? throw new InvalidOperationException("The connection is not open.");
+        await client.ExecuteStmtAsync(sql, null, null, wantRows: false, cancellationToken).ConfigureAwait(false);
     }
 
     protected override void Dispose(bool disposing)
@@ -60,5 +93,23 @@ public sealed class TursoTransaction : DbTransaction
             }
         }
         base.Dispose(disposing);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (!_completed)
+        {
+            try
+            {
+                // Roll back if the transaction was not committed or rolled back
+                await ExecuteAsync("ROLLBACK", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best effort — the stream may already have been closed by the server
+            }
+        }
+        _completed = true;
+        await base.DisposeAsync().ConfigureAwait(false);
     }
 }

@@ -32,6 +32,9 @@ public sealed class TursoCommand : DbCommand
 
     protected override DbConnection? DbConnection { get; set; }
     protected override DbParameterCollection DbParameterCollection => _parameters;
+    // TODO: DbTransaction is never read by ExecuteCore/ExecuteCoreAsync, so a command's assigned
+    // Transaction is not validated/enforced against the connection's active transaction (unlike
+    // SqlClient/Sqlite, which throw when they mismatch). Deferred as a future enhancement.
     protected override DbTransaction? DbTransaction { get; set; }
 
     public new TursoConnection? Connection

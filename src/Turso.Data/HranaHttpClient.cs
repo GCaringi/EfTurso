@@ -187,6 +187,7 @@ public sealed class HranaHttpClient : IDisposable
     /// </summary>
     private async Task<string> PostPipelineAsync(JsonArray requests, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -367,6 +368,8 @@ public sealed class HranaHttpClient : IDisposable
         float f => new JsonObject { ["type"] = "float", ["value"] = f },
         decimal m => new JsonObject { ["type"] = "float", ["value"] = (double)m },
         DateTime dt => new JsonObject { ["type"] = "text", ["value"] = dt.ToString("O", CultureInfo.InvariantCulture) },
+        DateTimeOffset dto => new JsonObject { ["type"] = "text", ["value"] = dto.ToString("O", CultureInfo.InvariantCulture) },
+        IFormattable formattable => new JsonObject { ["type"] = "text", ["value"] = formattable.ToString(null, CultureInfo.InvariantCulture) },
         _ => new JsonObject { ["type"] = "text", ["value"] = value.ToString() }
     };
 
@@ -385,6 +388,11 @@ public sealed class HranaHttpClient : IDisposable
         }
         _disposed = true;
         _baton = null;
-        _streamLock.Dispose();
+
+        // Not disposing _streamLock here is deliberate: a PostPipelineAsync call may still be
+        // in flight (awaiting the HTTP round trip) holding the semaphore. Disposing it now would
+        // make that call's `finally { _streamLock.Release(); }` throw ObjectDisposedException and
+        // mask the real result. SemaphoreSlim holds no unmanaged resource unless AvailableWaitHandle
+        // is used (it never is here), so leaving it for the GC is safe.
     }
 }
