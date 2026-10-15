@@ -8,7 +8,7 @@
   -->
 
   <PropertyGroup>
-    <Version>1.0.0-alpha.1</Version>
+    <Version>0.0.1-alpha</Version>
     <Authors>TursoEntityFrameworkCore Contributors</Authors>
     <RepositoryUrl>https://github.com/GCaringi/Turso.EntityFrameworkCore</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
