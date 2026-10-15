@@ -8,7 +8,7 @@ namespace Turso.EntityFrameworkCore.Infrastructure;
 /// <summary>
 /// EF Core relational connection for Turso/libSQL.
 ///
-/// This is the single replacement point of the provider (AGENT_TURSO.md §2): instead of
+/// This is the single replacement point of the provider: instead of
 /// hand-rolling <see cref="IRelationalConnection"/> (command management, transactions,
 /// connection lifecycle, ambient transactions), we inherit all of that from
 /// <see cref="RelationalConnection"/> and only override <see cref="CreateDbConnection"/> to

@@ -58,7 +58,7 @@ public class HranaValueDecodingTests
 {
     // Turso Cloud returns BLOB values as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes),
     // while Convert.FromBase64String requires a multiple of 4. Regression for the
-    // byte[] concurrency-token conformance failures (see TRANSLATION_STATUS.md Fase 5).
+    // byte[] concurrency-token conformance failures.
     [Theory]
     [InlineData("AQIDBA", new byte[] { 0x01, 0x02, 0x03, 0x04 })]   // unpadded (as Turso sends it)
     [InlineData("AQIDBA==", new byte[] { 0x01, 0x02, 0x03, 0x04 })] // padded (as we send it)

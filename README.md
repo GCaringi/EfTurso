@@ -22,8 +22,6 @@
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [Try the samples](#try-the-samples)
-- [Supported Features](#supported-features)
 - [Requirements](#requirements)
 - [Architecture](#architecture)
 - [Project Structure](#project-structure)
@@ -73,49 +71,6 @@ public class BlogDbContext : DbContext
 }
 ```
 
-## Try the samples
-
-The repo ships two runnable demos in `/samples`. Both need only a [Turso Cloud](https://turso.tech) database + auth token — no local server, no Docker.
-
-```shell
-# credentials (either works for both samples)
-export TURSO_URL=https://<database>-<organization>.turso.io
-export TURSO_TOKEN=<your-auth-token>
-```
-
-### 1. `Turso.Sample.Blog` — console smoke test
-
-Minimal end-to-end check: seeds a `User` + `UserDetail` + `Post`, then runs an `Include` + `FirstOrDefaultAsync` query.
-
-```shell
-dotnet run --project samples/Turso.Sample.Blog
-```
-
-Expect `Ada Lovelace` printed to the console — that's the provider round-tripping a real query through Hrana.
-
-### 2. `Turso.Sample.Api` — ASP.NET Core minimal API
-
-A small e-commerce API exercising all four relationship cardinalities (1:1, 1:n, n:1, n:n) with full CRUD, EF migrations, and Swagger.
-
-```shell
-# 1) install dotnet-ef once, if you don't have it
-dotnet tool install --global dotnet-ef
-
-# 2) apply migrations
-dotnet ef database update --project samples/Turso.Sample.Api
-
-# 3) run — seeds demo data on first launch
-dotnet run --project samples/Turso.Sample.Api
-```
-
-Then open **<http://localhost:5099/swagger>** and poke at `/api/customers`, `/api/orders`, `/api/products`.
-
-Full walkthrough (endpoints, data model, regenerating migrations): [`samples/Turso.Sample.Api/README.md`](samples/Turso.Sample.Api/README.md).
-
-## Supported Features
-
-See the **[Translation Status](docs/TRANSLATION_STATUS.md)** page for the current state of LINQ query translation and EF Core feature support.
-
 ## Requirements
 
 - .NET 10
@@ -145,19 +100,15 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 /test
   Turso.Data.Tests/
   Turso.EntityFrameworkCore.FunctionalTests/
-/samples
-  Turso.Sample.Blog/                  # Console demo (User/UserDetail/Post)
-  Turso.Sample.Api/                   # ASP.NET Core minimal API demo (1:1, 1:n, n:1, n:n + migrations)
 ```
 
 ## Branch Flow
 
 - `master` — production/stable, the default branch.
-- `pre-prod` — release candidate / staging.
-- `qa` — test/verification environment.
+- `rc/alpha` — release candidate (alpha line).
 - `dev` — integration/development; new work lands here first.
 
-Flow: `dev` → `qa` → `pre-prod` → `master`.
+Flow: `dev` → `rc/alpha` → `master`.
 
 ## Resources
 

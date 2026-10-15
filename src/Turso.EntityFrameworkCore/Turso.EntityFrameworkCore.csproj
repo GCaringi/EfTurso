@@ -24,7 +24,7 @@
     <!--
       Design-time only (IDesignTimeServices for `dotnet ef`): PrivateAssets=all keeps it out of
       the produced nupkg and out of consumer projects. Note: this is a second official-Microsoft
-      reference on top of the single one allowed by AGENT_TURSO.md §3 — it is required to expose
+      reference on top of the single one allowed by the project scope — it is required to expose
       design-time services (the Sqlite provider's own design-time services reference it) and does
       not ship to consumers.
     -->

@@ -33,7 +33,7 @@ public static class TursoServiceCollectionExtensions
     /// Registers all Turso/libSQL EF Core provider services.
     /// </summary>
     /// <remarks>
-    /// Mirrors <c>SqliteServiceCollectionExtensions.AddEntityFrameworkSqlite</c> (AGENT_TURSO.md §2):
+    /// Mirrors <c>SqliteServiceCollectionExtensions.AddEntityFrameworkSqlite</c>:
     /// every Sqlite service (type mapping, SQL generation, query translation, migrations) is reused
     /// as-is, and only the connection layer is replaced with Turso types:
     /// <list type="bullet">

@@ -8,6 +8,7 @@ project (what it is and isn't trying to do) and the practical workflow for submi
 - [Project scope](#project-scope)
 - [How it works, briefly](#how-it-works-briefly)
 - [Repository layout](#repository-layout)
+- [Ways to contribute](#ways-to-contribute)
 - [Branch flow](#branch-flow)
 - [Setting up a dev environment](#setting-up-a-dev-environment)
 - [Running the tests](#running-the-tests)
@@ -88,24 +89,36 @@ behavior against Turso Cloud with `curl` first, then encode it — don't guess a
   Turso.Data.Tests/
   Turso.EntityFrameworkCore.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
   Turso.EntityFrameworkCore.Tests/
-/samples
-  Turso.Sample.Blog/                  # console demo (User/UserDetail/Post)
-  Turso.Sample.Api/                   # ASP.NET Core minimal API demo (1:1, 1:n, n:1, n:n + migrations)
 ```
+
+Runnable usage examples are intentionally **not** part of this repository; they will live in a
+separate sample repository, unrelated to the library itself. Please don't add sample apps here.
 
 Rule of thumb: if something is already handled by inheriting from the Sqlite provider, reuse
 it — don't reimplement it. Needing to duplicate/rewrite one of
 `SqliteTypeMappingSource`/`SqliteSqlGenerationHelper`/`SqliteQuerySqlGenerator`/
 `SqliteMigrationsSqlGenerator` is a signal to stop and understand why before proceeding.
 
+## Ways to contribute
+
+- **Report a bug** — open a GitHub issue with the EF Core / .NET versions, a minimal `DbContext`
+  and LINQ query (or schema) that reproduces it, the SQL or exception you got, and what you
+  expected. Never paste your Turso auth token or full database URL.
+- **Request a feature or ask a question** — open an issue first and describe the use case. For
+  anything outside the [v1 scope](#project-scope), expect it to be tagged as future work.
+- **Send a fix or improvement** — follow [Submitting a change](#submitting-a-change). For
+  anything bigger than a small fix, discuss it in an issue before writing code.
+- **Improve docs** — typo and clarity fixes to `README.md` / `CONTRIBUTING.md` are welcome as
+  direct PRs.
+
 ## Branch flow
 
-- `master` — production/stable, the default branch.
-- `pre-prod` — release candidate / staging.
-- `qa` — test/verification environment.
+- `master` — production/stable, the default branch; tagged releases come from here.
+- `rc/alpha` — release candidate (alpha line); only promoted from `dev`, stabilisation fixes only.
 - `dev` — integration/development; **new work lands here first**.
 
-Flow: `dev` → `qa` → `pre-prod` → `master`. Open pull requests against `dev`.
+Flow: `dev` → `rc/alpha` → `master`. Open pull requests against `dev` (never directly against
+`rc/alpha` or `master`; maintainers handle promotion).
 
 ## Setting up a dev environment
 
@@ -113,8 +126,8 @@ Flow: `dev` → `qa` → `pre-prod` → `master`. Open pull requests against `de
 - `dotnet-ef` 10.x: `dotnet tool install --global dotnet-ef`
 - A [Turso Cloud](https://turso.tech) database and its auth token — **there is no local
   `sqld`/Docker workflow yet** (tracked in
-  [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)); all tests and
-  samples run against a real Turso Cloud database.
+  [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)); all tests
+  run against a real Turso Cloud database.
 
 ## Running the tests
 
@@ -135,7 +148,9 @@ Functional/conformance tests against Turso Cloud read credentials from
 4. If a construct turns out **not translatable** to Turso/libSQL, don't silently drop it:
    the provider should fail loudly (a clear exception explaining why), not fall back to
    incorrect SQL — and call it out explicitly in your PR description.
-5. Open the PR against `dev`. CI runs build + unit tests automatically.
+5. Open the PR against `dev`, describe what changed and why, and link the issue it addresses. CI
+   runs build + unit tests automatically; cloud-gated tests are run by a maintainer.
+6. Expect review feedback — PRs are merged once CI is green and a maintainer approves.
 
 ## Non-goals
 

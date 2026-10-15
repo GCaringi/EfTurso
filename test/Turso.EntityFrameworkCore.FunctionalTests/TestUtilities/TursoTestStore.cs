@@ -203,7 +203,7 @@ public class TursoTestStore : RelationalTestStore
     /// This must issue <c>PRAGMA foreign_keys = OFF</c> and every <c>DROP</c> as <b>one</b>
     /// <see cref="TursoConnection.ExecuteBatchAsync"/> call (one Hrana pipeline / one libSQL
     /// session), not as separate <see cref="System.Data.Common.DbCommand"/> executions. Verified
-    /// against Turso Cloud (see BLOCKING_BUG.md): the pragma does not reliably survive a round trip
+    /// against Turso Cloud: the pragma does not reliably survive a round trip
     /// back to the client and out again on a new request — even when the connection/baton is reused
     /// — so a `PRAGMA OFF` followed later by a separate `DROP TABLE` call can silently run with FK
     /// enforcement back ON. That is what produced the "no such table: main.&lt;parent&gt;" error

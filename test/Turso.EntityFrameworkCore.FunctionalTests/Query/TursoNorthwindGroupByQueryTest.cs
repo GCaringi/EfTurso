@@ -21,7 +21,7 @@ namespace Microsoft.EntityFrameworkCore.Query;
 /// runs it) because its generated SQL calls the <c>ef_sum</c> aggregate, which
 /// <c>Microsoft.EntityFrameworkCore.Sqlite</c> registers as a CLR callback only on native
 /// <c>Microsoft.Data.Sqlite</c> connections — over Hrana (Turso Cloud) there is no UDF registration,
-/// so the server answers "no such function: ef_sum". See TRANSLATION_STATUS.md.
+/// so the server answers "no such function: ef_sum".
 /// </summary>
 [Collection("Cloud")]
 [TursoCloudCondition]

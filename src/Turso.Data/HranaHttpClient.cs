@@ -135,8 +135,8 @@ public sealed class HranaHttpClient : IDisposable
     /// statement (<c>PRAGMA foreign_keys = OFF</c>, an open <c>BEGIN</c>, ...) is visible to the
     /// next: on Turso Cloud, reusing the response <c>baton</c> across <em>separate</em> HTTP calls
     /// does not reliably preserve that state (observed: a statement that returns rows can cause the
-    /// next call's session to silently start fresh even though a baton was supplied) — see
-    /// BLOCKING_BUG.md for the verified repro. Statements that must share session state belong in
+    /// next call's session to silently start fresh even though a baton was supplied)).
+    /// Statements that must share session state belong in
     /// one <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls.
     ///
     /// Unlike <see cref="ExecuteStmtAsync"/>, a failing statement does not stop the batch or throw —
