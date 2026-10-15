@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/icon.png" alt="Turso.EntityFrameworkCore" width="96" />
+
 # Turso.EntityFrameworkCore
 
 **Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL. Write LINQ, not HTTP.**
@@ -12,6 +14,8 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
+> **Alpha:** this is an early alpha release (`0.0.1-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+>
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
 </div>
@@ -81,7 +85,7 @@ public class BlogDbContext : DbContext
 ## Requirements
 
 - .NET 10
-- Entity Framework Core 10
+- Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on a few EF Core internals that can change between major versions.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
 > **Environment:** this project targets **Turso Cloud only**. A local `sqld`/Docker workflow is not available yet (tracked in [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)). The functional and conformance tests run against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
