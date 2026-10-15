@@ -24,5 +24,5 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/Turso.EntityFrameworkCore/compare/v0.0.1-alpha...HEAD
-[0.0.1-alpha]: https://github.com/GCaringi/Turso.EntityFrameworkCore/releases/tag/v0.0.1-alpha
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...HEAD
+[0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha

@@ -126,7 +126,7 @@ Flow: `dev` → `rc/alpha` → `master`. Open pull requests against `dev` (never
 - `dotnet-ef` 10.x: `dotnet tool install --global dotnet-ef`
 - A [Turso Cloud](https://turso.tech) database and its auth token: **there is no local
   `sqld`/Docker workflow yet** (tracked in
-  [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)); all tests
+  [#2](https://github.com/GCaringi/EfTurso/issues/2)); all tests
   run against a real Turso Cloud database.
 
 ## Running the tests

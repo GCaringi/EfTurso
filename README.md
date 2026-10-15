@@ -8,7 +8,7 @@
 
 [![NuGet Version](https://img.shields.io/nuget/v/EfTurso?label=NuGet&color=512BD4)](https://www.nuget.org/packages/EfTurso/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EfTurso?label=Downloads&color=success)](https://www.nuget.org/packages/EfTurso/)
-[![CI](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml)
+[![CI](https://github.com/GCaringi/EfTurso/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/EfTurso/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
@@ -88,7 +88,7 @@ public class BlogDbContext : DbContext
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on a few EF Core internals that can change between major versions.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
-> **Environment:** this project targets **Turso Cloud only**. A local `sqld`/Docker workflow is not available yet (tracked in [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)). The functional and conformance tests run against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
+> **Environment:** this project targets **Turso Cloud only**. A local `sqld`/Docker workflow is not available yet (tracked in [#2](https://github.com/GCaringi/EfTurso/issues/2)). The functional and conformance tests run against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
 
 ## Architecture
 

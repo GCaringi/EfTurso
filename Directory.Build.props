@@ -10,10 +10,10 @@
   <PropertyGroup>
     <Version>0.0.1-alpha</Version>
     <Authors>GCaringi</Authors>
-    <PackageProjectUrl>https://github.com/GCaringi/Turso.EntityFrameworkCore</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/GCaringi/EfTurso</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>
-    <PackageReleaseNotes>https://github.com/GCaringi/Turso.EntityFrameworkCore/blob/master/CHANGELOG.md</PackageReleaseNotes>
-    <RepositoryUrl>https://github.com/GCaringi/Turso.EntityFrameworkCore</RepositoryUrl>
+    <PackageReleaseNotes>https://github.com/GCaringi/EfTurso/blob/master/CHANGELOG.md</PackageReleaseNotes>
+    <RepositoryUrl>https://github.com/GCaringi/EfTurso</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
