@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Pack and publish to NuGet.org
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: write   # create the GitHub Release
+      id-token: write   # OIDC token for NuGet trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build (Release)
+        run: dotnet build Turso.EntityFrameworkCore.slnx -c Release -p:Version=$VERSION
+
+      - name: Unit tests (no cloud credentials, cloud-gated tests skip)
+        run: |
+          dotnet test test/Turso.Data.Tests/Turso.Data.Tests.csproj --no-build -c Release
+          dotnet test test/Turso.EntityFrameworkCore.Tests/Turso.EntityFrameworkCore.Tests.csproj --no-build -c Release
+
+      - name: Pack
+        run: |
+          dotnet pack src/Turso.Data/Turso.Data.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
+          dotnet pack src/Turso.EntityFrameworkCore/Turso.EntityFrameworkCore.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/*
+
+      - name: NuGet login (trusted publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push to NuGet.org
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "$VERSION" in *-*) flags="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" artifacts/* --generate-notes $flags
