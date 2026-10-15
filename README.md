@@ -2,21 +2,28 @@
 
 # Turso.EntityFrameworkCore
 
-**Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL — write LINQ, not HTTP.**
+**Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL. Write LINQ, not HTTP.**
 
 [![NuGet Version](https://img.shields.io/nuget/v/Turso.EntityFrameworkCore?label=NuGet&color=512BD4)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Turso.EntityFrameworkCore?label=Downloads&color=success)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
 [![CI](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Visitors](https://visitor-badge.laobi.icu/badge?page_id=GCaringi.Turso.EntityFrameworkCore)](https://github.com/GCaringi/Turso.EntityFrameworkCore)
 
-*Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them — this provider speaks the [Hrana protocol](https://docs.turso.tech/reference/hrana) to Turso Cloud underneath.*
+Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
+Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Disclaimer:** community project, not officially affiliated with Turso. Developed independently on top of the public Hrana protocol spec and the libSQL ecosystem.
+> **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
 </div>
 
 ---
+
+## Why this provider
+
+- **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
+- **Light.** No native binaries to ship for the connection: everything goes over HTTPS to your Turso database.
+- **Reliable by construction.** LINQ translation, type mapping and migration SQL are inherited from the Sqlite provider, so they are the same battle-tested code paths. Only the connection layer is new.
+- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL.
 
 ## Contents
 
@@ -77,11 +84,11 @@ public class BlogDbContext : DbContext
 - Entity Framework Core 10
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
-> **Environment:** this project targets **Turso Cloud only** — there is no local `sqld`/Docker workflow yet (tracked in [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)). Run the functional/conformance tests against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1` (reads credentials from `test/protocol/.env`, never leaves them set in your shell).
+> **Environment:** this project targets **Turso Cloud only**. A local `sqld`/Docker workflow is not available yet (tracked in [#2](https://github.com/GCaringi/Turso.EntityFrameworkCore/issues/2)). The functional and conformance tests run against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
 
 ## Architecture
 
-This provider takes advantage of the ~99% SQL compatibility between libSQL and SQLite. Rather than reinventing LINQ translation, type mapping, and migrations SQL generation from scratch, it **inherits** those layers from `Microsoft.EntityFrameworkCore.Sqlite` and replaces only the **connection/protocol layer** via the Hrana protocol over HTTP.
+This provider takes advantage of the ~99% SQL compatibility between libSQL and SQLite. Instead of reinventing LINQ translation, type mapping and migrations SQL generation, it **inherits** those layers from `Microsoft.EntityFrameworkCore.Sqlite` and replaces only the **connection/protocol layer** via the Hrana protocol over HTTP.
 
 | Layer | Source |
 |---|---|
@@ -99,14 +106,15 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   Turso.EntityFrameworkCore/          # EF Core provider
 /test
   Turso.Data.Tests/
+  Turso.EntityFrameworkCore.Tests/
   Turso.EntityFrameworkCore.FunctionalTests/
 ```
 
 ## Branch Flow
 
-- `master` — production/stable, the default branch.
-- `rc/alpha` — release candidate (alpha line).
-- `dev` — integration/development; new work lands here first.
+- `master`: production/stable, the default branch.
+- `rc/alpha`: release candidate (alpha line).
+- `dev`: integration and development. New work lands here first.
 
 Flow: `dev` → `rc/alpha` → `master`.
 
@@ -117,8 +125,8 @@ Flow: `dev` → `rc/alpha` → `master`.
 
 ## Contributing
 
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR — it covers the project's technical scope and the contribution workflow.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope and the contribution workflow.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
