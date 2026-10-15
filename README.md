@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="Turso.EntityFrameworkCore" width="96" />
+<img src="assets/icon.png" alt="EfTurso" width="96" />
 
-# Turso.EntityFrameworkCore
+# EfTurso
 
 **Entity Framework Core 10 provider for [Turso](https://turso.tech) / libSQL. Write LINQ, not HTTP.**
 
-[![NuGet Version](https://img.shields.io/nuget/v/Turso.EntityFrameworkCore?label=NuGet&color=512BD4)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Turso.EntityFrameworkCore?label=Downloads&color=success)](https://www.nuget.org/packages/Turso.EntityFrameworkCore/)
+[![NuGet Version](https://img.shields.io/nuget/v/EfTurso?label=NuGet&color=512BD4)](https://www.nuget.org/packages/EfTurso/)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/EfTurso?label=Downloads&color=success)](https://www.nuget.org/packages/EfTurso/)
 [![CI](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/Turso.EntityFrameworkCore/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -43,14 +43,14 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package Turso.EntityFrameworkCore
+dotnet add package EfTurso
 ```
 
 ## Quick Start
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using Turso.EntityFrameworkCore;
+using EfTurso;
 
 var optionsBuilder = new DbContextOptionsBuilder<BlogDbContext>();
 optionsBuilder.UseTurso("Server=https://<database>-<organization>.turso.io;Token=<auth-token>");
@@ -99,19 +99,19 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 | LINQ → SQL translation | Inherited from Sqlite |
 | Type mapping | Inherited from Sqlite |
 | SQL generation & migrations | Inherited from Sqlite |
-| Connection / protocol | `Turso.Data` (Hrana over HTTP) |
-| EF Core integration | `Turso.EntityFrameworkCore` |
+| Connection / protocol | `EfTurso.Data` (Hrana over HTTP) |
+| EF Core integration | `EfTurso` |
 
 ## Project Structure
 
 ```text
 /src
-  Turso.Data/                        # ADO.NET layer (System.Data.Common)
-  Turso.EntityFrameworkCore/          # EF Core provider
+  EfTurso.Data/                        # ADO.NET layer (System.Data.Common)
+  EfTurso/          # EF Core provider
 /test
-  Turso.Data.Tests/
-  Turso.EntityFrameworkCore.Tests/
-  Turso.EntityFrameworkCore.FunctionalTests/
+  EfTurso.Data.Tests/
+  EfTurso.Tests/
+  EfTurso.FunctionalTests/
 ```
 
 ## Branch Flow

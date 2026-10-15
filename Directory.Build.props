@@ -1,8 +1,8 @@
 <Project>
 
   <!--
-    Shared packaging metadata for the two NuGet packages (Turso.Data,
-    Turso.EntityFrameworkCore). Version is overridable per-pack with -p:Version=.
+    Shared packaging metadata for the two NuGet packages (EfTurso.Data,
+    EfTurso). Version is overridable per-pack with -p:Version=.
     This file intentionally contains NO build/target items: it applies to the
     test and sample projects too, so only metadata that is harmless there lives here.
   -->

@@ -19,14 +19,14 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore Turso.EntityFrameworkCore.slnx
+        run: dotnet restore EfTurso.slnx
 
       - name: Build (Release)
-        run: dotnet build Turso.EntityFrameworkCore.slnx --no-restore -c Release
+        run: dotnet build EfTurso.slnx --no-restore -c Release
 
       - name: Unit tests (no cloud credentials — cloud-gated tests skip)
-        run: dotnet test test/Turso.Data.Tests/Turso.Data.Tests.csproj --no-build -c Release
+        run: dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release
 
       - name: EF Core provider unit tests (retry strategy, no cloud)
-        run: dotnet test test/Turso.EntityFrameworkCore.Tests/Turso.EntityFrameworkCore.Tests.csproj --no-build -c Release
+        run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
 

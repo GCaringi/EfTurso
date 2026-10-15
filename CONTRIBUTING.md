@@ -1,4 +1,4 @@
-# Contributing to Turso.EntityFrameworkCore
+# Contributing to EfTurso
 
 Thanks for considering a contribution. This document covers the technical scope of the
 project (what it is and isn't trying to do) and the practical workflow for submitting changes.
@@ -17,7 +17,7 @@ project (what it is and isn't trying to do) and the practical workflow for submi
 
 ## Project scope
 
-`Turso.EntityFrameworkCore` is an Entity Framework Core 10 provider for
+`EfTurso` is an Entity Framework Core 10 provider for
 [Turso](https://turso.tech)/libSQL. The goal is to let application code use idiomatic
 C#, LINQ, `DbContext`, migrations, against a Turso Cloud database, without hand-writing
 SQL for common cases.
@@ -54,16 +54,16 @@ Microsoft.EntityFrameworkCore            (core: change tracking, LINQ provider, 
 Microsoft.EntityFrameworkCore.Sqlite     (reused almost as-is: type mapping, SQL
         │                                 generation, LINQ→SQL translation, migrations)
         ▼
-Turso.EntityFrameworkCore                (replaces ONLY the connection/execution layer)
+EfTurso                (replaces ONLY the connection/execution layer)
         │
         ▼
-Turso.Data                               (ADO.NET provider: TursoConnection /
+EfTurso.Data                               (ADO.NET provider: TursoConnection /
         │                                 TursoCommand / TursoDataReader / TursoTransaction)
         ▼
 HranaHttpClient  →  POST https://<db>-<org>.turso.io/v2/pipeline  →  Turso Cloud
 ```
 
-A few protocol details worth knowing before touching `Turso.Data`:
+A few protocol details worth knowing before touching `EfTurso.Data`:
 
 - Hrana's `/v2/pipeline` endpoint is stateful only within **a single HTTP call**: session
   state (e.g. `PRAGMA foreign_keys = OFF`) set in one call is **not** reliably visible in a
@@ -76,19 +76,19 @@ A few protocol details worth knowing before touching `Turso.Data`:
 - Values are wrapped with a type tag (64-bit integers travel as JSON strings to avoid
   precision loss), check the exact value-object shape before touching the encoder/decoder.
 
-If you're changing anything under `src/Turso.Data/HranaHttpClient.cs`, validate the
+If you're changing anything under `src/EfTurso.Data/HranaHttpClient.cs`, validate the
 behavior against Turso Cloud with `curl` first, then encode it, don't guess at the protocol.
 
 ## Repository layout
 
 ```text
 /src
-  Turso.Data/                        # ADO.NET layer (System.Data.Common)
-  Turso.EntityFrameworkCore/          # EF Core provider
+  EfTurso.Data/                        # ADO.NET layer (System.Data.Common)
+  EfTurso/          # EF Core provider
 /test
-  Turso.Data.Tests/
-  Turso.EntityFrameworkCore.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
-  Turso.EntityFrameworkCore.Tests/
+  EfTurso.Data.Tests/
+  EfTurso.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
+  EfTurso.Tests/
 ```
 
 Runnable usage examples are intentionally **not** part of this repository; they will live in a

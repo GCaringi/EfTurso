@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Runs the Turso.EntityFrameworkCore.FunctionalTests cloud-gated suite (or a filtered subset of it)
+Runs the EfTurso.FunctionalTests cloud-gated suite (or a filtered subset of it)
 against Turso Cloud, using the credentials in test/protocol/.env.
 
 The TURSO_URL/TURSO_TOKEN environment variables are removed again when the script exits (even on
@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $envFile = Join-Path $PSScriptRoot ".env"
-$project = Join-Path $repoRoot "test\Turso.EntityFrameworkCore.FunctionalTests\Turso.EntityFrameworkCore.FunctionalTests.csproj"
+$project = Join-Path $repoRoot "test\EfTurso.FunctionalTests\EfTurso.FunctionalTests.csproj"
 
 if (-not (Test-Path $envFile)) {
     throw "Credentials file not found: $envFile (copy it from .env.example and fill in TURSO_URL/TURSO_TOKEN)"

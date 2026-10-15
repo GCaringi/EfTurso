@@ -11,9 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 First public alpha.
 
 ### Added
-- `Turso.Data`: ADO.NET provider (`TursoConnection`, `TursoCommand`, `TursoDataReader`,
+- `EfTurso.Data`: ADO.NET provider (`TursoConnection`, `TursoCommand`, `TursoDataReader`,
   `TursoTransaction`) over the Hrana `/v2/pipeline` HTTP protocol, with batch execution.
-- `Turso.EntityFrameworkCore`: EF Core 10 provider, enabled with `UseTurso(...)`. LINQ translation,
+- `EfTurso`: EF Core 10 provider, enabled with `UseTurso(...)`. LINQ translation,
   type mapping, SQL generation and migrations are inherited from the Sqlite provider.
 - Design-time services for `dotnet ef` and a migrations history repository with lock handling.
 - Retry execution strategy for transient network errors.

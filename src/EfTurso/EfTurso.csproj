@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>EfTurso</RootNamespace>
+    <Description>Entity Framework Core 10 provider for Turso/libSQL. Leverages the Hrana protocol via EfTurso.Data and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
+    <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
+    <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EfTurso.Data\EfTurso.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
+    <!--
+      Design-time only (IDesignTimeServices for `dotnet ef`): PrivateAssets=all keeps it out of
+      the produced nupkg and out of consumer projects. Note: this is a second official-Microsoft
+      reference on top of the single one allowed by the project scope — it is required to expose
+      design-time services (the Sqlite provider's own design-time services reference it) and does
+      not ship to consumers.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" PrivateAssets="all" />
+    <!--
+      NU1903 fix: Microsoft.EntityFrameworkCore.Sqlite pulls SQLitePCLRaw.lib.e_sqlite3 2.1.11
+      (CVE-2025-6965, no fixed 2.1.x). This provider never loads native SQLite (Hrana over
+      HTTP), but nuget.org flags the vulnerable transitive native lib. An explicit reference
+      to the fixed 3.53.3 line unifies the graph (all upstream constraints are minimums).
+    -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+  </ItemGroup>
+
+</Project>

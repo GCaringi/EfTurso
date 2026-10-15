@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EfTurso.Data/EfTurso.Data.csproj" />
+    <Project Path="src/EfTurso/EfTurso.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj" />
+    <Project Path="test/EfTurso.Tests/EfTurso.Tests.csproj" />
+    <Project Path="test/EfTurso.FunctionalTests/EfTurso.FunctionalTests.csproj" />
+  </Folder>
+</Solution>
