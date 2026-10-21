@@ -88,7 +88,12 @@ public class BlogDbContext : DbContext
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on a few EF Core internals that can change between major versions.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
-> **Environment:** this project targets **Turso Cloud only**. A local `sqld`/Docker workflow is not available yet (tracked in [#2](https://github.com/GCaringi/EfTurso/issues/2)). The functional and conformance tests run against a real Turso Cloud database via `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
+> **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
+>
+> - **Local (default):** unit, provider and conformance tests run against a local `sqld` container (`docker compose up -d --wait`, or `test/run-local-tests.ps1`). No account or token needed. CI runs this tier on every push and pull request.
+> - **Turso Cloud (release gate):** the same suite runs against a real Turso Cloud database (`TURSO_TEST_TARGET=cloud`, or `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell). It runs on pushes to `rc/**` and before every NuGet publish.
+>
+> A green local run is necessary but not sufficient: Turso Cloud sits behind an edge/proxy, so it is verified separately before any alpha, beta or release is published.
 
 ## Architecture
 
