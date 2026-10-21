@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Pull request and issue templates; contribution guidelines for AI-assisted changes.
 
+### Fixed
+- `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
+
 ## [0.0.1-alpha]
 
 First public alpha.
