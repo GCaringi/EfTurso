@@ -8,8 +8,40 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Decides whether the test jobs are needed: documentation-only changes skip them. The filter is
+  # "anything but documentation" (not just src/), so test, build and workflow changes are tested too.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Filter
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Manual runs, new branches (before = all zeros) and anything unexpected: run the tests.
+          files=""
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$BASE_REF...HEAD" || true)
+          elif [ "$EVENT" = "push" ] && [ "${BEFORE//0/}" != "" ]; then
+            files=$(git diff --name-only "$BEFORE" HEAD || true)
+          fi
+          echo "Changed files:"; echo "$files"
+          code=$(echo "$files" | bash .github/scripts/has-code-changes.sh)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build-test:
     name: Build + unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +65,8 @@ jobs:
 
   test-sqld:
     name: Full suite (local sqld)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     env:
       TURSO_TEST_TARGET: local
@@ -78,3 +112,21 @@ jobs:
         with:
           name: test-results-sqld
           path: TestResults/*.trx
+
+  # The single status check to require for merging. It passes when the test jobs passed or were
+  # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
+  # workflow-level "paths" filter would instead leave a required check pending forever.
+  ci-ok:
+    name: CI OK
+    needs: [changes, build-test, test-sqld]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac
