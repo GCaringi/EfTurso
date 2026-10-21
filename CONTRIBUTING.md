@@ -13,6 +13,7 @@ project (what it is and isn't trying to do) and the practical workflow for submi
 - [Setting up a dev environment](#setting-up-a-dev-environment)
 - [Running the tests](#running-the-tests)
 - [Submitting a change](#submitting-a-change)
+- [AI-assisted contributions](#ai-assisted-contributions)
 - [Non-goals](#non-goals)
 
 ## Project scope
@@ -148,9 +149,24 @@ Functional/conformance tests against Turso Cloud read credentials from
 4. If a construct turns out **not translatable** to Turso/libSQL, don't silently drop it:
    the provider should fail loudly (a clear exception explaining why), not fall back to
    incorrect SQL, and call it out explicitly in your PR description.
-5. Open the PR against `dev`, describe what changed and why, and link the issue it addresses. CI
+5. Open the PR against `dev`, fill in the PR template (including an explanation of the code you wrote) and link the issue it addresses. CI
    runs build + unit tests automatically; cloud-gated tests are run by a maintainer.
 6. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
+
+## AI-assisted contributions
+
+Using AI tools (Claude, Copilot, ChatGPT, ...) is fine, for maintainers and external
+contributors alike. The same rules apply as for any other contribution:
+
+- You are the author and you are responsible for every line. Read it, understand it and run it
+  before opening the PR.
+- The PR description must explain **what you changed in the code and why**, in your own
+  words: new types and methods, behavior changes, design choices and rejected alternatives.
+  Do not paste unreviewed AI output as the explanation.
+- Declare the AI usage in the "AI assistance" section of the PR template.
+- Everything written in the repository (code, comments, commits, issues, PRs, docs) is in English.
+
+PRs with a missing, generic or inaccurate explanation may be sent back without a code review.
 
 ## Non-goals
 

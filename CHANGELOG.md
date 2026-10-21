@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Pull request and issue templates; contribution guidelines for AI-assisted changes.
+
 ## [0.0.1-alpha]
 
 First public alpha.
