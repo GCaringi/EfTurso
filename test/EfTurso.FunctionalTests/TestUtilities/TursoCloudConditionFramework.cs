@@ -1,9 +1,10 @@
+using EfTurso.TestInfrastructure;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
 // Replaces the default xunit test framework so that tests in classes marked with
 // [TursoCloudCondition] are reported as skipped (instead of failing or vanishing into
-// "<unknown test>") when the Turso Cloud credentials are not set.
+// "<unknown test>") when the selected test target (local sqld or Turso Cloud) is not available.
 [assembly: TestFramework(
     "EfTurso.FunctionalTests.TestUtilities.TursoCloudConditionFramework",
     "EfTurso.FunctionalTests")]
@@ -12,16 +13,16 @@ namespace EfTurso.FunctionalTests.TestUtilities;
 
 /// <summary>
 /// Custom xunit test framework used to gate the EF conformance-suite classes behind Turso Cloud
-/// credentials.
+/// an available Turso test target.
 ///
 /// Why this exists: the EF spec-test packages mark their (inherited) test methods with
 /// <c>[ConditionalTheory]</c>/<c>[ConditionalFact]</c>. Those run-time-skipped test cases
 /// (<c>ConditionalTheoryTestCase</c> etc.) do not map back to a test case under
 /// xunit.runner.visualstudio, so a run-time skip surfaces as an uncounted "<unknown test> [SKIP]".
-/// Instead, when credentials are missing, this framework rewrites the discovered cases of a
+/// Instead, when the target is unavailable, this framework rewrites the discovered cases of a
 /// <see cref="TursoCloudConditionAttribute"/>-marked class into <c>XunitSkippedDataRowTestCase</c>
 /// instances — the same discovery-time-skipped case type used for <c>[Fact(Skip = …)]</c> — which
-/// the VSTest adapter reports as a proper named skip. When credentials are present, discovery is
+/// the VSTest adapter reports as a proper named skip. When the target is available, discovery is
 /// untouched and the conformance tests run normally.
 /// </summary>
 public sealed class TursoCloudConditionFramework : XunitTestFramework
@@ -37,7 +38,7 @@ public sealed class TursoCloudConditionFramework : XunitTestFramework
 
 /// <summary>
 /// Discoverer that swaps test cases of credential-gated classes for discovery-time-skipped cases
-/// when TURSO_URL/TURSO_TOKEN are not configured.
+/// when the selected test target is not available.
 /// </summary>
 public sealed class TursoCloudConditionDiscoverer : XunitTestFrameworkDiscoverer
 {
@@ -55,7 +56,7 @@ public sealed class TursoCloudConditionDiscoverer : XunitTestFrameworkDiscoverer
         IMessageBus messageBus,
         ITestFrameworkDiscoveryOptions discoveryOptions)
     {
-        var gated = !TursoTestStore.CredentialsConfigured
+        var gated = !TursoTestStore.TargetAvailable
             && testClass.Class.GetCustomAttributes(typeof(TursoCloudConditionAttribute)).Any();
 
         return base.FindTestsForType(
@@ -67,7 +68,7 @@ public sealed class TursoCloudConditionDiscoverer : XunitTestFrameworkDiscoverer
 
     private sealed class SkippedCaseMessageBus : IMessageBus
     {
-        private const string SkipReason = "Set TURSO_URL and TURSO_TOKEN to run the Turso conformance suite.";
+        private static string SkipReason => TursoTestTarget.SkipReason;
 
         private readonly IMessageBus _inner;
 

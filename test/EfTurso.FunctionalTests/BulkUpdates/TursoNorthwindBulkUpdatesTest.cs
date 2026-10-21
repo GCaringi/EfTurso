@@ -10,7 +10,7 @@ namespace Microsoft.EntityFrameworkCore.BulkUpdates;
 /// <summary>
 /// Fase 5 conformance: Northwind bulk updates/deletes (<c>ExecuteUpdateAsync</c>/<c>ExecuteDeleteAsync</c>)
 /// against Turso Cloud, inheriting the official <c>NorthwindBulkUpdatesRelationalTestBase</c>.
-/// Gated by <c>[Collection("Cloud")]</c> and skipped (not failed) when TURSO_URL/TURSO_TOKEN are unset.
+/// Gated by <c>[Collection("Cloud")]</c> and skipped (not failed) when the selected test target is unavailable.
 ///
 /// Only the overrides that change <em>behavior</em> are redeclared (the SQLite-family pipeline cannot
 /// translate APPLY; <c>UPDATE ... FROM ... LEFT JOIN</c> is broken on the SQLite engine — issue #28886).
