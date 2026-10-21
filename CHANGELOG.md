@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Pull request and issue templates; contribution guidelines for AI-assisted changes.
 - Local `sqld` Docker workflow for tests (`docker-compose.yml`, `test/run-local-tests.ps1`). The test suite now runs against a local `sqld` container by default; Turso Cloud is selected with `TURSO_TEST_TARGET=cloud` (`test/protocol/run-cloud-tests.ps1`).
 - Conformance suite: the 76 tests that cannot pass on the Sqlite query pipeline (SQL APPLY and three other Sqlite translation limits) now assert their exact exception instead of failing, so the suite is green by default.
+- CI job that runs the full test suite (unit, provider and conformance) against a `sqld` service container on every push and pull request.
 
 ### Fixed
 - `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
