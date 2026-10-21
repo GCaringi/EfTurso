@@ -10,7 +10,7 @@ namespace Microsoft.EntityFrameworkCore.Query;
 /// <summary>
 /// Fase 5 conformance: Northwind GroupBy queries against Turso Cloud, inheriting the official
 /// <c>NorthwindGroupByQueryRelationalTestBase</c>. Gated by <c>[Collection("Cloud")]</c> and skipped
-/// (not failed) when TURSO_URL/TURSO_TOKEN are unset.
+/// (not failed) when the selected test target is unavailable.
 ///
 /// Only the overrides that change <em>behavior</em> are redeclared, mirroring
 /// <c>NorthwindGroupByQuerySqliteTest</c> (the Sqlite pipeline reused by this provider cannot

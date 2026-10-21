@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\TursoTestTarget.cs" Link="Shared\TursoTestTarget.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\EfTurso\EfTurso.csproj" />
   </ItemGroup>
 
