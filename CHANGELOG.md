@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Conformance suite: the 76 tests that cannot pass on the Sqlite query pipeline (SQL APPLY and three other Sqlite translation limits) now assert their exact exception instead of failing, so the suite is green by default.
 - CI job that runs the full test suite (unit, provider and conformance) against a `sqld` service container on every push and pull request.
 - README and CONTRIBUTING document the local `sqld` workflow and the two test tiers (local by default, Turso Cloud as release gate).
+- Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
 
 ### Fixed
 - `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
