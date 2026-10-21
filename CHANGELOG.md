@@ -11,6 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Local `sqld` Docker workflow for tests (`docker-compose.yml`, `test/run-local-tests.ps1`). The test suite now runs against a local `sqld` container by default; Turso Cloud is selected with `TURSO_TEST_TARGET=cloud` (`test/protocol/run-cloud-tests.ps1`).
 - Conformance suite: the 76 tests that cannot pass on the Sqlite query pipeline (SQL APPLY and three other Sqlite translation limits) now assert their exact exception instead of failing, so the suite is green by default.
 - CI job that runs the full test suite (unit, provider and conformance) against a `sqld` service container on every push and pull request.
+- README and CONTRIBUTING document the local `sqld` workflow and the two test tiers (local by default, Turso Cloud as release gate).
 - Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
 
 ### Fixed
