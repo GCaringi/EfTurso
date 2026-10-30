@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
 
 ### Fixed
+- `HranaHttpClient` rejects URLs that could send the bearer token in clear text: only `https` (and `libsql://`) is accepted, `http` only for loopback hosts such as a local `sqld`; malformed URLs and URLs with user info throw `ArgumentException` (#10).
 - `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
 
 ## [0.0.1-alpha]
