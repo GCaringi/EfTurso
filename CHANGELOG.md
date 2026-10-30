@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - CI skips the test jobs when a change only touches documentation (`ci.yml` `changes` job, `.github/scripts/has-code-changes.sh`); a final `CI OK` job is the status check to require.
 - README and CONTRIBUTING document the local `sqld` workflow and the two test tiers (local by default, Turso Cloud as release gate).
 - Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
+- The release gate reads its credentials from the `TURSO` GitHub environment.
 
 ### Fixed
 - `HranaHttpClient` no longer reuses a stale stream baton: a failed request outside a transaction resets it, and a response without `baton` clears it. A failure inside a transaction marks the client as broken, so later statements throw `InvalidOperationException` until `ROLLBACK` instead of silently running outside the transaction (#29).

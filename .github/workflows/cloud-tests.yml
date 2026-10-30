@@ -12,7 +12,7 @@ name: Cloud tests
 #
 # One-time setup (repository admin):
 #   1. Create a dedicated Turso database for tests (never a production one).
-#   2. Settings > Environments > New environment: "turso-cloud".
+#   2. Settings > Environments > New environment: "TURSO".
 #      - Deployment branches and tags: only rc/** and v* .
 #      - Environment secrets: TURSO_URL (e.g. https://<db>-<org>.turso.io) and TURSO_TOKEN.
 
@@ -29,7 +29,7 @@ jobs:
   cloud-tests:
     name: Full suite (Turso Cloud)
     runs-on: ubuntu-latest
-    environment: turso-cloud
+    environment: TURSO
     timeout-minutes: 60
     # The suite drops and recreates the schema of one shared database: never run two at once.
     concurrency:
@@ -50,7 +50,7 @@ jobs:
       - name: Check credentials
         run: |
           if [ -z "$TURSO_URL" ] || [ -z "$TURSO_TOKEN" ]; then
-            echo "TURSO_URL / TURSO_TOKEN are not set in the 'turso-cloud' environment." >&2
+            echo "TURSO_URL / TURSO_TOKEN are not set in the 'TURSO' environment." >&2
             exit 1
           fi
 
