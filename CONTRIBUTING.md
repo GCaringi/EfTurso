@@ -157,7 +157,7 @@ TURSO_TEST_TARGET=cloud TURSO_URL=https://<db>-<org>.turso.io TURSO_TOKEN=<token
 or run `test/protocol/run-cloud-tests.ps1`, which reads the credentials from `test/protocol/.env`
 (copy `.env.example`) and never leaves them set in your shell. It takes about 20-25 minutes. CI runs
 it automatically (`.github/workflows/cloud-tests.yml`) on pushes to `rc/**` and before every NuGet
-publish, using the `turso-cloud` environment secrets; it never runs on pull requests.
+publish, using the `TURSO` environment secrets; it never runs on pull requests.
 
 **A green local or CI run against `sqld` is necessary but not sufficient.** Turso Cloud sits behind
 an edge/proxy, and several protocol bugs (session state across HTTP calls, unpadded base64 BLOBs,
