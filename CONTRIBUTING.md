@@ -155,9 +155,12 @@ TURSO_TEST_TARGET=cloud TURSO_URL=https://<db>-<org>.turso.io TURSO_TOKEN=<token
 ```
 
 or run `test/protocol/run-cloud-tests.ps1`, which reads the credentials from `test/protocol/.env`
-(copy `.env.example`) and never leaves them set in your shell. It takes about 20-25 minutes. CI runs
-it automatically (`.github/workflows/cloud-tests.yml`) on pushes to `rc/**` and before every NuGet
-publish, using the `TURSO` environment secrets; it never runs on pull requests.
+(copy `.env.example`) and never leaves them set in your shell. It takes about 30 minutes (the whole
+suite over the cloud round trips). CI runs a **lite** gate (`.github/workflows/cloud-tests.yml`: unit
+and provider tests plus the classes tagged `[Trait("Category", "CloudSmoke")]`, a few minutes) on
+pushes to `rc/**` and before every NuGet publish, using the `TURSO` environment secrets; it never runs
+on pull requests. The full suite against the cloud is a manual run of the same workflow
+(Actions > Cloud tests > Run workflow > `suite: full`); run it before a beta or stable release.
 
 **A green local or CI run against `sqld` is necessary but not sufficient.** Turso Cloud sits behind
 an edge/proxy, and several protocol bugs (session state across HTTP calls, unpadded base64 BLOBs,

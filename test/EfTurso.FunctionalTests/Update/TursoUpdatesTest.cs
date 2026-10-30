@@ -14,6 +14,7 @@ namespace Microsoft.EntityFrameworkCore.Update;
 /// SQLite); SQL-baseline assertions are omitted.
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 [TursoCloudCondition]
 public class TursoUpdatesTest(TursoUpdatesTest.TursoUpdatesFixture fixture)
     : UpdatesRelationalTestBase<TursoUpdatesTest.TursoUpdatesFixture>(fixture)

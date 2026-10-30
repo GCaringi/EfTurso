@@ -16,6 +16,7 @@ namespace EfTurso.FunctionalTests;
 /// Gated by <c>[TursoFact]</c> (local sqld by default, Turso Cloud with TURSO_TEST_TARGET=cloud).
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 public class TursoRetryCloudTests
 {
     private static string ConnectionString

@@ -18,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
 - The release gate reads its credentials from the `TURSO` GitHub environment.
 
+### Changed
+- The Turso Cloud release gate runs a lite suite (unit and provider tests plus the `CloudSmoke` functional classes) instead of all 2231 tests; the full cloud suite is a manual `suite: full` dispatch of `cloud-tests.yml` (#67).
+
 ### Fixed
 - `HranaHttpClient` no longer reuses a stale stream baton: a failed request outside a transaction resets it, and a response without `baton` clears it. A failure inside a transaction marks the client as broken, so later statements throw `InvalidOperationException` until `ROLLBACK` instead of silently running outside the transaction (#29).
 - `TursoParameter.Direction` defaults to `ParameterDirection.Input`; `ParameterName` and `SourceColumn` are non-null (empty by default) like the base class. Commands throw `NotSupportedException` for `Output`, `InputOutput` and `ReturnValue` parameters instead of ignoring them (#26).
