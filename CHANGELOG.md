@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.3-alpha] - 2026-10-30
+
+### Fixed
+- Flaky test failures (`no such table: ...`) in the `sqld` CI and the Turso Cloud gate: the test projects ran in parallel (`dotnet test EfTurso.slnx`) against the same database while the functional tests dropped all its tables. Workflows now run them one after the other (#55).
+
 ## [0.0.2-alpha] - 2026-10-30
 
 ### Added
@@ -45,6 +50,7 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...HEAD
+[0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
 [0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
 [0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha
