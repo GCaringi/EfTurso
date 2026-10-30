@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Flaky test failures (`no such table: ...`) in the `sqld` CI and the Turso Cloud gate: the test projects ran in parallel (`dotnet test EfTurso.slnx`) against the same database while the functional tests dropped all its tables. Workflows now run them one after the other (#55).
+
 ## [0.0.2-alpha] - 2026-10-30
 
 ### Added

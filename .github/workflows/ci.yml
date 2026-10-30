@@ -103,8 +103,15 @@ jobs:
           echo "sqld did not become healthy within 60 seconds" >&2
           exit 1
 
+      # One project at a time: they all share the single sqld database, and the functional tests
+      # drop every table of it. `dotnet test EfTurso.slnx` runs the projects in parallel, which made
+      # CloudCrudTests and the conformance tests wipe each other's tables ("no such table", #55).
       - name: Unit, provider and conformance tests against sqld
-        run: dotnet test EfTurso.slnx --no-build -c Release --logger "trx;LogFilePrefix=results" --results-directory TestResults
+        run: |
+          for project in EfTurso.Data.Tests EfTurso.Tests EfTurso.FunctionalTests; do
+            dotnet test test/$project --no-build -c Release --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
+          done
+          exit ${failed:-0}
 
       - name: Upload test results
         if: always()

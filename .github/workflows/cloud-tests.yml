@@ -76,12 +76,12 @@ jobs:
       # Lite = the CloudSmoke-tagged classes (updates, DDL then DML, transactions, retries, type
       # round trip). The Northwind query conformance suites translate LINQ locally and take ~30 min
       # over the cloud round trips; they run in the local sqld CI and in the "full" dispatch.
-      # DbUpdateException_Entries_is_correct_with_multiple_inserts is the flaky test of #55.
+      # The projects run one after the other: they share one database (see #55).
       - name: Functional tests against Turso Cloud (${{ env.SUITE }})
         run: |
           filter=()
           if [ "$SUITE" != "full" ]; then
-            filter=(--filter "Category=CloudSmoke&FullyQualifiedName!~DbUpdateException_Entries_is_correct_with_multiple_inserts")
+            filter=(--filter "Category=CloudSmoke")
           fi
           dotnet test test/EfTurso.FunctionalTests --no-build -c Release "${filter[@]}"             --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=functional" --results-directory TestResults
 
