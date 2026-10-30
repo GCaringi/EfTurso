@@ -14,6 +14,7 @@ namespace EfTurso.FunctionalTests;
 /// so EnsureCreated stays idempotent across runs.
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 public class TursoProviderCloudTests
 {
     private static string ConnectionString

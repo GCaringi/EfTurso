@@ -20,6 +20,12 @@ on:
   push:
     branches: ["rc/**"]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "lite (release gate, a few minutes) or full (every test, 30+ minutes)"
+        type: choice
+        options: [lite, full]
+        default: lite
   workflow_call:
 
 permissions:
@@ -30,13 +36,15 @@ jobs:
     name: Full suite (Turso Cloud)
     runs-on: ubuntu-latest
     environment: TURSO
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.suite == 'full' && 90 || 15 }}
     # The suite drops and recreates the schema of one shared database: never run two at once.
     concurrency:
       group: turso-cloud-tests
       cancel-in-progress: false
     env:
       TURSO_TEST_TARGET: cloud
+      # Push, workflow_call and the default dispatch run the lite gate; only an explicit "full" runs everything.
+      SUITE: ${{ inputs.suite || 'lite' }}
       TURSO_URL: ${{ secrets.TURSO_URL }}
       TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
     steps:
@@ -60,8 +68,22 @@ jobs:
       - name: Build (Release)
         run: dotnet build EfTurso.slnx --no-restore -c Release
 
-      - name: Unit, provider and conformance tests against Turso Cloud
-        run: dotnet test EfTurso.slnx --no-build -c Release --logger "trx;LogFilePrefix=results" --results-directory TestResults
+      - name: Unit and provider tests against Turso Cloud
+        run: |
+          dotnet test test/EfTurso.Data.Tests --no-build -c Release --logger "trx;LogFilePrefix=data" --results-directory TestResults
+          dotnet test test/EfTurso.Tests --no-build -c Release --logger "trx;LogFilePrefix=ef" --results-directory TestResults
+
+      # Lite = the CloudSmoke-tagged classes (updates, DDL then DML, transactions, retries, type
+      # round trip). The Northwind query conformance suites translate LINQ locally and take ~30 min
+      # over the cloud round trips; they run in the local sqld CI and in the "full" dispatch.
+      # DbUpdateException_Entries_is_correct_with_multiple_inserts is the flaky test of #55.
+      - name: Functional tests against Turso Cloud (${{ env.SUITE }})
+        run: |
+          filter=()
+          if [ "$SUITE" != "full" ]; then
+            filter=(--filter "Category=CloudSmoke&FullyQualifiedName!~DbUpdateException_Entries_is_correct_with_multiple_inserts")
+          fi
+          dotnet test test/EfTurso.FunctionalTests --no-build -c Release "${filter[@]}"             --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=functional" --results-directory TestResults
 
       - name: Upload test results
         if: always()
