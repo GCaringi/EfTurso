@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The Turso Cloud release gate runs a lite suite (unit and provider tests plus the `CloudSmoke` functional classes) instead of all 2231 tests; the full cloud suite is a manual `suite: full` dispatch of `cloud-tests.yml` (#67).
+
 ## [0.0.2-alpha] - 2026-10-30
 
 ### Added
