@@ -68,18 +68,13 @@ public sealed class HranaHttpClient : IDisposable
 
     private static HttpClient GetOrCreateHttpClient(string serverUrl, string? token)
     {
-        var key = (serverUrl, token ?? string.Empty);
+        var baseUri = ValidateServerUrl(serverUrl);
+        var key = (baseUri.AbsoluteUri, token ?? string.Empty);
         return _sharedHttpClients.GetOrAdd(key, k =>
         {
-            var url = k.Url;
-            if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
-            {
-                url = "https://" + url["libsql://".Length..];
-            }
-
             var client = new HttpClient
             {
-                BaseAddress = new Uri(url.TrimEnd('/')),
+                BaseAddress = new Uri(k.Url.TrimEnd('/')),
                 Timeout = TimeSpan.FromSeconds(100)
             };
             if (!string.IsNullOrEmpty(k.Token))
@@ -88,6 +83,36 @@ public sealed class HranaHttpClient : IDisposable
             }
             return client;
         });
+    }
+
+    /// <summary>
+    /// Normalizes <c>libsql://</c> to <c>https://</c> and rejects anything that could send the bearer
+    /// token in clear text: only <c>https</c> is accepted, plus <c>http</c> for loopback hosts (a local
+    /// <c>sqld</c>). Malformed URLs and URLs carrying user info are rejected too.
+    /// </summary>
+    private static Uri ValidateServerUrl(string serverUrl)
+    {
+        var url = serverUrl ?? string.Empty;
+        if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "https://" + url["libsql://".Length..];
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            throw new ArgumentException("The server URL is not a valid absolute URL.", nameof(serverUrl));
+        }
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new ArgumentException("The server URL must not contain user info.", nameof(serverUrl));
+        }
+        if (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        {
+            return uri;
+        }
+        throw new ArgumentException(
+            $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).",
+            nameof(serverUrl));
     }
 
     public HranaHttpClient(string serverUrl, string? token = null)
