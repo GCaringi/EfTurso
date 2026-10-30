@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.2-alpha] - 2026-10-30
+
 ### Added
 - Pull request and issue templates; contribution guidelines for AI-assisted changes.
 - Local `sqld` Docker workflow for tests (`docker-compose.yml`, `test/run-local-tests.ps1`). The test suite now runs against a local `sqld` container by default; Turso Cloud is selected with `TURSO_TEST_TARGET=cloud` (`test/protocol/run-cloud-tests.ps1`).
@@ -39,5 +41,6 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...HEAD
+[0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
 [0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha
