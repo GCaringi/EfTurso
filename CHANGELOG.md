@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - `TursoParameter.Direction` defaults to `ParameterDirection.Input`; `ParameterName` and `SourceColumn` are non-null (empty by default) like the base class. Commands throw `NotSupportedException` for `Output`, `InputOutput` and `ReturnValue` parameters instead of ignoring them (#26).
+- `HranaHttpClient` rejects URLs that could send the bearer token in clear text: only `https` (and `libsql://`) is accepted, `http` only for loopback hosts such as a local `sqld`; malformed URLs and URLs with user info throw `ArgumentException` (#10).
 - `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
 
 ## [0.0.1-alpha]
