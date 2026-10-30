@@ -37,6 +37,8 @@ to explain it.
 - [ ] Tests were added or updated for the changed behavior.
 - [ ] The build has no new warnings.
 - [ ] `CHANGELOG.md` has a line under `[Unreleased]`.
+- [ ] `README.md` is updated for user-visible changes (install, usage, limits, connection string).
+- [ ] README not affected (only tick if the change is invisible to users; the docs check reads this box).
 - [ ] If a construct cannot be translated for Turso/libSQL, it fails loudly with a clear
       exception instead of producing incorrect SQL.
 - [ ] No auth token or full database URL appears in code, tests, logs or this description.

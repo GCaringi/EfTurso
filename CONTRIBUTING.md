@@ -207,3 +207,7 @@ PRs with a missing, generic or inaccurate explanation may be sent back without a
 ## License
 
 By contributing, you agree your contribution is licensed under the project's [MIT license](LICENSE).
+
+## Docs check
+
+A pull request into `dev` that changes `src/` must also change `CHANGELOG.md` (a line under `[Unreleased]`) and `README.md`, or tick "README not affected" in the PR description. The `Docs check` workflow (`.github/workflows/docs-check.yml`) enforces this; release and sync PRs are not checked.
