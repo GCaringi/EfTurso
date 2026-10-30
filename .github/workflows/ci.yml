@@ -8,8 +8,40 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Decides whether the test jobs are needed: documentation-only changes skip them. The filter is
+  # "anything but documentation" (not just src/), so test, build and workflow changes are tested too.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Filter
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Manual runs, new branches (before = all zeros) and anything unexpected: run the tests.
+          files=""
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "origin/$BASE_REF...HEAD" || true)
+          elif [ "$EVENT" = "push" ] && [ "${BEFORE//0/}" != "" ]; then
+            files=$(git diff --name-only "$BEFORE" HEAD || true)
+          fi
+          echo "Changed files:"; echo "$files"
+          code=$(echo "$files" | bash .github/scripts/has-code-changes.sh)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build-test:
     name: Build + unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,3 +62,71 @@ jobs:
       - name: EF Core provider unit tests (retry strategy, no cloud)
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
 
+
+  test-sqld:
+    name: Full suite (local sqld)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TURSO_TEST_TARGET: local
+    services:
+      # Same image as docker-compose.yml. A green run here is necessary but not sufficient:
+      # Turso Cloud is verified separately before every alpha/beta/release build.
+      sqld:
+        image: ghcr.io/tursodatabase/libsql-server:v0.24.32
+        ports:
+          - 8080:8080
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore EfTurso.slnx
+
+      - name: Build (Release)
+        run: dotnet build EfTurso.slnx --no-restore -c Release
+
+      # Tests skip (instead of failing) when no server answers, so fail the job here if sqld is not up.
+      - name: Wait for sqld
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/health > /dev/null; then
+              echo "sqld is healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "sqld did not become healthy within 60 seconds" >&2
+          exit 1
+
+      - name: Unit, provider and conformance tests against sqld
+        run: dotnet test EfTurso.slnx --no-build -c Release --logger "trx;LogFilePrefix=results" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-sqld
+          path: TestResults/*.trx
+
+  # The single status check to require for merging. It passes when the test jobs passed or were
+  # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
+  # workflow-level "paths" filter would instead leave a required check pending forever.
+  ci-ok:
+    name: CI OK
+    needs: [changes, build-test, test-sqld]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac

@@ -3,12 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.TestUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using EfTurso.Data;
+using EfTurso.TestInfrastructure;
 using Xunit;
 
 namespace EfTurso.FunctionalTests.TestUtilities;
 
 /// <summary>
-/// Test store backed by a single shared Turso Cloud database (TURSO_URL/TURSO_TOKEN).
+/// Test store backed by a single shared Turso database: the local <c>sqld</c> container by default,
+/// or Turso Cloud (TURSO_URL/TURSO_TOKEN) with <c>TURSO_TEST_TARGET=cloud</c> — see <see cref="TursoTestTarget"/>.
 ///
 /// Unlike Sqlite (one file per store), a Turso Cloud database is created out-of-band via the
 /// dashboard/CLI and always exists, so the store never creates/deletes databases. Instead every
@@ -16,7 +18,7 @@ namespace EfTurso.FunctionalTests.TestUtilities;
 /// <c>EnsureCreated</c> — see <see cref="RecreateStore"/> on the fixtures, which makes each test
 /// class start from a pristine schema regardless of what other (serialized) cloud tests did.
 ///
-/// When TURSO_URL/TURSO_TOKEN are not set, tests are skipped via the class-level
+/// When the selected target is not available, tests are skipped via the class-level
 /// <see cref="TursoCloudConditionAttribute"/> (see <c>ConditionalFactTestCase</c>); this guard is a
 /// safety net for any test method that reaches <see cref="AddProviderOptions"/> anyway.
 /// </summary>
@@ -46,8 +48,10 @@ public class TursoTestStore : RelationalTestStore
             if (_envLoaded) return;
             _envLoaded = true;
 
-            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
-                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN")))
+            // The .env file only holds Turso Cloud credentials; the local sqld needs none.
+            if (!TursoTestTarget.IsCloud
+                || (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
+                    && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN"))))
             {
                 return;
             }
@@ -89,37 +93,35 @@ public class TursoTestStore : RelationalTestStore
         }
     }
 
-    /// <summary>True when Turso Cloud credentials are available in the environment.</summary>
-    public static bool CredentialsConfigured
+    /// <summary>True when the selected target (local sqld or Turso Cloud) can be used.</summary>
+    public static bool TargetAvailable
     {
         get
         {
             EnsureEnvLoaded();
-            return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
-                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN"));
+            return TursoTestTarget.IsAvailable;
         }
     }
 
-    public static string CloudConnectionString
+    public static string TargetConnectionString
     {
         get
         {
             EnsureEnvLoaded();
-            return $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+            return TursoTestTarget.ConnectionString;
         }
     }
 
     private static TursoConnection CreateConnection()
-        => new(CredentialsConfigured ? CloudConnectionString : "Server=;Token=");
+        => new(TargetAvailable ? TargetConnectionString : "Server=;Token=");
 
     public override DbContextOptionsBuilder AddProviderOptions(DbContextOptionsBuilder builder)
     {
-        if (!CredentialsConfigured)
+        if (!TargetAvailable)
         {
             // Normally unreachable: the class-level TursoCloudConditionAttribute skips all
-            // [ConditionalTheory]/[ConditionalFact] tests when credentials are absent.
-            throw new InvalidOperationException(
-                "TURSO_URL and TURSO_TOKEN are not set; the Turso conformance suite requires cloud credentials.");
+            // [ConditionalTheory]/[ConditionalFact] tests when the target is not available.
+            throw new InvalidOperationException(TursoTestTarget.SkipReason);
         }
 
         // Pass the store's TursoConnection *instance*, not the connection string (mirroring
@@ -144,7 +146,7 @@ public class TursoTestStore : RelationalTestStore
         Func<DbContext>? createContext,
         Func<DbContext, Task>? seed = null,
         Func<DbContext, Task>? clean = null)
-        => CredentialsConfigured
+        => TargetAvailable
             ? base.InitializeAsync(serviceProvider, createContext, seed, clean)
             : Task.FromResult<TestStore>(this);
 
@@ -191,10 +193,10 @@ public class TursoTestStore : RelationalTestStore
     /// Instance wrapper over <see cref="DropAllTablesAsync(string)"/> that no-ops when cloud
     /// credentials are not configured (the conformance suite is skip-gated via
     /// <see cref="TursoCloudConditionAttribute"/>; the Fase 3 smoke tests use their own
-    /// <see cref="CloudFactAttribute"/> gate).
+    /// <c>[TursoFact]</c> gate).
     /// </summary>
     private Task DropAllTablesAsync()
-        => CredentialsConfigured ? DropAllTablesAsync(ConnectionString) : Task.CompletedTask;
+        => TargetAvailable ? DropAllTablesAsync(ConnectionString) : Task.CompletedTask;
 
     /// <summary>
     /// Drops every user table/view in the given Turso Cloud database so the next

@@ -1,10 +1,12 @@
 <#
 .SYNOPSIS
-Runs the EfTurso.FunctionalTests cloud-gated suite (or a filtered subset of it)
-against Turso Cloud, using the credentials in test/protocol/.env.
+Runs the EfTurso.FunctionalTests suite (or a filtered subset of it) against Turso Cloud, using
+the credentials in test/protocol/.env. This is the release gate: run it before publishing an
+alpha, beta or release build. For day-to-day work use test/run-local-tests.ps1 (local sqld).
 
-The TURSO_URL/TURSO_TOKEN environment variables are removed again when the script exits (even on
-failure), so they never leak into the calling PowerShell session.
+TURSO_TEST_TARGET is set to "cloud" for the run. The TURSO_URL/TURSO_TOKEN/TURSO_TEST_TARGET
+environment variables are removed again when the script exits (even on failure), so they never
+leak into the calling PowerShell session.
 
 .PARAMETER Filter
 Optional `dotnet test --filter` expression, passed through unchanged
@@ -55,6 +57,7 @@ if (-not $vars.ContainsKey("TURSO_URL") -or -not $vars.ContainsKey("TURSO_TOKEN"
 
 $env:TURSO_URL = $vars["TURSO_URL"]
 $env:TURSO_TOKEN = $vars["TURSO_TOKEN"]
+$env:TURSO_TEST_TARGET = "cloud"
 
 try {
     if ($Filter) {
@@ -69,4 +72,5 @@ finally {
     # script was interrupted.
     Remove-Item Env:\TURSO_URL -ErrorAction SilentlyContinue
     Remove-Item Env:\TURSO_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item Env:\TURSO_TEST_TARGET -ErrorAction SilentlyContinue
 }

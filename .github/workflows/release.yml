@@ -8,8 +8,15 @@ permissions:
   contents: read
 
 jobs:
+  # Release gate: the suite must pass on Turso Cloud before anything is published.
+  cloud-tests:
+    name: Cloud tests
+    uses: ./.github/workflows/cloud-tests.yml
+    secrets: inherit
+
   publish:
     name: Pack and publish to NuGet.org
+    needs: cloud-tests
     runs-on: ubuntu-latest
     environment: nuget
     permissions:

@@ -1,0 +1,27 @@
+# Local libSQL server (sqld) for running the test suite without Turso Cloud.
+#
+#   docker compose up -d --wait   # start (Hrana HTTP on http://localhost:8080, no auth)
+#   docker compose down -v        # stop and wipe the data
+#
+# A green run against sqld is necessary but not sufficient: Turso Cloud sits behind an edge/proxy
+# and is verified separately before every alpha/beta/release build (TURSO_TEST_TARGET=cloud).
+services:
+  sqld:
+    image: ghcr.io/tursodatabase/libsql-server:v0.24.32
+    ports:
+      - "8080:8080"
+    environment:
+      SQLD_NODE: primary
+    # Throwaway database: nothing survives `docker compose down`.
+    tmpfs:
+      - /var/lib/sqld
+    healthcheck:
+      # The image ships neither curl nor wget, so probe /health through bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200'"
+      interval: 2s
+      timeout: 2s
+      retries: 30

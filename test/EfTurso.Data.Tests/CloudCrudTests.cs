@@ -1,35 +1,21 @@
 using System.Data.Common;
+using EfTurso.TestInfrastructure;
 using Xunit;
 
 namespace EfTurso.Data.Tests;
 
 /// <summary>
-/// Runs a [Fact] only when Turso Cloud credentials are available in the environment.
-/// </summary>
-public sealed class CloudFactAttribute : FactAttribute
-{
-    public CloudFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_URL"))
-            || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TURSO_TOKEN")))
-        {
-            Skip = "Set TURSO_URL and TURSO_TOKEN to run Turso Cloud integration tests.";
-        }
-    }
-}
-
-/// <summary>
-/// Fase 2 DoD: CRUD + transactions verified against a real Turso Cloud database.
-/// These tests write to the cloud DB (unique table per run) and clean up after themselves.
+/// Fase 2 DoD: CRUD + transactions verified against the selected Turso target (local sqld by default).
+/// These tests write to the test database (unique table per run) and clean up after themselves.
 /// </summary>
 public class CloudCrudTests
 {
     private static string ConnectionString
-        => $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+        => TursoTestTarget.ConnectionString;
 
     private static string UniqueTableName => "cloud_ef_test_" + Guid.NewGuid().ToString("N")[..8];
 
-    [CloudFact]
+    [TursoFact]
     public void Crud_RoundTrip_AgainstCloud()
     {
         var table = UniqueTableName;
@@ -98,7 +84,7 @@ public class CloudCrudTests
         }
     }
 
-    [CloudFact]
+    [TursoFact]
     public void Transaction_Commit_Persists_AgainstCloud()
     {
         var table = UniqueTableName;
@@ -138,7 +124,7 @@ public class CloudCrudTests
         }
     }
 
-    [CloudFact]
+    [TursoFact]
     public void Transaction_Rollback_Undoes_AgainstCloud()
     {
         var table = UniqueTableName;

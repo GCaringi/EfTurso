@@ -11,6 +11,7 @@ namespace EfTurso.Data;
 public sealed class TursoConnection : DbConnection
 {
     private string? _connectionString;
+    private TursoConnectionStringBuilder? _parsed;
     private ConnectionState _state = ConnectionState.Closed;
     private HranaHttpClient? _client;
 
@@ -26,11 +27,27 @@ public sealed class TursoConnection : DbConnection
     public override string? ConnectionString
     {
         get => _connectionString;
-        set => _connectionString = value;
+        set
+        {
+            _connectionString = value;
+            _parsed = null;
+        }
     }
 
-    public override string Database => "turso";
-    public override string DataSource => _connectionString ?? string.Empty;
+    /// <summary>The database name from the connection string, or an empty string when none is set.</summary>
+    public override string Database => Parsed.Database ?? string.Empty;
+
+    /// <summary>
+    /// The host of the <c>Server</c> value only (e.g. <c>my-db-org.turso.io</c>). EF Core and
+    /// diagnostics write this property to their logs, so it must never expose the auth token or any
+    /// other part of the connection string.
+    /// </summary>
+    public override string DataSource
+        => Uri.TryCreate(Parsed.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+
+    /// <summary>The connection string parsed once and cached until <see cref="ConnectionString"/> changes.</summary>
+    private TursoConnectionStringBuilder Parsed
+        => _parsed ??= new TursoConnectionStringBuilder(_connectionString);
     public override string ServerVersion => "libSQL (Hrana)";
 
     public override ConnectionState State => _state;
@@ -77,7 +94,7 @@ public sealed class TursoConnection : DbConnection
             return;
         }
 
-        var builder = new TursoConnectionStringBuilder(_connectionString);
+        var builder = Parsed;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
         {

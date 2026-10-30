@@ -1,0 +1,71 @@
+name: Cloud tests
+
+# Release gate: runs the whole suite against a real Turso Cloud database.
+#
+# The default CI (ci.yml) runs against a local sqld container. That is necessary but not
+# sufficient: Turso Cloud sits behind an edge/proxy, and several protocol bugs only showed up
+# there. So this workflow runs whenever a version is built:
+#   - push to an rc/* branch (alpha / beta / release candidates),
+#   - release.yml, before anything is published (the publish job needs this one),
+#   - manually (workflow_dispatch).
+# It deliberately does NOT run on pull requests, so a fork can never reach the credentials.
+#
+# One-time setup (repository admin):
+#   1. Create a dedicated Turso database for tests (never a production one).
+#   2. Settings > Environments > New environment: "turso-cloud".
+#      - Deployment branches and tags: only rc/** and v* .
+#      - Environment secrets: TURSO_URL (e.g. https://<db>-<org>.turso.io) and TURSO_TOKEN.
+
+on:
+  push:
+    branches: ["rc/**"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-tests:
+    name: Full suite (Turso Cloud)
+    runs-on: ubuntu-latest
+    environment: turso-cloud
+    timeout-minutes: 60
+    # The suite drops and recreates the schema of one shared database: never run two at once.
+    concurrency:
+      group: turso-cloud-tests
+      cancel-in-progress: false
+    env:
+      TURSO_TEST_TARGET: cloud
+      TURSO_URL: ${{ secrets.TURSO_URL }}
+      TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Without credentials every cloud test would skip and the job would still be green.
+      - name: Check credentials
+        run: |
+          if [ -z "$TURSO_URL" ] || [ -z "$TURSO_TOKEN" ]; then
+            echo "TURSO_URL / TURSO_TOKEN are not set in the 'turso-cloud' environment." >&2
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore EfTurso.slnx
+
+      - name: Build (Release)
+        run: dotnet build EfTurso.slnx --no-restore -c Release
+
+      - name: Unit, provider and conformance tests against Turso Cloud
+        run: dotnet test EfTurso.slnx --no-build -c Release --logger "trx;LogFilePrefix=results" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-cloud
+          path: TestResults/*.trx

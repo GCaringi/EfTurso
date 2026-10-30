@@ -12,7 +12,7 @@ public sealed class TursoConnectionStringBuilder
     {
     }
 
-    public TursoConnectionStringBuilder(string connectionString)
+    public TursoConnectionStringBuilder(string? connectionString)
     {
         if (!string.IsNullOrEmpty(connectionString))
             Parse(connectionString);

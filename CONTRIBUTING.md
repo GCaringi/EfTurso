@@ -13,6 +13,7 @@ project (what it is and isn't trying to do) and the practical workflow for submi
 - [Setting up a dev environment](#setting-up-a-dev-environment)
 - [Running the tests](#running-the-tests)
 - [Submitting a change](#submitting-a-change)
+- [AI-assisted contributions](#ai-assisted-contributions)
 - [Non-goals](#non-goals)
 
 ## Project scope
@@ -124,33 +125,74 @@ Flow: `dev` → `rc/alpha` → `master`. Open pull requests against `dev` (never
 
 - .NET 10 SDK
 - `dotnet-ef` 10.x: `dotnet tool install --global dotnet-ef`
-- A [Turso Cloud](https://turso.tech) database and its auth token: **there is no local
-  `sqld`/Docker workflow yet** (tracked in
-  [#2](https://github.com/GCaringi/EfTurso/issues/2)); all tests
-  run against a real Turso Cloud database.
+- [Docker](https://www.docker.com/) (Docker Desktop on Windows/macOS): the tests run against a
+  local `sqld` container, no Turso account needed.
+- Optional, only to run the release-gate suite yourself: a dedicated
+  [Turso Cloud](https://turso.tech) test database and its auth token. Never use a production
+  database: the suite drops and recreates its schema.
 
 ## Running the tests
 
+The suite has two tiers.
+
+**Local (default, what you run while developing and what CI runs on every push and PR):**
+
 ```shell
-dotnet test
+docker compose up -d --wait     # start sqld on http://localhost:8080 (no auth)
+dotnet test                     # unit, provider and conformance tests (~1 minute)
+docker compose down -v          # stop it and wipe its data
 ```
 
-Functional/conformance tests against Turso Cloud read credentials from
-`test/protocol/.env` (never left set in your shell), see
-`test/protocol/run-cloud-tests.ps1` for the scoped test launcher.
+On Windows, `test/run-local-tests.ps1` does all three steps and always tears the container down
+(`-Filter "FullyQualifiedName~..."` narrows the run, `-KeepRunning` leaves `sqld` up for faster
+re-runs). If no server answers at `http://localhost:8080` (override with `TURSO_LOCAL_URL`), the
+integration and conformance tests are *skipped* with a message telling you to start it.
+
+**Turso Cloud (release gate):**
+
+```shell
+TURSO_TEST_TARGET=cloud TURSO_URL=https://<db>-<org>.turso.io TURSO_TOKEN=<token> dotnet test
+```
+
+or run `test/protocol/run-cloud-tests.ps1`, which reads the credentials from `test/protocol/.env`
+(copy `.env.example`) and never leaves them set in your shell. It takes about 20-25 minutes. CI runs
+it automatically (`.github/workflows/cloud-tests.yml`) on pushes to `rc/**` and before every NuGet
+publish, using the `turso-cloud` environment secrets; it never runs on pull requests.
+
+**A green local or CI run against `sqld` is necessary but not sufficient.** Turso Cloud sits behind
+an edge/proxy, and several protocol bugs (session state across HTTP calls, unpadded base64 BLOBs,
+stream generation mismatches) only showed up there. A Turso Cloud run is required before merging
+changes that touch the wire protocol (`src/EfTurso.Data`) and before tagging any alpha, beta or
+release; for a protocol change, run it yourself or ask a maintainer to.
 
 ## Submitting a change
 
 1. Branch off `dev`.
 2. Keep the change scoped, prefer several small PRs over one large one.
 3. Add or update tests for the behavior you're changing; if you're adding LINQ/EF construct
-   support, add a test that exercises it against Turso Cloud.
+   support, add a test that exercises it (it runs against the local `sqld` by default).
 4. If a construct turns out **not translatable** to Turso/libSQL, don't silently drop it:
    the provider should fail loudly (a clear exception explaining why), not fall back to
    incorrect SQL, and call it out explicitly in your PR description.
-5. Open the PR against `dev`, describe what changed and why, and link the issue it addresses. CI
-   runs build + unit tests automatically; cloud-gated tests are run by a maintainer.
+5. Open the PR against `dev`, fill in the PR template (including an explanation of the code you wrote) and link the issue it addresses. CI
+   builds and runs the whole suite against a local `sqld` container automatically; the Turso Cloud
+   run is done by the release gate (and by a maintainer for protocol changes).
 6. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
+
+## AI-assisted contributions
+
+Using AI tools (Claude, Copilot, ChatGPT, ...) is fine, for maintainers and external
+contributors alike. The same rules apply as for any other contribution:
+
+- You are the author and you are responsible for every line. Read it, understand it and run it
+  before opening the PR.
+- The PR description must explain **what you changed in the code and why**, in your own
+  words: new types and methods, behavior changes, design choices and rejected alternatives.
+  Do not paste unreviewed AI output as the explanation.
+- Declare the AI usage in the "AI assistance" section of the PR template.
+- Everything written in the repository (code, comments, commits, issues, PRs, docs) is in English.
+
+PRs with a missing, generic or inaccurate explanation may be sent back without a code review.
 
 ## Non-goals
 

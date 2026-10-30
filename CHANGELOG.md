@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.2-alpha] - 2026-10-30
+
+### Added
+- Pull request and issue templates; contribution guidelines for AI-assisted changes.
+- Local `sqld` Docker workflow for tests (`docker-compose.yml`, `test/run-local-tests.ps1`). The test suite now runs against a local `sqld` container by default; Turso Cloud is selected with `TURSO_TEST_TARGET=cloud` (`test/protocol/run-cloud-tests.ps1`).
+- Conformance suite: the 76 tests that cannot pass on the Sqlite query pipeline (SQL APPLY and three other Sqlite translation limits) now assert their exact exception instead of failing, so the suite is green by default.
+- CI job that runs the full test suite (unit, provider and conformance) against a `sqld` service container on every push and pull request.
+- CI skips the test jobs when a change only touches documentation (`ci.yml` `changes` job, `.github/scripts/has-code-changes.sh`); a final `CI OK` job is the status check to require.
+- README and CONTRIBUTING document the local `sqld` workflow and the two test tiers (local by default, Turso Cloud as release gate).
+- Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
+
+### Fixed
+- `HranaHttpClient` no longer reuses a stale stream baton: a failed request outside a transaction resets it, and a response without `baton` clears it. A failure inside a transaction marks the client as broken, so later statements throw `InvalidOperationException` until `ROLLBACK` instead of silently running outside the transaction (#29).
+- `TursoParameter.Direction` defaults to `ParameterDirection.Input`; `ParameterName` and `SourceColumn` are non-null (empty by default) like the base class. Commands throw `NotSupportedException` for `Output`, `InputOutput` and `ReturnValue` parameters instead of ignoring them (#26).
+- `HranaHttpClient` rejects URLs that could send the bearer token in clear text: only `https` (and `libsql://`) is accepted, `http` only for loopback hosts such as a local `sqld`; malformed URLs and URLs with user info throw `ArgumentException` (#10).
+- `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
+
 ## [0.0.1-alpha]
 
 First public alpha.
@@ -24,5 +41,6 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...HEAD
+[0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
 [0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha
