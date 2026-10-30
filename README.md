@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.1-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Alpha:** this is an early alpha release (`0.0.3-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -43,8 +43,10 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package EfTurso
+dotnet add package EfTurso --prerelease
 ```
+
+Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.3-alpha`) is required.
 
 ## Quick Start
 
@@ -88,10 +90,14 @@ public class BlogDbContext : DbContext
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on a few EF Core internals that can change between major versions.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
+> **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
+
 > **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
 >
 > - **Local (default):** unit, provider and conformance tests run against a local `sqld` container (`docker compose up -d --wait`, or `test/run-local-tests.ps1`). No account or token needed. CI runs this tier on every push and pull request.
-> - **Turso Cloud (release gate):** the same suite runs against a real Turso Cloud database (`TURSO_TEST_TARGET=cloud`, or `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell). It runs on pushes to `rc/**` and before every NuGet publish.
+> - **Turso Cloud (release gate):** a lite suite (unit and provider tests plus the functional tests tagged `CloudSmoke`, a few minutes) runs against a real Turso Cloud database on pushes to `rc/**` and before every NuGet publish. The full suite against the cloud takes about half an hour; run it on demand (`Cloud tests` workflow, `suite: full`) or with `TURSO_TEST_TARGET=cloud` / `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
+>
+> The test projects share one database and must run one after the other (`dotnet test <project>` per project, as `test/run-local-tests.ps1` and the workflows do), not in parallel through the solution file.
 >
 > A green local run is necessary but not sufficient: Turso Cloud sits behind an edge/proxy, so it is verified separately before any alpha, beta or release is published.
 
