@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
+
 ## [0.0.3-alpha] - 2026-10-30
 
 ### Fixed
