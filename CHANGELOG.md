@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - `HranaHttpClient` no longer reuses a stale stream baton: a failed request outside a transaction resets it, and a response without `baton` clears it. A failure inside a transaction marks the client as broken, so later statements throw `InvalidOperationException` until `ROLLBACK` instead of silently running outside the transaction (#29).
+- `TursoParameter.Direction` defaults to `ParameterDirection.Input`; `ParameterName` and `SourceColumn` are non-null (empty by default) like the base class. Commands throw `NotSupportedException` for `Output`, `InputOutput` and `ReturnValue` parameters instead of ignoring them (#26).
 - `HranaHttpClient` rejects URLs that could send the bearer token in clear text: only `https` (and `libsql://`) is accepted, `http` only for loopback hosts such as a local `sqld`; malformed URLs and URLs with user info throw `ArgumentException` (#10).
 - `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
 
