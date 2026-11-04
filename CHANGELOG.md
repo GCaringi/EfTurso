@@ -8,6 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - `TursoConnectionStringBuilder` now derives from `DbConnectionStringBuilder`: quoted values (`Token="a;b"`), the `Data Source` and `AuthToken` synonyms, `ArgumentException` for unknown keys and for segments without `=` (a typo like `Tokem=` no longer connects without authentication), and `ToString()` masks the token (the real value is in `ConnectionString`). `TursoConnection.DataSource` and `Database` return an empty string for a malformed connection string instead of throwing; `Open()` throws (#38).
+- `HranaException.Message` for HTTP errors is now a single line of at most 512 characters instead of the whole response body (which could be a large HTML page or contain SQL and data). The complete body is available in the new `HranaException.ResponseBody` property (#28).
 
 ### Changed
 - `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
