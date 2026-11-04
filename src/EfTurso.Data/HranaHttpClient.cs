@@ -253,7 +253,7 @@ public sealed class HranaHttpClient : IDisposable
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode);
+                    throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode, body);
                 }
 
                 // The baton can change on every response while a stream stays open, and it becomes
@@ -302,21 +302,53 @@ public sealed class HranaHttpClient : IDisposable
         }
     }
 
-    private static string ExtractHttpError(string body)
+    /// <summary>Longest error text copied into <see cref="HranaException.Message"/>.</summary>
+    internal const int MaxHttpErrorLength = 512;
+
+    internal static string ExtractHttpError(string body)
     {
+        var text = body;
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.TryGetProperty("error", out var error))
             {
-                return error.ValueKind == JsonValueKind.String ? error.GetString() ?? body : error.ToString();
+                text = error.ValueKind == JsonValueKind.String ? error.GetString() ?? body : error.ToString();
             }
         }
         catch (JsonException)
         {
-            // fall through
+            // not JSON: use the raw body
         }
-        return body;
+        return Sanitize(text);
+    }
+
+    // Messages end up in logs: keep them on one line and short. The full body stays available
+    // on HranaException.ResponseBody.
+    private static string Sanitize(string text)
+    {
+        var sb = new StringBuilder(Math.Min(text.Length, MaxHttpErrorLength + 3));
+        var pendingSpace = false;
+        foreach (var c in text)
+        {
+            if (char.IsWhiteSpace(c) || char.IsControl(c))
+            {
+                pendingSpace = sb.Length > 0;
+                continue;
+            }
+            if (pendingSpace)
+            {
+                sb.Append(' ');
+                pendingSpace = false;
+            }
+            if (sb.Length >= MaxHttpErrorLength)
+            {
+                sb.Append("...");
+                break;
+            }
+            sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     private static HranaExecuteResult ParseExecuteResult(string responseJson)
