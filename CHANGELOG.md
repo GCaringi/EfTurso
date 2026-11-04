@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `HranaException.Message` for HTTP errors is now a single line of at most 512 characters instead of the whole response body (which could be a large HTML page or contain SQL and data). The complete body is available in the new `HranaException.ResponseBody` property (#28).
+
 ### Changed
 - `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
 - README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
