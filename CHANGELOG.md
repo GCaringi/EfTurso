@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `TursoConnectionStringBuilder` now derives from `DbConnectionStringBuilder`: quoted values (`Token="a;b"`), the `Data Source` and `AuthToken` synonyms, `ArgumentException` for unknown keys and for segments without `=` (a typo like `Tokem=` no longer connects without authentication), and `ToString()` masks the token (the real value is in `ConnectionString`). `TursoConnection.DataSource` and `Database` return an empty string for a malformed connection string instead of throwing; `Open()` throws (#38).
+
 ### Changed
 - `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
 - README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
