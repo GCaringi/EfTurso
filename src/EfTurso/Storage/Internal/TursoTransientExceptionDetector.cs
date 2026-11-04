@@ -1,4 +1,3 @@
-using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
 using EfTurso.Data;
@@ -14,6 +13,10 @@ namespace EfTurso.Storage.Internal;
 /// statuses 408/425/429/5xx. Permanent: Hrana pipeline/SQL errors (no status code), auth errors
 /// (401/403), malformed requests (400/404) and user-initiated cancellation.
 /// </summary>
+/// <remarks>
+/// Retrying is not free of risk: if a timeout or a connection loss hits a <c>COMMIT</c>, the server may have
+/// committed already, and a retry of a non-idempotent write can then duplicate it.
+/// </remarks>
 public static class TursoTransientExceptionDetector
 {
     /// <summary>
@@ -25,12 +28,13 @@ public static class TursoTransientExceptionDetector
             // Network-level failures: DNS resolution, connection refused/reset, TLS handshake.
             HttpRequestException => true,
             SocketException => true,
-            IOException => true,
 
-            // HttpClient's internal timeout (default 100 s) surfaces as TaskCanceledException —
-            // retry it. User-initiated cancellation surfaces as a plain OperationCanceledException
-            // and falls through to the default (false): never retry user cancellation.
-            TaskCanceledException => true,
+            // HttpClient reports its own timeout as a TaskCanceledException whose inner exception is a
+            // TimeoutException: retry it. A cancellation requested by the caller's token is also a
+            // TaskCanceledException (or an OperationCanceledException), but without that inner exception:
+            // it must never be retried, since it is what the caller asked for.
+            TaskCanceledException { InnerException: TimeoutException } => true,
+            OperationCanceledException => false,
             TimeoutException => true,
 
             // HTTP-level failures: only specific statuses are transient.

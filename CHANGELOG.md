@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The retrying execution strategy no longer retries a cancellation requested by the caller: only the `HttpClient` timeout (a `TaskCanceledException` wrapping a `TimeoutException`) is transient, and a plain `TaskCanceledException` / `OperationCanceledException` is not. `IOException` is no longer treated as transient (`HttpClient` already wraps network I/O failures in `HttpRequestException`) (#19).
+
 ### Changed
 - `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
 - README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
