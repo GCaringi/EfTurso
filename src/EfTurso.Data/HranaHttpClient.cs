@@ -59,22 +59,22 @@ public sealed class HranaHttpClient : IDisposable
     // safe (and simply sequences requests, at negligible cost) even if something upstream does.
     private readonly SemaphoreSlim _streamLock = new(1, 1);
     private string? _baton;
+
+    // Set when a request fails while a transaction stream is open: the server-side stream (and its
+    // transaction) is lost, so further statements must not silently run outside the transaction.
+    // Cleared by the ROLLBACK that ends the transaction.
+    private bool _broken;
     private bool _disposed;
 
     private static HttpClient GetOrCreateHttpClient(string serverUrl, string? token)
     {
-        var key = (serverUrl, token ?? string.Empty);
+        var baseUri = ValidateServerUrl(serverUrl);
+        var key = (baseUri.AbsoluteUri, token ?? string.Empty);
         return _sharedHttpClients.GetOrAdd(key, k =>
         {
-            var url = k.Url;
-            if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
-            {
-                url = "https://" + url["libsql://".Length..];
-            }
-
             var client = new HttpClient
             {
-                BaseAddress = new Uri(url.TrimEnd('/')),
+                BaseAddress = new Uri(k.Url.TrimEnd('/')),
                 Timeout = TimeSpan.FromSeconds(100)
             };
             if (!string.IsNullOrEmpty(k.Token))
@@ -85,9 +85,45 @@ public sealed class HranaHttpClient : IDisposable
         });
     }
 
+    /// <summary>
+    /// Normalizes <c>libsql://</c> to <c>https://</c> and rejects anything that could send the bearer
+    /// token in clear text: only <c>https</c> is accepted, plus <c>http</c> for loopback hosts (a local
+    /// <c>sqld</c>). Malformed URLs and URLs carrying user info are rejected too.
+    /// </summary>
+    private static Uri ValidateServerUrl(string serverUrl)
+    {
+        var url = serverUrl ?? string.Empty;
+        if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "https://" + url["libsql://".Length..];
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            throw new ArgumentException("The server URL is not a valid absolute URL.", nameof(serverUrl));
+        }
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new ArgumentException("The server URL must not contain user info.", nameof(serverUrl));
+        }
+        if (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        {
+            return uri;
+        }
+        throw new ArgumentException(
+            $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).",
+            nameof(serverUrl));
+    }
+
     public HranaHttpClient(string serverUrl, string? token = null)
     {
         _httpClient = GetOrCreateHttpClient(serverUrl, token);
+    }
+
+    /// <summary>Test seam: uses a caller-supplied <see cref="HttpClient"/> instead of the shared cache.</summary>
+    internal HranaHttpClient(HttpClient httpClient)
+    {
+        _httpClient = httpClient;
     }
 
     /// <summary>Executes one statement and returns its parsed result (sync-over-async).</summary>
@@ -124,6 +160,11 @@ public sealed class HranaHttpClient : IDisposable
             ["want_rows"] = wantRows
         };
         var requests = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
+
+        if (IsRollback(sql) && await TryAbsorbRollbackAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return new HranaExecuteResult([], [], [], 0, null);
+        }
 
         var responseJson = await PostPipelineAsync(requests, cancellationToken).ConfigureAwait(false);
         return ParseExecuteResult(responseJson);
@@ -197,22 +238,39 @@ public sealed class HranaHttpClient : IDisposable
                 ["requests"] = requests
             };
 
-            using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
-            using var response = await _httpClient.PostAsync("/v2/pipeline", content, cancellationToken).ConfigureAwait(false);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
+            if (_broken)
             {
-                throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode);
+                throw new InvalidOperationException(
+                    "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
             }
 
-            // The baton can change on every response while a stream stays open, and it becomes
-            // null once the stream is closed (e.g. after COMMIT/ROLLBACK) — always capture it,
-            // clearing any stale baton so the next request opens a fresh stream.
-            using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.TryGetProperty("baton", out var baton))
+            string body;
+            try
             {
-                _baton = baton.ValueKind == JsonValueKind.String ? baton.GetString() : null;
+                using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
+                using var response = await _httpClient.PostAsync("/v2/pipeline", content, cancellationToken).ConfigureAwait(false);
+                body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode, body);
+                }
+
+                // The baton can change on every response while a stream stays open, and it becomes
+                // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
+                // one counts as null too, so the next request opens a fresh stream.
+                using var doc = JsonDocument.Parse(body);
+                _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
+                    ? baton.GetString()
+                    : null;
+            }
+            catch
+            {
+                // The stream's state is unknown. Outside a transaction a fresh stream is harmless;
+                // inside one, the transaction is gone and must not be continued silently.
+                _broken = _baton is not null;
+                _baton = null;
+                throw;
             }
             return body;
         }
@@ -222,21 +280,75 @@ public sealed class HranaHttpClient : IDisposable
         }
     }
 
-    private static string ExtractHttpError(string body)
+    private static bool IsRollback(string sql)
+        => sql.AsSpan().Trim().Equals("ROLLBACK", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A ROLLBACK on a broken client has nothing left to undo (the server discards a lost stream and
+    /// its transaction), so it is completed locally and the client becomes usable again.
+    /// </summary>
+    private async Task<bool> TryAbsorbRollbackAsync(CancellationToken cancellationToken)
     {
+        await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var wasBroken = _broken;
+            _broken = false;
+            return wasBroken;
+        }
+        finally
+        {
+            _streamLock.Release();
+        }
+    }
+
+    /// <summary>Longest error text copied into <see cref="HranaException.Message"/>.</summary>
+    internal const int MaxHttpErrorLength = 512;
+
+    internal static string ExtractHttpError(string body)
+    {
+        var text = body;
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.TryGetProperty("error", out var error))
             {
-                return error.ValueKind == JsonValueKind.String ? error.GetString() ?? body : error.ToString();
+                text = error.ValueKind == JsonValueKind.String ? error.GetString() ?? body : error.ToString();
             }
         }
         catch (JsonException)
         {
-            // fall through
+            // not JSON: use the raw body
         }
-        return body;
+        return Sanitize(text);
+    }
+
+    // Messages end up in logs: keep them on one line and short. The full body stays available
+    // on HranaException.ResponseBody.
+    private static string Sanitize(string text)
+    {
+        var sb = new StringBuilder(Math.Min(text.Length, MaxHttpErrorLength + 3));
+        var pendingSpace = false;
+        foreach (var c in text)
+        {
+            if (char.IsWhiteSpace(c) || char.IsControl(c))
+            {
+                pendingSpace = sb.Length > 0;
+                continue;
+            }
+            if (pendingSpace)
+            {
+                sb.Append(' ');
+                pendingSpace = false;
+            }
+            if (sb.Length >= MaxHttpErrorLength)
+            {
+                sb.Append("...");
+                break;
+            }
+            sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     private static HranaExecuteResult ParseExecuteResult(string responseJson)

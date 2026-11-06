@@ -23,4 +23,21 @@ public class TursoNorthwindSplitIncludeNoTrackingQueryTest
         Fixture.TestSqlLoggerFactory.Clear();
         Fixture.TestSqlLoggerFactory.SetTestOutputHelper(testOutputHelper);
     }
+
+    // The query pipeline reused from Microsoft.EntityFrameworkCore.Sqlite cannot translate the SQL
+    // APPLY operation, so these upstream tests fail at translation time on every Sqlite-derived
+    // provider, before any request reaches the server. Each one is overridden to assert the exact
+    // "not supported" exception (same approach as TursoNorthwindGroupByQueryTest).
+
+    public override Task Filtered_include_with_multiple_ordering(bool async)
+        => UnsupportedQueryAssert.ApplyNotSupported(() => base.Filtered_include_with_multiple_ordering(async));
+
+    public override Task Include_collection_with_cross_apply_with_filter(bool async)
+        => UnsupportedQueryAssert.ApplyNotSupported(() => base.Include_collection_with_cross_apply_with_filter(async));
+
+    public override Task Include_collection_with_outer_apply_with_filter(bool async)
+        => UnsupportedQueryAssert.ApplyNotSupported(() => base.Include_collection_with_outer_apply_with_filter(async));
+
+    public override Task Include_collection_with_outer_apply_with_filter_non_equality(bool async)
+        => UnsupportedQueryAssert.ApplyNotSupported(() => base.Include_collection_with_outer_apply_with_filter_non_equality(async));
 }

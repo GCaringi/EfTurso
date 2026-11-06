@@ -13,6 +13,7 @@ namespace Microsoft.EntityFrameworkCore.Update;
 /// the only Turso-specific piece.
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 [TursoCloudCondition]
 public class TursoNonSharedModelUpdatesTest(NonSharedFixture fixture)
     : NonSharedModelUpdatesTestBase(fixture)

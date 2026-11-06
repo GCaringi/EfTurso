@@ -6,6 +6,43 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.4-alpha] - 2026-11-05
+
+### Fixed
+- The retrying execution strategy no longer retries a cancellation requested by the caller: only the `HttpClient` timeout (a `TaskCanceledException` wrapping a `TimeoutException`) is transient, and a plain `TaskCanceledException` / `OperationCanceledException` is not. `IOException` is no longer treated as transient (`HttpClient` already wraps network I/O failures in `HttpRequestException`) (#19).
+- `TursoConnectionStringBuilder` now derives from `DbConnectionStringBuilder`: quoted values (`Token="a;b"`), the `Data Source` and `AuthToken` synonyms, `ArgumentException` for unknown keys and for segments without `=` (a typo like `Tokem=` no longer connects without authentication), and `ToString()` masks the token (the real value is in `ConnectionString`). `TursoConnection.DataSource` and `Database` return an empty string for a malformed connection string instead of throwing; `Open()` throws (#38).
+- `HranaException.Message` for HTTP errors is now a single line of at most 512 characters instead of the whole response body (which could be a large HTML page or contain SQL and data). The complete body is available in the new `HranaException.ResponseBody` property (#28).
+
+### Changed
+- `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
+- README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
+
+## [0.0.3-alpha] - 2026-10-30
+
+### Fixed
+- Flaky test failures (`no such table: ...`) in the `sqld` CI and the Turso Cloud gate: the test projects ran in parallel (`dotnet test EfTurso.slnx`) against the same database while the functional tests dropped all its tables. Workflows now run them one after the other (#55).
+
+## [0.0.2-alpha] - 2026-10-30
+
+### Added
+- Pull request and issue templates; contribution guidelines for AI-assisted changes.
+- Local `sqld` Docker workflow for tests (`docker-compose.yml`, `test/run-local-tests.ps1`). The test suite now runs against a local `sqld` container by default; Turso Cloud is selected with `TURSO_TEST_TARGET=cloud` (`test/protocol/run-cloud-tests.ps1`).
+- Conformance suite: the 76 tests that cannot pass on the Sqlite query pipeline (SQL APPLY and three other Sqlite translation limits) now assert their exact exception instead of failing, so the suite is green by default.
+- CI job that runs the full test suite (unit, provider and conformance) against a `sqld` service container on every push and pull request.
+- CI skips the test jobs when a change only touches documentation (`ci.yml` `changes` job, `.github/scripts/has-code-changes.sh`); a final `CI OK` job is the status check to require.
+- README and CONTRIBUTING document the local `sqld` workflow and the two test tiers (local by default, Turso Cloud as release gate).
+- Release gate: the full suite runs against Turso Cloud on pushes to `rc/**` and before every publish (`cloud-tests.yml`, required by `release.yml`).
+- The release gate reads its credentials from the `TURSO` GitHub environment.
+
+### Changed
+- The Turso Cloud release gate runs a lite suite (unit and provider tests plus the `CloudSmoke` functional classes) instead of all 2231 tests; the full cloud suite is a manual `suite: full` dispatch of `cloud-tests.yml` (#67).
+
+### Fixed
+- `HranaHttpClient` no longer reuses a stale stream baton: a failed request outside a transaction resets it, and a response without `baton` clears it. A failure inside a transaction marks the client as broken, so later statements throw `InvalidOperationException` until `ROLLBACK` instead of silently running outside the transaction (#29).
+- `TursoParameter.Direction` defaults to `ParameterDirection.Input`; `ParameterName` and `SourceColumn` are non-null (empty by default) like the base class. Commands throw `NotSupportedException` for `Output`, `InputOutput` and `ReturnValue` parameters instead of ignoring them (#26).
+- `HranaHttpClient` rejects URLs that could send the bearer token in clear text: only `https` (and `libsql://`) is accepted, `http` only for loopback hosts such as a local `sqld`; malformed URLs and URLs with user info throw `ArgumentException` (#10).
+- `TursoConnection.DataSource` no longer returns the whole connection string (auth token included); it returns the server host only. `Database` now returns the `Database` value from the connection string (empty when unset) instead of the constant `"turso"`.
+
 ## [0.0.1-alpha]
 
 First public alpha.
@@ -24,5 +61,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...HEAD
+[0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
+[0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
+[0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
 [0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha

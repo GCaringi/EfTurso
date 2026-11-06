@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using EfTurso.Data;
+using EfTurso.TestInfrastructure;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.Storage;
 
@@ -12,13 +13,14 @@ namespace EfTurso.FunctionalTests;
 /// into the provider and that a context configured with retries completes a full round trip
 /// (EnsureCreated → SaveChanges → query) against Turso Cloud.
 ///
-/// Gated by <see cref="CloudFactAttribute"/> (set TURSO_URL/TURSO_TOKEN).
+/// Gated by <c>[TursoFact]</c> (local sqld by default, Turso Cloud with TURSO_TEST_TARGET=cloud).
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 public class TursoRetryCloudTests
 {
     private static string ConnectionString
-        => $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+        => TursoTestTarget.ConnectionString;
 
     private static BlogDbContext CreateContext()
     {
@@ -28,7 +30,7 @@ public class TursoRetryCloudTests
         return new BlogDbContext(options);
     }
 
-    [CloudFact]
+    [TursoFact]
     public async Task EnableRetryOnFailure_wires_the_retrying_strategy()
     {
         using var db = CreateContext();
@@ -41,7 +43,7 @@ public class TursoRetryCloudTests
         Assert.True(strategy.RetriesOnFailure);
     }
 
-    [CloudFact]
+    [TursoFact]
     public async Task Retry_enabled_context_roundtrips_against_cloud()
     {
         using var db = CreateContext();

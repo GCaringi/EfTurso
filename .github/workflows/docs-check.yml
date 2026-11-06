@@ -1,0 +1,48 @@
+name: Docs check
+
+# A pull request into dev that changes src/ must keep the user-facing docs in step:
+#   - CHANGELOG.md gets a line under [Unreleased];
+#   - README.md is updated, or the PR description ticks "README not affected".
+# Release and sync PRs (into rc/alpha or master) are not checked.
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    name: README and CHANGELOG updated
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check
+        env:
+          BASE: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          changed=$(git diff --name-only "origin/$BASE...HEAD")
+          echo "$changed"
+
+          if ! echo "$changed" | grep -q '^src/'; then
+            echo "No change under src/: nothing to check."
+            exit 0
+          fi
+
+          status=0
+          if ! echo "$changed" | grep -qx 'CHANGELOG.md'; then
+            echo "::error::src/ changed but CHANGELOG.md has no new line under [Unreleased]."
+            status=1
+          fi
+          if ! echo "$changed" | grep -qx 'README.md' \
+            && ! printf '%s' "$PR_BODY" | grep -qi '^- \[x\] README not affected'; then
+            echo "::error::src/ changed but README.md was not updated. Update it, or tick 'README not affected' in the PR description."
+            status=1
+          fi
+          exit $status

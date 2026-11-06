@@ -113,14 +113,7 @@ public sealed class TursoCommand : DbCommand
             throw new InvalidOperationException("CommandText is empty.");
         }
 
-        // Map ADO.NET parameters to Hrana named args (SQL uses :name, @name or $name bindings).
-        var namedArgs = new List<NamedArg>(_parameters.Count);
-        foreach (var parameter in _parameters)
-        {
-            var tursoParameter = (TursoParameter)parameter;
-            var name = (tursoParameter.ParameterName ?? string.Empty).TrimStart('@', ':', '$');
-            namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
-        }
+        var namedArgs = BuildNamedArgs();
 
         return client.ExecuteStmt(CommandText, null, namedArgs, wantRows);
     }
@@ -136,14 +129,29 @@ public sealed class TursoCommand : DbCommand
             throw new InvalidOperationException("CommandText is empty.");
         }
 
+        var namedArgs = BuildNamedArgs();
+
+        return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Maps ADO.NET parameters to Hrana named args (SQL uses :name, @name or $name bindings).
+    /// Hrana only binds inputs, so any other <see cref="ParameterDirection"/> is rejected instead of being ignored.
+    /// </summary>
+    internal List<NamedArg> BuildNamedArgs()
+    {
         var namedArgs = new List<NamedArg>(_parameters.Count);
         foreach (var parameter in _parameters)
         {
             var tursoParameter = (TursoParameter)parameter;
-            var name = (tursoParameter.ParameterName ?? string.Empty).TrimStart('@', ':', '$');
+            if (tursoParameter.Direction != ParameterDirection.Input)
+            {
+                throw new NotSupportedException(
+                    $"Parameter '{tursoParameter.ParameterName}' has direction {tursoParameter.Direction}; only Input parameters are supported.");
+            }
+            var name = tursoParameter.ParameterName.TrimStart('@', ':', '$');
             namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
         }
-
-        return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, cancellationToken).ConfigureAwait(false);
+        return namedArgs;
     }
 }

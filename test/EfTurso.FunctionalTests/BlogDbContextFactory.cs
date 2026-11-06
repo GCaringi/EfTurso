@@ -12,7 +12,7 @@ namespace EfTurso.FunctionalTests;
 ///       --startup-project samples/Turso.Sample.Blog
 ///
 /// <c>migrations add</c> never connects to the database, so the placeholder Server/Token are
-/// enough; applying the migrations requires real TURSO_URL/TURSO_TOKEN (CloudFact).
+/// enough; applying the migrations requires a Turso target (TursoFact).
 /// </summary>
 public class BlogDbContextFactory : IDesignTimeDbContextFactory<BlogDbContext>
 {

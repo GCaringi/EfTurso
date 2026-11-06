@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using EfTurso.Data;
+using EfTurso.TestInfrastructure;
 using EfTurso.FunctionalTests.TestUtilities;
 
 namespace EfTurso.FunctionalTests;
@@ -8,15 +9,16 @@ namespace EfTurso.FunctionalTests;
 /// Fase 3 DoD: the demo DbContext + EnsureCreated + a simple LINQ query work against a real
 /// Turso Cloud database.
 ///
-/// These tests are gated by <see cref="CloudFactAttribute"/> (set TURSO_URL/TURSO_TOKEN).
+/// These tests are gated by <c>[TursoFact]</c> (local sqld by default, Turso Cloud with TURSO_TEST_TARGET=cloud).
 /// They share a fixed schema and clean up after themselves by dropping all non-sqlite_* tables,
 /// so EnsureCreated stays idempotent across runs.
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 public class TursoProviderCloudTests
 {
     private static string ConnectionString
-        => $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}";
+        => TursoTestTarget.ConnectionString;
 
     private static BlogDbContext CreateContext()
     {
@@ -26,7 +28,7 @@ public class TursoProviderCloudTests
         return new BlogDbContext(options);
     }
 
-    [CloudFact]
+    [TursoFact]
     public async Task EnsureCreated_Then_Include_FirstOrDefault_SmokeQuery_Works()
     {
         using var db = CreateContext();
@@ -61,7 +63,7 @@ public class TursoProviderCloudTests
         }
     }
 
-    [CloudFact]
+    [TursoFact]
     public async Task SimpleSelect_Where_And_OrderBy_Work()
     {
         using var db = CreateContext();
@@ -100,7 +102,7 @@ public class TursoProviderCloudTests
         }
     }
 
-    [CloudFact]
+    [TursoFact]
     public async Task SaveChanges_InsertAndUpdate_Persist_Across_Contexts()
     {
         var userId = 0;

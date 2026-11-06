@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What are you trying to do, and what is missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How could it work? Mention alternatives you considered.
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        Anything outside the v1 scope described in CONTRIBUTING.md will be tagged as future work.

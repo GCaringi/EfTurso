@@ -1,0 +1,93 @@
+name: Cloud tests
+
+# Release gate: runs the whole suite against a real Turso Cloud database.
+#
+# The default CI (ci.yml) runs against a local sqld container. That is necessary but not
+# sufficient: Turso Cloud sits behind an edge/proxy, and several protocol bugs only showed up
+# there. So this workflow runs whenever a version is built:
+#   - push to an rc/* branch (alpha / beta / release candidates),
+#   - release.yml, before anything is published (the publish job needs this one),
+#   - manually (workflow_dispatch).
+# It deliberately does NOT run on pull requests, so a fork can never reach the credentials.
+#
+# One-time setup (repository admin):
+#   1. Create a dedicated Turso database for tests (never a production one).
+#   2. Settings > Environments > New environment: "TURSO".
+#      - Deployment branches and tags: only rc/** and v* .
+#      - Environment secrets: TURSO_URL (e.g. https://<db>-<org>.turso.io) and TURSO_TOKEN.
+
+on:
+  push:
+    branches: ["rc/**"]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "lite (release gate, a few minutes) or full (every test, 30+ minutes)"
+        type: choice
+        options: [lite, full]
+        default: lite
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-tests:
+    name: Full suite (Turso Cloud)
+    runs-on: ubuntu-latest
+    environment: TURSO
+    timeout-minutes: ${{ inputs.suite == 'full' && 90 || 15 }}
+    # The suite drops and recreates the schema of one shared database: never run two at once.
+    concurrency:
+      group: turso-cloud-tests
+      cancel-in-progress: false
+    env:
+      TURSO_TEST_TARGET: cloud
+      # Push, workflow_call and the default dispatch run the lite gate; only an explicit "full" runs everything.
+      SUITE: ${{ inputs.suite || 'lite' }}
+      TURSO_URL: ${{ secrets.TURSO_URL }}
+      TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Without credentials every cloud test would skip and the job would still be green.
+      - name: Check credentials
+        run: |
+          if [ -z "$TURSO_URL" ] || [ -z "$TURSO_TOKEN" ]; then
+            echo "TURSO_URL / TURSO_TOKEN are not set in the 'TURSO' environment." >&2
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore EfTurso.slnx
+
+      - name: Build (Release)
+        run: dotnet build EfTurso.slnx --no-restore -c Release
+
+      - name: Unit and provider tests against Turso Cloud
+        run: |
+          dotnet test test/EfTurso.Data.Tests --no-build -c Release --logger "trx;LogFilePrefix=data" --results-directory TestResults
+          dotnet test test/EfTurso.Tests --no-build -c Release --logger "trx;LogFilePrefix=ef" --results-directory TestResults
+
+      # Lite = the CloudSmoke-tagged classes (updates, DDL then DML, transactions, retries, type
+      # round trip). The Northwind query conformance suites translate LINQ locally and take ~30 min
+      # over the cloud round trips; they run in the local sqld CI and in the "full" dispatch.
+      # The projects run one after the other: they share one database (see #55).
+      - name: Functional tests against Turso Cloud (${{ env.SUITE }})
+        run: |
+          filter=()
+          if [ "$SUITE" != "full" ]; then
+            filter=(--filter "Category=CloudSmoke")
+          fi
+          dotnet test test/EfTurso.FunctionalTests --no-build -c Release "${filter[@]}"             --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=functional" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-cloud
+          path: TestResults/*.trx
