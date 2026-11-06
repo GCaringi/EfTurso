@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.4-alpha] - 2026-11-05
+
+### Fixed
+- The retrying execution strategy no longer retries a cancellation requested by the caller: only the `HttpClient` timeout (a `TaskCanceledException` wrapping a `TimeoutException`) is transient, and a plain `TaskCanceledException` / `OperationCanceledException` is not. `IOException` is no longer treated as transient (`HttpClient` already wraps network I/O failures in `HttpRequestException`) (#19).
+- `TursoConnectionStringBuilder` now derives from `DbConnectionStringBuilder`: quoted values (`Token="a;b"`), the `Data Source` and `AuthToken` synonyms, `ArgumentException` for unknown keys and for segments without `=` (a typo like `Tokem=` no longer connects without authentication), and `ToString()` masks the token (the real value is in `ConnectionString`). `TursoConnection.DataSource` and `Database` return an empty string for a malformed connection string instead of throwing; `Open()` throws (#38).
+- `HranaException.Message` for HTTP errors is now a single line of at most 512 characters instead of the whole response body (which could be a large HTML page or contain SQL and data). The complete body is available in the new `HranaException.ResponseBody` property (#28).
+
+### Changed
+- `Docs check` workflow: a pull request into `dev` that changes `src/` must update `CHANGELOG.md` and `README.md` (or tick "README not affected").
+- README: current alpha version, `--prerelease` install, transport (https / loopback) rules and the lite cloud gate with sequential test projects.
+
 ## [0.0.3-alpha] - 2026-10-30
 
 ### Fixed
@@ -50,7 +61,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...HEAD
+[0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
 [0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
 [0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
 [0.0.1-alpha]: https://github.com/GCaringi/EfTurso/releases/tag/v0.0.1-alpha

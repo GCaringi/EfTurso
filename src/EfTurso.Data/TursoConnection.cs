@@ -35,7 +35,7 @@ public sealed class TursoConnection : DbConnection
     }
 
     /// <summary>The database name from the connection string, or an empty string when none is set.</summary>
-    public override string Database => Parsed.Database ?? string.Empty;
+    public override string Database => TryParse()?.Database ?? string.Empty;
 
     /// <summary>
     /// The host of the <c>Server</c> value only (e.g. <c>my-db-org.turso.io</c>). EF Core and
@@ -43,11 +43,29 @@ public sealed class TursoConnection : DbConnection
     /// other part of the connection string.
     /// </summary>
     public override string DataSource
-        => Uri.TryCreate(Parsed.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+        => Uri.TryCreate(TryParse()?.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
 
     /// <summary>The connection string parsed once and cached until <see cref="ConnectionString"/> changes.</summary>
     private TursoConnectionStringBuilder Parsed
         => _parsed ??= new TursoConnectionStringBuilder(_connectionString);
+
+    /// <summary>
+    /// Like <see cref="Parsed"/>, but a malformed connection string yields <see langword="null"/>: property
+    /// getters such as <see cref="DataSource"/> are read by logging and must not throw. <see cref="Open"/>
+    /// reports the error.
+    /// </summary>
+    private TursoConnectionStringBuilder? TryParse()
+    {
+        try
+        {
+            return Parsed;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public override string ServerVersion => "libSQL (Hrana)";
 
     public override ConnectionState State => _state;

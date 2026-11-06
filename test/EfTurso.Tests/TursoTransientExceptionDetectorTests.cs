@@ -18,14 +18,24 @@ public class TursoTransientExceptionDetectorTests
         // Network-level failures — transient.
         { new HttpRequestException("Connection refused"), true },
         { new SocketException((int)SocketError.ConnectionReset), true },
-        { new IOException("The connection was reset"), true },
 
-        // Timeouts — transient.
-        { new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 100 seconds."), true },
+        // Timeouts — transient. HttpClient reports its own timeout as a TaskCanceledException
+        // wrapping a TimeoutException.
+        { new TaskCanceledException(
+            "The request was canceled due to the configured HttpClient.Timeout of 100 seconds.",
+            new TimeoutException("The operation was canceled.")), true },
         { new TimeoutException("The operation has timed out."), true },
 
-        // User cancellation — NOT transient.
+        // User cancellation — NOT transient. With HttpClient the caller's token also surfaces as a
+        // TaskCanceledException, but without an inner TimeoutException.
         { new OperationCanceledException("The user canceled the operation."), false },
+        { new TaskCanceledException("A task was canceled."), false },
+        { new TaskCanceledException("A task was canceled.", new OperationCanceledException()), false },
+
+        // IOException is too broad (it includes FileNotFoundException); HttpClient wraps network
+        // I/O failures in HttpRequestException, which is already transient.
+        { new IOException("The connection was reset"), false },
+        { new FileNotFoundException("missing"), false },
 
         // Hrana pipeline / SQL errors — permanent.
         { new HranaException("Hrana error: no such table: Users"), false },
@@ -59,4 +69,36 @@ public class TursoTransientExceptionDetectorTests
         => Assert.Equal(
             expected,
             TursoTransientExceptionDetector.ShouldRetryOn(new HranaException($"Hrana HTTP {statusCode}: ...", statusCode)));
+
+    // The classification relies on how HttpClient really reports a timeout versus a cancellation by the
+    // caller; these two tests pin that behavior down with the real HttpClient.
+    private sealed class NeverRespondsHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new HttpResponseMessage();
+        }
+    }
+
+    [Fact]
+    public async Task Real_HttpClient_timeout_is_transient()
+    {
+        using var client = new HttpClient(new NeverRespondsHandler()) { Timeout = TimeSpan.FromMilliseconds(50) };
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync("https://db.example/"));
+
+        Assert.True(TursoTransientExceptionDetector.ShouldRetryOn(ex));
+    }
+
+    [Fact]
+    public async Task Real_HttpClient_cancellation_by_the_caller_is_not_transient()
+    {
+        using var client = new HttpClient(new NeverRespondsHandler());
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync("https://db.example/", cts.Token));
+
+        Assert.False(TursoTransientExceptionDetector.ShouldRetryOn(ex));
+    }
 }
