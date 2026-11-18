@@ -94,6 +94,8 @@ The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToke
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
+> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` is true only for the statuses 408, 425, 429 and 5xx.
+
 > **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
 >
 > - **Local (default):** unit, provider and conformance tests run against a local `sqld` container (`docker compose up -d --wait`, or `test/run-local-tests.ps1`). No account or token needed. CI runs this tier on every push and pull request.
