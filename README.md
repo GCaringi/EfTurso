@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="EfTurso" width="96" />
+<img src="assets/icon_final_512.png" alt="EfTurso" width="96" />
 
 # EfTurso
 

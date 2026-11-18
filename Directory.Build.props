@@ -11,7 +11,7 @@
     <Version>0.0.4-alpha</Version>
     <Authors>GCaringi</Authors>
     <PackageProjectUrl>https://github.com/GCaringi/EfTurso</PackageProjectUrl>
-    <PackageIcon>icon.png</PackageIcon>
+    <PackageIcon>icon_final_512.png</PackageIcon>
     <PackageReleaseNotes>https://github.com/GCaringi/EfTurso/blob/master/CHANGELOG.md</PackageReleaseNotes>
     <RepositoryUrl>https://github.com/GCaringi/EfTurso</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
