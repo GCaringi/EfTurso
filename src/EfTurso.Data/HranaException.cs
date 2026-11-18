@@ -1,29 +1,51 @@
+using System.Data.Common;
+
 namespace EfTurso.Data;
 
 /// <summary>
 /// Thrown when the Hrana server reports an error (HTTP status or pipeline error result).
 /// </summary>
-public sealed class HranaException : Exception
+/// <remarks>
+/// Derives from <see cref="DbException"/>, the type ADO.NET consumers (Dapper, EF Core, user code) catch for
+/// provider errors. <see cref="StatusCode"/> describes an HTTP-level failure, <see cref="HranaCode"/> a SQL
+/// error reported by the server (for example <c>SQLITE_CONSTRAINT</c>); at most one of the two is set.
+/// </remarks>
+public sealed class HranaException : DbException
 {
+    /// <summary>Creates an exception for a failure that has neither an HTTP status nor a Hrana error code.</summary>
     public HranaException(string message) : base(message)
     {
     }
 
+    /// <summary>Creates an exception for an HTTP-level failure.</summary>
     public HranaException(string message, int? statusCode) : base(message)
         => StatusCode = statusCode;
 
+    /// <summary>Creates an exception for an HTTP-level failure and keeps the full response body.</summary>
     public HranaException(string message, int? statusCode, string? responseBody) : base(message)
     {
         StatusCode = statusCode;
         ResponseBody = responseBody;
     }
 
+    /// <summary>Creates an exception for an error reported by the server for a statement.</summary>
+    public HranaException(string message, string? hranaCode) : base(message)
+        => HranaCode = hranaCode;
+
     /// <summary>
     /// The HTTP status code of the failed request, when the failure was an HTTP-level error
     /// (e.g. 429 Too Many Requests, 503 Service Unavailable). <see langword="null"/> for Hrana
-    /// pipeline errors and response-parsing failures, which are never transient.
+    /// pipeline errors and response-parsing failures.
     /// </summary>
     public int? StatusCode { get; }
+
+    /// <summary>
+    /// The error code the server returned for a failed statement (the <c>error.code</c> field of the
+    /// pipeline result), for example <c>SQLITE_CONSTRAINT</c> or <c>SQLITE_ERROR</c>. It is what tells a
+    /// constraint violation from a syntax error. <see langword="null"/> for HTTP-level failures, for
+    /// responses that do not carry a code and for older servers.
+    /// </summary>
+    public string? HranaCode { get; }
 
     /// <summary>
     /// The complete HTTP response body of a failed request, when there was one. <see cref="Exception.Message"/>
@@ -32,4 +54,11 @@ public sealed class HranaException : Exception
     /// log it by default.
     /// </summary>
     public string? ResponseBody { get; }
+
+    /// <summary>
+    /// Whether retrying the operation can succeed: true only for the HTTP statuses 408, 425, 429 and 5xx.
+    /// SQL errors reported by the server (<see cref="HranaCode"/>), authentication errors and malformed
+    /// requests are permanent.
+    /// </summary>
+    public override bool IsTransient => StatusCode is 408 or 425 or 429 or >= 500 and <= 599;
 }

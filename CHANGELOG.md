@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `HranaException` now derives from `System.Data.Common.DbException`, so `catch (DbException)` in Dapper, EF Core and user code catches Turso errors. It exposes `HranaCode` (the `error.code` of a failed statement, for example `SQLITE_CONSTRAINT`, which was previously discarded) and overrides `IsTransient` (true for the HTTP statuses 408, 425, 429 and 5xx). `TursoTransientExceptionDetector` uses `IsTransient` instead of its own copy of the status list (#17).
+
 ### Changed
 - The Hrana transport types of `EfTurso.Data` are now `internal`, one type per file: `HranaHttpClient`, `HranaExecuteResult`, `NamedArg`, `HranaBatchStatement` and `HranaStatementOutcome`. `TursoConnection.ExecuteBatchAsync` (which exposed them) is internal too; `HranaException` stays public. `HranaStatementOutcome` can no longer be in an illegal state: it is created with `Success(result)` or `Failure(message)` and is either a result or an error. This removes public API, a breaking change for code that used these types directly (#41).
 - The two shipped packages now build with analyzers (`AnalysisLevel` latest-recommended), code style enforced in the build, XML documentation generation, package validation and warnings as errors (`src/Directory.Build.props`, new `.editorconfig`). Existing warnings were fixed: nullability of `TursoCommand.CommandText` and `TursoConnection.ConnectionString` now matches the ADO.NET base classes (reads return an empty string instead of `null`), nullable results of the decimal SQL rewriter fail loudly, the design-time services parameter is named like the interface, unused usings and missing braces were removed or added (#25).

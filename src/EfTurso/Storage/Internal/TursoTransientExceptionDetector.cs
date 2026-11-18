@@ -37,12 +37,9 @@ public static class TursoTransientExceptionDetector
             TimeoutException => true,
 
             // HTTP-level failures: only specific statuses are transient.
-            HranaException { StatusCode: { } statusCode } => IsTransientHttpStatus(statusCode),
+            HranaException hranaException => hranaException.IsTransient,
 
             // Hrana pipeline / SQL errors ("Hrana error: ...") are permanent.
             _ => false,
         };
-
-    private static bool IsTransientHttpStatus(int statusCode)
-        => statusCode is 408 or 425 or 429 or >= 500 and <= 599;
 }

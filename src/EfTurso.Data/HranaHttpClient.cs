@@ -332,7 +332,7 @@ internal sealed class HranaHttpClient : IDisposable
         var outcome = ParseResultEntry(results[0]);
         if (outcome.IsError)
         {
-            throw new HranaException($"Hrana error: {outcome.ErrorMessage}");
+            throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
         }
 
         return outcome.Result;
@@ -361,11 +361,23 @@ internal sealed class HranaHttpClient : IDisposable
     {
         if (first.TryGetProperty("type", out var type) && type.GetString() == "error")
         {
-            var message = first.TryGetProperty("error", out var error)
-                && error.TryGetProperty("message", out var msg)
-                ? msg.GetString() ?? "unknown pipeline error"
-                : "unknown pipeline error";
-            return HranaStatementOutcome.Failure(message);
+            var message = "unknown pipeline error";
+            string? code = null;
+            if (first.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+            {
+                if (error.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                {
+                    message = msg.GetString() ?? message;
+                }
+
+                // Keep error.code (e.g. SQLITE_CONSTRAINT): it tells a constraint violation from a syntax error.
+                if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                {
+                    code = codeElement.GetString();
+                }
+            }
+
+            return HranaStatementOutcome.Failure(message, code);
         }
 
         // Verified wire shape: results[i] = { "type": "ok", "response": { "type": "execute", "result": {...} } }

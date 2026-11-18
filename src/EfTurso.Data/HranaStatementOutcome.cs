@@ -11,10 +11,11 @@ namespace EfTurso.Data;
 /// </summary>
 internal sealed class HranaStatementOutcome
 {
-    private HranaStatementOutcome(HranaExecuteResult? result, string? errorMessage)
+    private HranaStatementOutcome(HranaExecuteResult? result, string? errorMessage, string? hranaCode)
     {
         Result = result;
         ErrorMessage = errorMessage;
+        HranaCode = hranaCode;
     }
 
     /// <summary>True when the statement failed; <see cref="ErrorMessage"/> is then set and <see cref="Result"/> is null.</summary>
@@ -25,18 +26,21 @@ internal sealed class HranaStatementOutcome
     /// <summary>Why the statement failed, or null when it succeeded.</summary>
     public string? ErrorMessage { get; }
 
+    /// <summary>The server error code (for example <c>SQLITE_CONSTRAINT</c>) of a failed statement, when it sent one.</summary>
+    public string? HranaCode { get; }
+
     /// <summary>The statement result, or null when it failed.</summary>
     public HranaExecuteResult? Result { get; }
 
     public static HranaStatementOutcome Success(HranaExecuteResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return new HranaStatementOutcome(result, null);
+        return new HranaStatementOutcome(result, null, null);
     }
 
-    public static HranaStatementOutcome Failure(string errorMessage)
+    public static HranaStatementOutcome Failure(string errorMessage, string? hranaCode = null)
     {
         ArgumentNullException.ThrowIfNull(errorMessage);
-        return new HranaStatementOutcome(null, errorMessage);
+        return new HranaStatementOutcome(null, errorMessage, hranaCode);
     }
 }
