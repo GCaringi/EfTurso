@@ -12,6 +12,10 @@ namespace EfTurso.Data;
 /// </remarks>
 public sealed class HranaException : DbException
 {
+    internal HranaException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+
     /// <summary>Creates an exception for a failure that has neither an HTTP status nor a Hrana error code.</summary>
     public HranaException(string message) : base(message)
     {

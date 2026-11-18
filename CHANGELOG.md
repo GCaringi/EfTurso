@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- A truncated or malformed Hrana response is now always reported as a `HranaException` (with the underlying exception as inner exception, and never with the response body in the message) instead of `FormatException`, `KeyNotFoundException`, `InvalidOperationException` or `JsonException`. A batch whose response does not contain exactly one result per statement is rejected instead of silently shifting the outcomes, and a single statement needs exactly one result. Result entries must now have `"type":"ok"` (or `"error"`), integers and the `affected_row_count` / `last_insert_rowid` fields are validated, and `ExecuteStmtAsync` / `ExecuteBatchAsync` validate their arguments (`ArgumentNullException` / `ArgumentException` for null or blank SQL) (#30).
+
 ### Added
 - `HranaException` now derives from `System.Data.Common.DbException`, so `catch (DbException)` in Dapper, EF Core and user code catches Turso errors. It exposes `HranaCode` (the `error.code` of a failed statement, for example `SQLITE_CONSTRAINT`, which was previously discarded) and overrides `IsTransient` (true for the HTTP statuses 408, 425, 429 and 5xx). `TursoTransientExceptionDetector` uses `IsTransient` instead of its own copy of the status list (#17).
 
