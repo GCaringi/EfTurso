@@ -302,7 +302,7 @@ public sealed class HranaHttpClient : IDisposable
         }
     }
 
-    /// <summary>Longest error text copied into <see cref="HranaException.Message"/>.</summary>
+    /// <summary>Longest error text copied into <see cref="Exception.Message"/> of <see cref="HranaException"/>.</summary>
     internal const int MaxHttpErrorLength = 512;
 
     internal static string ExtractHttpError(string body)

@@ -30,7 +30,9 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     public TursoConnectionStringBuilder(string? connectionString)
     {
         if (!string.IsNullOrEmpty(connectionString))
+        {
             ConnectionString = connectionString;
+        }
     }
 
     /// <summary>
@@ -85,11 +87,16 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     public override string ToString()
     {
         if (!base.ContainsKey(TokenKey))
+        {
             return ConnectionString;
+        }
 
         var masked = new DbConnectionStringBuilder();
         foreach (string key in Keys)
+        {
             masked[key] = string.Equals(key, TokenKey, StringComparison.OrdinalIgnoreCase) ? MaskedToken : base[key];
+        }
+
         return masked.ConnectionString;
     }
 
@@ -99,9 +106,13 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     private void SetValue(string key, string? value)
     {
         if (value is null)
+        {
             base.Remove(key);
+        }
         else
+        {
             base[key] = value;
+        }
     }
 
     private static string Canonical(string keyword)
@@ -109,11 +120,20 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         ArgumentNullException.ThrowIfNull(keyword);
         var key = keyword.Trim();
         if (key.Equals(ServerKey, StringComparison.OrdinalIgnoreCase) || key.Equals("Data Source", StringComparison.OrdinalIgnoreCase))
+        {
             return ServerKey;
+        }
+
         if (key.Equals(TokenKey, StringComparison.OrdinalIgnoreCase) || key.Equals("AuthToken", StringComparison.OrdinalIgnoreCase))
+        {
             return TokenKey;
+        }
+
         if (key.Equals(DatabaseKey, StringComparison.OrdinalIgnoreCase))
+        {
             return DatabaseKey;
+        }
+
         throw new ArgumentException(
             $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken) and Database.",
             nameof(keyword));

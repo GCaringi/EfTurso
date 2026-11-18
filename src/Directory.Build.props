@@ -1,0 +1,26 @@
+<Project>
+
+  <!-- Keep the shared packaging metadata of the repository-level Directory.Build.props. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!--
+    Build-time quality rules for the two shipped packages only (src/). Test projects stay out on
+    purpose: their warnings come from the EF Core specification tests, not from our code.
+  -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      CS1591 (missing XML comment): most public members are overrides of ADO.NET / EF Core members that are
+      documented on the base class, so repeating the text would only add noise. Other XML doc warnings
+      (for example an unresolved cref, CS1574) still fail the build.
+    -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

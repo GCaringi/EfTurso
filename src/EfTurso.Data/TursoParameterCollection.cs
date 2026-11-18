@@ -24,7 +24,9 @@ public sealed class TursoParameterCollection : DbParameterCollection
     public override void AddRange(Array values)
     {
         foreach (var value in values)
+        {
             _parameters.Add((TursoParameter)value);
+        }
     }
 
     public override void Clear() => _parameters.Clear();
@@ -53,7 +55,10 @@ public sealed class TursoParameterCollection : DbParameterCollection
     public override void RemoveAt(string parameterName)
     {
         var idx = IndexOf(parameterName);
-        if (idx >= 0) _parameters.RemoveAt(idx);
+        if (idx >= 0)
+        {
+            _parameters.RemoveAt(idx);
+        }
     }
 
     protected override DbParameter GetParameter(int index)
@@ -69,6 +74,8 @@ public sealed class TursoParameterCollection : DbParameterCollection
     {
         var idx = IndexOf(parameterName);
         if (idx >= 0)
+        {
             _parameters[idx] = (TursoParameter)value;
+        }
     }
 }

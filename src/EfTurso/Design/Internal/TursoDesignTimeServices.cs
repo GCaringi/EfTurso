@@ -21,6 +21,6 @@ namespace EfTurso.Design.Internal;
 public class TursoDesignTimeServices : IDesignTimeServices
 {
     /// <inheritdoc />
-    public void ConfigureDesignTimeServices(IServiceCollection services)
-        => new SqliteDesignTimeServices().ConfigureDesignTimeServices(services);
+    public void ConfigureDesignTimeServices(IServiceCollection serviceCollection)
+        => new SqliteDesignTimeServices().ConfigureDesignTimeServices(serviceCollection);
 }

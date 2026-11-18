@@ -1,7 +1,7 @@
 using System.Data.Common;
+using EfTurso.Data;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using EfTurso.Data;
 
 namespace EfTurso.Infrastructure;
 
