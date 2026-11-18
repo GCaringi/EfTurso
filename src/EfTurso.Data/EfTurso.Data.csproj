@@ -19,6 +19,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="EfTurso.Data.Tests" />
     <InternalsVisibleTo Include="EfTurso" />
+    <InternalsVisibleTo Include="EfTurso.FunctionalTests" />
   </ItemGroup>
 
 </Project>
