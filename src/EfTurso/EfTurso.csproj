@@ -9,6 +9,12 @@
     <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
     <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!--
+      EF Core 10.0.x range, not an open-ended minimum: the provider uses internal Sqlite types whose
+      signatures can change in a minor release. The weekly workflow overrides this with
+      -p:EfCoreVersion=10.0.* to build and test against the latest patch.
+    -->
+    <EfCoreVersion Condition="'$(EfCoreVersion)' == ''">[10.0.10,10.1.0)</EfCoreVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
     <!--
       Design-time only (IDesignTimeServices for `dotnet ef`): PrivateAssets=all keeps it out of
       the produced nupkg and out of consumer projects. Note: this is a second official-Microsoft
@@ -29,7 +35,7 @@
       design-time services (the Sqlite provider's own design-time services reference it) and does
       not ship to consumers.
     -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfCoreVersion)" PrivateAssets="all" />
     <!--
       NU1903 fix: Microsoft.EntityFrameworkCore.Sqlite pulls SQLitePCLRaw.lib.e_sqlite3 2.1.11
       (CVE-2025-6965, no fixed 2.1.x). This provider never loads native SQLite (Hrana over
