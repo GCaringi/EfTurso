@@ -7,38 +7,6 @@ using System.Text.Json.Nodes;
 namespace EfTurso.Data;
 
 /// <summary>
-/// Result of a single Hrana "execute" request.
-/// </summary>
-public sealed record HranaExecuteResult(
-    IReadOnlyList<string> Columns,
-    IReadOnlyList<string?> DeclaredTypes,
-    IReadOnlyList<IReadOnlyList<object?>> Rows,
-    long AffectedRowCount,
-    long? LastInsertRowid);
-
-/// <summary>
-/// A named argument for a Hrana statement (SQL uses <c>:name</c>, <c>@name</c> or <c>$name</c> bindings).
-/// </summary>
-public sealed record NamedArg(string Name, JsonNode? Value);
-
-/// <summary>
-/// One statement to run as part of a <see cref="HranaHttpClient.ExecuteBatchAsync"/> call.
-/// </summary>
-public sealed record HranaBatchStatement(
-    string Sql,
-    IReadOnlyList<JsonNode?>? Args = null,
-    IReadOnlyList<NamedArg>? NamedArgs = null,
-    bool WantRows = false);
-
-/// <summary>
-/// Outcome of one statement within a batch: either <see cref="Result"/> is set, or the statement
-/// failed and <see cref="ErrorMessage"/> describes why. Unlike <see cref="HranaHttpClient.ExecuteStmtAsync"/>,
-/// a batch never throws for a per-statement SQL error — the whole batch runs to completion (Hrana
-/// does not abort the pipeline early) and every statement gets its own outcome to inspect.
-/// </summary>
-public sealed record HranaStatementOutcome(bool IsError, string? ErrorMessage, HranaExecuteResult? Result);
-
-/// <summary>
 /// Minimal HTTP client for the Hrana protocol (v2) over HTTP (<c>POST /v2/pipeline</c>).
 ///
 /// Stream lifecycle: the server returns a <c>baton</c> token that must be echoed back on the next
@@ -46,7 +14,7 @@ public sealed record HranaStatementOutcome(bool IsError, string? ErrorMessage, H
 /// so it is captured from each response and reused automatically. A null baton means the stream
 /// is closed and the next request opens a new one.
 /// </summary>
-public sealed class HranaHttpClient : IDisposable
+internal sealed class HranaHttpClient : IDisposable
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
 
@@ -367,7 +335,7 @@ public sealed class HranaHttpClient : IDisposable
             throw new HranaException($"Hrana error: {outcome.ErrorMessage}");
         }
 
-        return outcome.Result!;
+        return outcome.Result;
     }
 
     private static List<HranaStatementOutcome> ParseBatchResult(string responseJson, int expectedCount)
@@ -395,16 +363,16 @@ public sealed class HranaHttpClient : IDisposable
         {
             var message = first.TryGetProperty("error", out var error)
                 && error.TryGetProperty("message", out var msg)
-                ? msg.GetString()
+                ? msg.GetString() ?? "unknown pipeline error"
                 : "unknown pipeline error";
-            return new HranaStatementOutcome(true, message, null);
+            return HranaStatementOutcome.Failure(message);
         }
 
         // Verified wire shape: results[i] = { "type": "ok", "response": { "type": "execute", "result": {...} } }
         if (!first.TryGetProperty("response", out var response)
             || !response.TryGetProperty("result", out var result))
         {
-            return new HranaStatementOutcome(true, "Hrana response is not an execute result.", null);
+            return HranaStatementOutcome.Failure("Hrana response is not an execute result.");
         }
 
         var columns = new List<string>();
@@ -439,7 +407,7 @@ public sealed class HranaHttpClient : IDisposable
             lastInsertRowid = long.Parse(lir.GetString()!, CultureInfo.InvariantCulture);
         }
 
-        return new HranaStatementOutcome(false, null, new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
+        return HranaStatementOutcome.Success(new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
     }
 
     /// <summary>Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>).</summary>

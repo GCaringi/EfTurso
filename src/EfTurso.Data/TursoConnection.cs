@@ -88,7 +88,7 @@ public sealed class TursoConnection : DbConnection
     /// set by earlier ones (e.g. <c>PRAGMA foreign_keys</c>, an open <c>BEGIN</c>): on Turso Cloud
     /// that state is not guaranteed to survive a round trip back to the client and out again.
     /// </summary>
-    public Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
+    internal Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
         IReadOnlyList<HranaBatchStatement> statements,
         CancellationToken cancellationToken = default)
     {
