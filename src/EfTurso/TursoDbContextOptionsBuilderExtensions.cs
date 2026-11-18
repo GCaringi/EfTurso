@@ -1,7 +1,7 @@
 using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using EfTurso.Data;
 using EfTurso.Infrastructure;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 // ReSharper disable once CheckNamespace
 namespace Microsoft.EntityFrameworkCore;

@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 
 namespace EfTurso.Data;
 
@@ -20,7 +21,16 @@ public sealed class TursoCommand : DbCommand
         Connection = connection;
     }
 
-    public override string? CommandText { get; set; }
+    private string? _commandText;
+
+    // ADO.NET declares CommandText as non-nullable for reads and [AllowNull] for writes: an unset command
+    // reads as an empty string, which ExecuteCore rejects with a clear message.
+    [AllowNull]
+    public override string CommandText
+    {
+        get => _commandText ?? string.Empty;
+        set => _commandText = value;
+    }
 
     public override int CommandTimeout { get; set; }
 

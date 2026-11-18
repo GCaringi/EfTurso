@@ -5,7 +5,7 @@ namespace EfTurso.Infrastructure;
 
 /// <summary>
 /// Options extension for Turso/libSQL, registered by <c>UseTurso()</c> on
-/// <see cref="DbContextOptionsBuilder"/>.
+/// <c>DbContextOptionsBuilder</c>.
 ///
 /// Inherits all relational option plumbing (connection string, command timeout, batch sizes,
 /// migrations history table, ...) from <see cref="RelationalOptionsExtension"/>, exactly like

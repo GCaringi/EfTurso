@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- The two shipped packages now build with analyzers (`AnalysisLevel` latest-recommended), code style enforced in the build, XML documentation generation, package validation and warnings as errors (`src/Directory.Build.props`, new `.editorconfig`). Existing warnings were fixed: nullability of `TursoCommand.CommandText` and `TursoConnection.ConnectionString` now matches the ADO.NET base classes (reads return an empty string instead of `null`), nullable results of the decimal SQL rewriter fail loudly, the design-time services parameter is named like the interface, unused usings and missing braces were removed or added (#25).
 - The dependency on the internal types of `Microsoft.EntityFrameworkCore.Sqlite` is contained: the `EF1001` suppression is limited to the four files that use them (instead of every warning showing up, or a project-wide `NoWarn`), and the dependency is now the range `[10.0.10, 10.1.0)` instead of an open-ended minimum. A weekly `EF Core latest patch` workflow builds and tests against the newest 10.0.x patch, and a parity test compares the services registered by `AddEntityFrameworkTurso()` with `AddEntityFrameworkSqlite()` (#22).
 
 ## [0.0.4-alpha] - 2026-11-05
