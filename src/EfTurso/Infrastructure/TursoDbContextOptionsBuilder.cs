@@ -32,6 +32,19 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
         => WithOption(e => e.WithMigrationsLockTimeout(timeout));
 
     /// <summary>
+    /// Sets the longest a migrator waits to get the migration lock (another migrator holds it) before
+    /// giving up with a <see cref="TimeoutException" />. The default is 15 minutes.
+    /// </summary>
+    /// <remarks>
+    /// Set it longer than <see cref="MigrationsLockTimeout" /> plus the time a migration may take if
+    /// you want a migrator to outwait a crashed one and the migration of another instance.
+    /// <see cref="Timeout.InfiniteTimeSpan" /> waits for ever.
+    /// </remarks>
+    /// <param name="timeout">A positive time span, or <see cref="Timeout.InfiniteTimeSpan" />.</param>
+    public virtual TursoDbContextOptionsBuilder MigrationsLockWaitTimeout(TimeSpan timeout)
+        => WithOption(e => e.WithMigrationsLockWaitTimeout(timeout));
+
+    /// <summary>
     /// Enables automatic retries on transient Turso Cloud failures (network errors, HTTP timeouts,
     /// throttling 429, server errors 5xx) — the equivalent of SQL Server's <c>EnableRetryOnFailure</c>.
     /// </summary>

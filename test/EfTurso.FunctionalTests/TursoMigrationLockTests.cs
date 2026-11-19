@@ -13,7 +13,7 @@ namespace EfTurso.FunctionalTests;
 [Collection("Cloud")]
 public class TursoMigrationLockTests
 {
-    private sealed class LockContext(TimeSpan? timeout) : DbContext
+    private sealed class LockContext(TimeSpan? timeout, TimeSpan? waitTimeout = null) : DbContext
     {
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseTurso(
@@ -23,6 +23,11 @@ public class TursoMigrationLockTests
                     if (timeout is { } t)
                     {
                         o.MigrationsLockTimeout(t);
+                    }
+
+                    if (waitTimeout is { } w)
+                    {
+                        o.MigrationsLockWaitTimeout(w);
                     }
                 });
     }
@@ -153,6 +158,81 @@ public class TursoMigrationLockTests
             await Task.Delay(TimeSpan.FromSeconds(2.5));
 
             Assert.False(waiting.IsCompleted);
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+
+    [Fact]
+    public void MigrationsLockWaitTimeout_has_a_default_accepts_infinite_and_rejects_zero()
+    {
+        Assert.Equal(
+            EfTurso.Infrastructure.TursoOptionsExtension.DefaultMigrationsLockWaitTimeout,
+            new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080").Options
+                .FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
+
+        var infinite = new DbContextOptionsBuilder()
+            .UseTurso("Server=http://localhost:8080", o => o.MigrationsLockWaitTimeout(Timeout.InfiniteTimeSpan));
+        Assert.Equal(
+            Timeout.InfiniteTimeSpan,
+            infinite.Options.FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockWaitTimeout(TimeSpan.Zero)));
+    }
+
+    [TursoFact]
+    public async Task Waiting_for_a_live_lock_ends_with_a_TimeoutException_after_the_wait_limit()
+    {
+        using var holder = new LockContext(TimeSpan.FromMinutes(30));
+        ResetLockTable(holder);
+        try
+        {
+            await History(holder).AcquireDatabaseLockAsync();
+
+            using var waiter = new LockContext(TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(2));
+            var started = DateTime.UtcNow;
+            var ex = await Assert.ThrowsAsync<TimeoutException>(() => History(waiter).AcquireDatabaseLockAsync());
+
+            Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(15));
+            Assert.Contains("__EFMigrationsLock", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            ResetLockTable(holder);
+        }
+    }
+
+    [TursoFact]
+    public void The_synchronous_path_also_gives_up_after_the_wait_limit()
+    {
+        using var holder = new LockContext(TimeSpan.FromMinutes(30));
+        ResetLockTable(holder);
+        try
+        {
+            History(holder).AcquireDatabaseLock();
+
+            using var waiter = new LockContext(TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(2));
+            Assert.Throws<TimeoutException>(() => History(waiter).AcquireDatabaseLock());
+        }
+        finally
+        {
+            ResetLockTable(holder);
+        }
+    }
+
+    [TursoFact]
+    public async Task A_stale_lock_is_still_taken_over_within_the_wait_limit()
+    {
+        using var context = new LockContext(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
+        ResetLockTable(context);
+        try
+        {
+            await History(context).AcquireDatabaseLockAsync();
+
+            await using var taken = await History(context).AcquireDatabaseLockAsync().WaitAsync(TimeSpan.FromSeconds(20));
         }
         finally
         {
