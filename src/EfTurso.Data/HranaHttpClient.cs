@@ -585,26 +585,8 @@ internal sealed class HranaHttpClient : IDisposable
     internal static string PadBase64(string base64)
         => base64.Length % 4 == 0 ? base64 : base64.PadRight(base64.Length + (4 - base64.Length % 4), '=');
 
-    /// <summary>Encodes a CLR object into a Hrana v2 value node.</summary>
-    internal static JsonNode? EncodeValue(object? value) => value switch
-    {
-        null => new JsonObject { ["type"] = "null" },
-        DBNull => new JsonObject { ["type"] = "null" },
-        bool b => new JsonObject { ["type"] = "integer", ["value"] = b ? "1" : "0" },
-        byte[] bytes => new JsonObject { ["type"] = "blob", ["base64"] = Convert.ToBase64String(bytes) },
-        string s => new JsonObject { ["type"] = "text", ["value"] = s },
-        long l => new JsonObject { ["type"] = "integer", ["value"] = l.ToString(CultureInfo.InvariantCulture) },
-        int i => new JsonObject { ["type"] = "integer", ["value"] = i.ToString(CultureInfo.InvariantCulture) },
-        short s => new JsonObject { ["type"] = "integer", ["value"] = s.ToString(CultureInfo.InvariantCulture) },
-        byte b => new JsonObject { ["type"] = "integer", ["value"] = b.ToString(CultureInfo.InvariantCulture) },
-        double d => new JsonObject { ["type"] = "float", ["value"] = d },
-        float f => new JsonObject { ["type"] = "float", ["value"] = f },
-        decimal m => new JsonObject { ["type"] = "float", ["value"] = (double)m },
-        DateTime dt => new JsonObject { ["type"] = "text", ["value"] = dt.ToString("O", CultureInfo.InvariantCulture) },
-        DateTimeOffset dto => new JsonObject { ["type"] = "text", ["value"] = dto.ToString("O", CultureInfo.InvariantCulture) },
-        IFormattable formattable => new JsonObject { ["type"] = "text", ["value"] = formattable.ToString(null, CultureInfo.InvariantCulture) },
-        _ => new JsonObject { ["type"] = "text", ["value"] = value.ToString() }
-    };
+    /// <summary>Encodes a CLR object into a Hrana v2 value node (see <see cref="TursoValueBinder" />).</summary>
+    internal static JsonNode? EncodeValue(object? value) => TursoValueBinder.Bind(value);
 
     /// <summary>
     /// Clears the current stream baton so the next request opens a fresh Hrana session. Used by
