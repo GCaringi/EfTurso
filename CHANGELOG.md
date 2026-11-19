@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- Decimal aggregates (`Sum`, `Average`, `Min`, `Max`, also over `GroupBy`, nullable and `Distinct` operands) no longer fail on Turso Cloud with `no such function: ef_sum`: the CLR-backed `ef_sum`, `ef_avg`, `ef_min` and `ef_max` functions that the Sqlite provider emits are written as the built-in `SUM`, `AVG`, `MIN` and `MAX` over `CAST(operand AS REAL)`, like the scalar decimal helpers already were. The `Odata_groupby_empty_key` conformance test is no longer skipped (#7).
 - A truncated or malformed Hrana response is now always reported as a `HranaException` (with the underlying exception as inner exception, and never with the response body in the message) instead of `FormatException`, `KeyNotFoundException`, `InvalidOperationException` or `JsonException`. A batch whose response does not contain exactly one result per statement is rejected instead of silently shifting the outcomes, and a single statement needs exactly one result. Result entries must now have `"type":"ok"` (or `"error"`), integers and the `affected_row_count` / `last_insert_rowid` fields are validated, and `ExecuteStmtAsync` / `ExecuteBatchAsync` validate their arguments (`ArgumentNullException` / `ArgumentException` for null or blank SQL) (#30).
 
 ### Added

@@ -34,6 +34,7 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         // Turso replacements of Sqlite services (migration lock over Hrana, decimal rewriting).
         "Microsoft.EntityFrameworkCore.Migrations.IHistoryRepository",
         "Microsoft.EntityFrameworkCore.Query.IRelationalSqlTranslatingExpressionVisitorFactory",
+        "Microsoft.EntityFrameworkCore.Query.IQuerySqlGeneratorFactory",
     ];
 
     [Fact]
