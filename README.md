@@ -86,6 +86,14 @@ public class BlogDbContext : DbContext
 
 The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value.
 
+### Migration lock
+
+`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs, so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise the timeout, otherwise a second migrator would take the lock and run in parallel with the first:
+
+```csharp
+options.UseTurso(connectionString, o => o.MigrationsLockTimeout(TimeSpan.FromMinutes(30)));
+```
+
 ### Decimal precision
 
 SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.

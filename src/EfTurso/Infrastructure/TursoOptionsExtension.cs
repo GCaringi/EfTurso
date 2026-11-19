@@ -14,7 +14,11 @@ namespace EfTurso.Infrastructure;
 /// </summary>
 public class TursoOptionsExtension : RelationalOptionsExtension
 {
+    /// <summary>The default value of <see cref="MigrationsLockTimeout" />.</summary>
+    public static readonly TimeSpan DefaultMigrationsLockTimeout = TimeSpan.FromMinutes(5);
+
     private DbContextOptionsExtensionInfo? _info;
+    private TimeSpan _migrationsLockTimeout = DefaultMigrationsLockTimeout;
 
     /// <summary>
     /// Creates a new set of Turso options with default values.
@@ -28,7 +32,29 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// </summary>
     protected TursoOptionsExtension(TursoOptionsExtension copyFrom)
         : base(copyFrom)
+        => _migrationsLockTimeout = copyFrom._migrationsLockTimeout;
+
+    /// <summary>
+    /// How long the migration lock may go without being renewed before another migrator treats it as
+    /// abandoned and takes it over. Defaults to 5 minutes.
+    /// </summary>
+    public virtual TimeSpan MigrationsLockTimeout
+        => _migrationsLockTimeout;
+
+    /// <summary>
+    /// Returns a copy of these options with the given migration lock timeout.
+    /// </summary>
+    /// <param name="timeout">A positive time span.</param>
+    public virtual TursoOptionsExtension WithMigrationsLockTimeout(TimeSpan timeout)
     {
+        if (timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "The migration lock timeout must be positive.");
+        }
+
+        var clone = (TursoOptionsExtension)Clone();
+        clone._migrationsLockTimeout = timeout;
+        return clone;
     }
 
     /// <inheritdoc />
@@ -50,6 +76,11 @@ public class TursoOptionsExtension : RelationalOptionsExtension
 
         public override bool IsDatabaseProvider
             => true;
+
+        public override string LogFragment
+            => Extension.MigrationsLockTimeout == DefaultMigrationsLockTimeout
+                ? base.LogFragment
+                : base.LogFragment + $"MigrationsLockTimeout={Extension.MigrationsLockTimeout} ";
 
         // TODO: only checks the type, not option values (unlike RelationalExtensionInfo subclasses
         // in other providers). Harmless today since this extension stores no Turso-specific options

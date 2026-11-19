@@ -19,6 +19,19 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
     }
 
     /// <summary>
+    /// Sets how long the migration lock may go without being renewed before another migrator treats it
+    /// as abandoned (the migrator crashed) and takes it over. The default is 5 minutes.
+    /// </summary>
+    /// <remarks>
+    /// The lock is not renewed while a migration runs, so set this longer than your slowest migration
+    /// (a backfill or an index on a large table): after that time a second migrator takes the lock and
+    /// runs in parallel with the first. The age is measured with the server clock.
+    /// </remarks>
+    /// <param name="timeout">A positive time span.</param>
+    public virtual TursoDbContextOptionsBuilder MigrationsLockTimeout(TimeSpan timeout)
+        => WithOption(e => e.WithMigrationsLockTimeout(timeout));
+
+    /// <summary>
     /// Enables automatic retries on transient Turso Cloud failures (network errors, HTTP timeouts,
     /// throttling 429, server errors 5xx) — the equivalent of SQL Server's <c>EnableRetryOnFailure</c>.
     /// </summary>

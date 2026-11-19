@@ -1,0 +1,162 @@
+#pragma warning disable EF1001, EF1002
+using EfTurso.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+namespace EfTurso.FunctionalTests;
+
+/// <summary>
+/// The migration lock (#13): its age is measured with the server clock, the stale timeout is
+/// configurable, and a stale lock is taken over without an extra wait.
+/// </summary>
+[Collection("Cloud")]
+public class TursoMigrationLockTests
+{
+    private sealed class LockContext(TimeSpan? timeout) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseTurso(
+                TursoTestTarget.ConnectionString,
+                o =>
+                {
+                    if (timeout is { } t)
+                    {
+                        o.MigrationsLockTimeout(t);
+                    }
+                });
+    }
+
+    private static void ResetLockTable(LockContext context)
+        => context.Database.ExecuteSqlRaw("DROP TABLE IF EXISTS \"__EFMigrationsLock\"");
+
+    private static void SetLockTimestamp(LockContext context, string timestamp)
+        => context.Database.ExecuteSqlRaw(
+            $"INSERT OR REPLACE INTO \"__EFMigrationsLock\"(\"Id\", \"Timestamp\") VALUES(1, '{timestamp}')");
+
+    private static IHistoryRepository History(LockContext context)
+        => context.GetService<IHistoryRepository>();
+
+    [Fact]
+    public void MigrationsLockTimeout_must_be_positive_and_is_stored()
+    {
+        var builder = new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockTimeout(TimeSpan.FromMinutes(30)));
+        Assert.Equal(
+            TimeSpan.FromMinutes(30),
+            builder.Options.FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockTimeout);
+
+        Assert.Equal(
+            EfTurso.Infrastructure.TursoOptionsExtension.DefaultMigrationsLockTimeout,
+            new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080").Options
+                .FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockTimeout);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockTimeout(TimeSpan.Zero)));
+    }
+
+    [TursoFact]
+    public async Task A_live_lock_is_not_taken_over_and_is_acquired_once_released()
+    {
+        using var context = new LockContext(null);
+        ResetLockTable(context);
+        try
+        {
+            var first = await History(context).AcquireDatabaseLockAsync();
+
+            using var second = new LockContext(null);
+            var waiting = History(second).AcquireDatabaseLockAsync();
+
+            await Task.Delay(TimeSpan.FromSeconds(2.5));
+            Assert.False(waiting.IsCompleted, "A second migrator took a lock that is still held.");
+
+            await first.DisposeAsync();
+            await using var acquired = await waiting.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+
+    [TursoFact]
+    public async Task A_stale_lock_is_taken_over_without_the_retry_delay()
+    {
+        using var context = new LockContext(TimeSpan.FromMinutes(5));
+        ResetLockTable(context);
+        try
+        {
+            await History(context).AcquireDatabaseLockAsync();
+            context.Database.ExecuteSqlRaw("DELETE FROM \"__EFMigrationsLock\"");
+            SetLockTimestamp(context, "2000-01-01T00:00:00.000Z");
+
+            var started = DateTime.UtcNow;
+            await using var lockHandle = await History(context).AcquireDatabaseLockAsync();
+
+            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(0.9), "The reclaim waited a full retry delay.");
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+
+    [TursoFact]
+    public async Task A_lock_dated_in_the_future_is_never_stale_whatever_the_client_clock_says()
+    {
+        using var context = new LockContext(TimeSpan.FromSeconds(1));
+        ResetLockTable(context);
+        try
+        {
+            await History(context).AcquireDatabaseLockAsync();
+            context.Database.ExecuteSqlRaw("DELETE FROM \"__EFMigrationsLock\"");
+            SetLockTimestamp(context, "9999-01-01T00:00:00.000Z");
+
+            var waiting = History(context).AcquireDatabaseLockAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2.5));
+
+            Assert.False(waiting.IsCompleted);
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+
+    [TursoFact]
+    public async Task The_configured_timeout_decides_when_a_lock_is_stale()
+    {
+        using var context = new LockContext(TimeSpan.FromSeconds(2));
+        ResetLockTable(context);
+        try
+        {
+            // Held by "another migrator" and never released: it becomes stale after ~2 s of server time.
+            await History(context).AcquireDatabaseLockAsync();
+
+            await using var taken = await History(context).AcquireDatabaseLockAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+
+    [TursoFact]
+    public async Task A_lock_younger_than_the_timeout_is_kept_with_a_long_timeout()
+    {
+        using var context = new LockContext(TimeSpan.FromMinutes(30));
+        ResetLockTable(context);
+        try
+        {
+            await History(context).AcquireDatabaseLockAsync();
+
+            var waiting = History(context).AcquireDatabaseLockAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2.5));
+
+            Assert.False(waiting.IsCompleted);
+        }
+        finally
+        {
+            ResetLockTable(context);
+        }
+    }
+}
