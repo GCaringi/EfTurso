@@ -18,7 +18,7 @@ namespace EfTurso.Query.Internal;
 /// <remarks>
 /// The SQLite provider translates decimal comparisons and arithmetic into calls to the custom
 /// SQLite functions <c>ef_compare</c>, <c>ef_add</c>, <c>ef_divide</c>, <c>ef_multiply</c>,
-/// <c>ef_negate</c> and <c>ef_mod</c>, which <c>Microsoft.Data.Sqlite</c> registers on the local
+/// <c>ef_negate</c> and <c>ef_mod</c> (the last one becomes the built-in <c>mod()</c>), which <c>Microsoft.Data.Sqlite</c> registers on the local
 /// connection at open time. Those functions cannot exist on a remote Turso Cloud database (there is
 /// no hook to register user-defined functions), so any <c>ef_*</c> function emitted by the inherited
 /// Sqlite translation is rewritten into equivalent inline SQL using <c>CAST(operand AS REAL)</c>
@@ -130,11 +130,16 @@ public class TursoSqlTranslatingExpressionVisitor : SqliteSqlTranslatingExpressi
                         VisitArg(1));
 
                 case "ef_mod" when functionArguments.Count == 2:
-                    return MakeArithmetic(
-                        ExpressionType.Modulo,
-                        functionExpression,
-                        VisitArg(0),
-                        VisitArg(1));
+                    // SQLite's % operator truncates both operands to integers (5.5 % 2 = 1), so it is wrong
+                    // for fractional decimals. mod(x, y) is the C fmod: 5.5 -> 1.5, sign of the dividend,
+                    // like decimal % in C#.
+                    return _factory.Function(
+                        "mod",
+                        [ToReal(VisitArg(0)), ToReal(VisitArg(1))],
+                        nullable: true,
+                        argumentsPropagateNullability: [true, true],
+                        functionExpression.Type,
+                        functionExpression.TypeMapping);
 
                 case "ef_negate" when functionArguments.Count == 1:
                     return Required(
