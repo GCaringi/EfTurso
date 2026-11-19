@@ -1,5 +1,5 @@
 // EF1001 is suppressed in this file on purpose: it derives from the internal Sqlite SQL generator
-// (see TursoSqlTranslatingExpressionVisitor for the rationale, #22).
+// (see TursoQueryTranslationPostprocessor for the rationale, #22).
 #pragma warning disable EF1001
 
 using System.Linq.Expressions;
@@ -18,7 +18,7 @@ namespace EfTurso.Query.Internal;
 /// local connection. A Turso Cloud database has no user-defined functions, so they are written as the
 /// built-in aggregate over <c>CAST(operand AS REAL)</c> (decimals are stored as TEXT, the cast restores
 /// numeric semantics), the same approach the scalar <c>ef_*</c> helpers use in
-/// <see cref="TursoSqlTranslatingExpressionVisitor" />.
+/// <see cref="TursoDecimalFunctionRewriter" />.
 /// </remarks>
 public class TursoQuerySqlGenerator : SqliteQuerySqlGenerator
 {
