@@ -6,6 +6,7 @@
 #pragma warning disable EF1001
 
 using System.Globalization;
+using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Sqlite.Migrations.Internal;
@@ -32,15 +33,20 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
-    // A lock row older than this is assumed to belong to a migrator that crashed before releasing
-    // it (the row's Timestamp is set when the lock is claimed, in CreateInsertLockSql) — without
-    // this, every future migration would retry forever with no way to detect or break a stale lock
-    // short of manually deleting the row.
-    private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(5);
+    // The server writes and compares the lock timestamp (strftime('now') in the statements below), so
+    // clock skew between migrators cannot make a live lock look stale. Fixed width and UTC, so it
+    // compares correctly as text.
+    private const string ServerNow = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'";
+
+    // A lock row older than this is assumed to belong to a migrator that crashed before releasing it.
+    // Nothing renews the row while a migration runs: a heartbeat would need a second connection, and
+    // its write blocks behind the open migration transaction, so the timeout has to outlast the
+    // slowest migration (see TursoDbContextOptionsBuilder.MigrationsLockTimeout).
+    private readonly TimeSpan _lockTimeout;
 
     public TursoHistoryRepository(HistoryRepositoryDependencies dependencies) : base(dependencies)
-    {
-    }
+        => _lockTimeout = dependencies.Options.FindExtension<TursoOptionsExtension>()?.MigrationsLockTimeout
+            ?? TursoOptionsExtension.DefaultMigrationsLockTimeout;
 
     /// <inheritdoc />
     public override IMigrationsDatabaseLock AcquireDatabaseLock()
@@ -54,14 +60,17 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
         // Claim the single lock row; INSERT OR IGNORE reports affected rows, so 1 means
         // we acquired it and 0 means another migrator holds it (retry with backoff), unless
-        // it is stale — in which case reclaim it so we don't retry forever.
+        // it is stale — in which case reclaim it and try again at once so we don't retry forever.
         while (ExecuteInsertOrIgnore(parameters) == 0)
         {
-            Dependencies.RawSqlCommandBuilder
+            var reclaimed = Dependencies.RawSqlCommandBuilder
                 .Build(CreateReclaimStaleLockSql())
                 .ExecuteNonQuery(parameters);
 
-            Thread.Sleep(RetryDelay);
+            if (reclaimed == 0)
+            {
+                Thread.Sleep(RetryDelay);
+            }
         }
 
         return new SqliteMigrationDatabaseLock(
@@ -82,12 +91,15 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
         while (await ExecuteInsertOrIgnoreAsync(parameters, cancellationToken).ConfigureAwait(false) == 0)
         {
-            await Dependencies.RawSqlCommandBuilder
+            var reclaimed = await Dependencies.RawSqlCommandBuilder
                 .Build(CreateReclaimStaleLockSql())
                 .ExecuteNonQueryAsync(parameters, cancellationToken)
                 .ConfigureAwait(false);
 
-            await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+            if (reclaimed == 0)
+            {
+                await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return new SqliteMigrationDatabaseLock(
@@ -113,18 +125,16 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             + ");";
 
     private string CreateInsertLockSql()
-    {
-        var timestamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-        return $"INSERT OR IGNORE INTO \"{LockTableName}\"(\"Id\", \"Timestamp\") VALUES(1, '{timestamp}');";
-    }
+        => $"INSERT OR IGNORE INTO \"{LockTableName}\"(\"Id\", \"Timestamp\") VALUES(1, {ServerNow}));";
 
     private string CreateDeleteLockSql()
         => $"DELETE FROM \"{LockTableName}\";";
 
     private string CreateReclaimStaleLockSql()
     {
-        var cutoff = DateTimeOffset.UtcNow.Subtract(LockTimeout).ToString("O", CultureInfo.InvariantCulture);
-        return $"DELETE FROM \"{LockTableName}\" WHERE \"Id\" = 1 AND \"Timestamp\" < '{cutoff}';";
+        // The cutoff is computed by the server too. The seconds are a number formatted with the invariant culture.
+        var seconds = _lockTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
+        return $"DELETE FROM \"{LockTableName}\" WHERE \"Id\" = 1 AND \"Timestamp\" < {ServerNow}, '-{seconds} seconds');";
     }
 
     private RelationalCommandParameterObject CreateRelationalCommandParameters()
