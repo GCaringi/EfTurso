@@ -17,8 +17,12 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// <summary>The default value of <see cref="MigrationsLockTimeout" />.</summary>
     public static readonly TimeSpan DefaultMigrationsLockTimeout = TimeSpan.FromMinutes(5);
 
+    /// <summary>The default value of <see cref="MigrationsLockWaitTimeout" />.</summary>
+    public static readonly TimeSpan DefaultMigrationsLockWaitTimeout = TimeSpan.FromMinutes(15);
+
     private DbContextOptionsExtensionInfo? _info;
     private TimeSpan _migrationsLockTimeout = DefaultMigrationsLockTimeout;
+    private TimeSpan _migrationsLockWaitTimeout = DefaultMigrationsLockWaitTimeout;
 
     /// <summary>
     /// Creates a new set of Turso options with default values.
@@ -32,7 +36,10 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// </summary>
     protected TursoOptionsExtension(TursoOptionsExtension copyFrom)
         : base(copyFrom)
-        => _migrationsLockTimeout = copyFrom._migrationsLockTimeout;
+    {
+        _migrationsLockTimeout = copyFrom._migrationsLockTimeout;
+        _migrationsLockWaitTimeout = copyFrom._migrationsLockWaitTimeout;
+    }
 
     /// <summary>
     /// How long the migration lock may go without being renewed before another migrator treats it as
@@ -40,6 +47,14 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// </summary>
     public virtual TimeSpan MigrationsLockTimeout
         => _migrationsLockTimeout;
+
+    /// <summary>
+    /// The longest a migrator waits to get the migration lock before giving up with a
+    /// <see cref="TimeoutException" />. Defaults to 15 minutes; <see cref="Timeout.InfiniteTimeSpan" />
+    /// waits for ever.
+    /// </summary>
+    public virtual TimeSpan MigrationsLockWaitTimeout
+        => _migrationsLockWaitTimeout;
 
     /// <summary>
     /// Returns a copy of these options with the given migration lock timeout.
@@ -69,6 +84,23 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     public override void ApplyServices(IServiceCollection services)
         => services.AddEntityFrameworkTurso();
 
+    /// <summary>
+    /// Returns a copy of these options with the given maximum wait for the migration lock.
+    /// </summary>
+    /// <param name="timeout">A positive time span, or <see cref="Timeout.InfiniteTimeSpan" />.</param>
+    public virtual TursoOptionsExtension WithMigrationsLockWaitTimeout(TimeSpan timeout)
+    {
+        if (timeout <= TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout), timeout, "The migration lock wait timeout must be positive or Timeout.InfiniteTimeSpan.");
+        }
+
+        var clone = (TursoOptionsExtension)Clone();
+        clone._migrationsLockWaitTimeout = timeout;
+        return clone;
+    }
+
     private sealed class ExtensionInfo(IDbContextOptionsExtension extension) : RelationalExtensionInfo(extension)
     {
         private new TursoOptionsExtension Extension
@@ -78,9 +110,23 @@ public class TursoOptionsExtension : RelationalOptionsExtension
             => true;
 
         public override string LogFragment
-            => Extension.MigrationsLockTimeout == DefaultMigrationsLockTimeout
-                ? base.LogFragment
-                : base.LogFragment + $"MigrationsLockTimeout={Extension.MigrationsLockTimeout} ";
+        {
+            get
+            {
+                var fragment = base.LogFragment;
+                if (Extension.MigrationsLockTimeout != DefaultMigrationsLockTimeout)
+                {
+                    fragment += $"MigrationsLockTimeout={Extension.MigrationsLockTimeout} ";
+                }
+
+                if (Extension.MigrationsLockWaitTimeout != DefaultMigrationsLockWaitTimeout)
+                {
+                    fragment += $"MigrationsLockWaitTimeout={Extension.MigrationsLockWaitTimeout} ";
+                }
+
+                return fragment;
+            }
+        }
 
         // TODO: only checks the type, not option values (unlike RelationalExtensionInfo subclasses
         // in other providers). Harmless today since this extension stores no Turso-specific options

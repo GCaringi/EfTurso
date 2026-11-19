@@ -88,10 +88,14 @@ The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToke
 
 ### Migration lock
 
-`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs, so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise the timeout, otherwise a second migrator would take the lock and run in parallel with the first:
+`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs, so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first.
+
+A migrator that cannot get the lock gives up after 15 minutes with a `TimeoutException` (it used to retry for ever). The message says what holds the lock and how to release it by deleting the row of `__EFMigrationsLock`. Change the limit with `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` waits for ever); to outwait a crashed migrator, keep it longer than `MigrationsLockTimeout`:
 
 ```csharp
-options.UseTurso(connectionString, o => o.MigrationsLockTimeout(TimeSpan.FromMinutes(30)));
+options.UseTurso(connectionString, o => o
+    .MigrationsLockTimeout(TimeSpan.FromMinutes(30))
+    .MigrationsLockWaitTimeout(TimeSpan.FromMinutes(45)));
 ```
 
 ### Decimal precision

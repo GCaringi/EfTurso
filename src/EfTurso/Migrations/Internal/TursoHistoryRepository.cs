@@ -5,6 +5,7 @@
 // "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
 #pragma warning disable EF1001
 
+using System.Diagnostics;
 using System.Globalization;
 using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -44,9 +45,15 @@ public class TursoHistoryRepository : SqliteHistoryRepository
     // slowest migration (see TursoDbContextOptionsBuilder.MigrationsLockTimeout).
     private readonly TimeSpan _lockTimeout;
 
+    // The longest this migrator waits for the lock before it gives up (measured on the client).
+    private readonly TimeSpan _lockWaitTimeout;
+
     public TursoHistoryRepository(HistoryRepositoryDependencies dependencies) : base(dependencies)
-        => _lockTimeout = dependencies.Options.FindExtension<TursoOptionsExtension>()?.MigrationsLockTimeout
-            ?? TursoOptionsExtension.DefaultMigrationsLockTimeout;
+    {
+        var options = dependencies.Options.FindExtension<TursoOptionsExtension>();
+        _lockTimeout = options?.MigrationsLockTimeout ?? TursoOptionsExtension.DefaultMigrationsLockTimeout;
+        _lockWaitTimeout = options?.MigrationsLockWaitTimeout ?? TursoOptionsExtension.DefaultMigrationsLockWaitTimeout;
+    }
 
     /// <inheritdoc />
     public override IMigrationsDatabaseLock AcquireDatabaseLock()
@@ -60,15 +67,16 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
         // Claim the single lock row; INSERT OR IGNORE reports affected rows, so 1 means
         // we acquired it and 0 means another migrator holds it (retry with backoff), unless
-        // it is stale — in which case reclaim it and try again at once so we don't retry forever.
+        // it is stale — in which case reclaim it and try again at once. Give up after the wait limit.
+        var waited = Stopwatch.StartNew();
         while (ExecuteInsertOrIgnore(parameters) == 0)
         {
-            var reclaimed = Dependencies.RawSqlCommandBuilder
-                .Build(CreateReclaimStaleLockSql())
-                .ExecuteNonQuery(parameters);
+            var reclaim = Dependencies.RawSqlCommandBuilder.Build(CreateReclaimStaleLockSql(), [ReclaimAge()]);
+            var reclaimed = reclaim.RelationalCommand.ExecuteNonQuery(CreateRelationalCommandParameters(reclaim.ParameterValues));
 
             if (reclaimed == 0)
             {
+                ThrowIfWaitedTooLong(waited);
                 Thread.Sleep(RetryDelay);
             }
         }
@@ -89,15 +97,17 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             .ExecuteNonQueryAsync(parameters, cancellationToken)
             .ConfigureAwait(false);
 
+        var waited = Stopwatch.StartNew();
         while (await ExecuteInsertOrIgnoreAsync(parameters, cancellationToken).ConfigureAwait(false) == 0)
         {
-            var reclaimed = await Dependencies.RawSqlCommandBuilder
-                .Build(CreateReclaimStaleLockSql())
-                .ExecuteNonQueryAsync(parameters, cancellationToken)
+            var reclaim = Dependencies.RawSqlCommandBuilder.Build(CreateReclaimStaleLockSql(), [ReclaimAge()]);
+            var reclaimed = await reclaim.RelationalCommand
+                .ExecuteNonQueryAsync(CreateRelationalCommandParameters(reclaim.ParameterValues), cancellationToken)
                 .ConfigureAwait(false);
 
             if (reclaimed == 0)
             {
+                ThrowIfWaitedTooLong(waited);
                 await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -118,29 +128,47 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             .Build(CreateInsertLockSql())
             .ExecuteNonQueryAsync(parameters, cancellationToken);
 
+    private string LockTable
+        => Dependencies.SqlGenerationHelper.DelimitIdentifier(LockTableName);
+
     private string CreateLockTableSql()
-        => $"CREATE TABLE IF NOT EXISTS \"{LockTableName}\" (\r\n"
-            + $"    \"Id\" INTEGER NOT NULL CONSTRAINT \"PK_{LockTableName}\" PRIMARY KEY,\r\n"
-            + "    \"Timestamp\" TEXT NOT NULL\r\n"
+        => $"CREATE TABLE IF NOT EXISTS {LockTable} ("
+            + $" {Dependencies.SqlGenerationHelper.DelimitIdentifier("Id")} INTEGER NOT NULL"
+            + $" CONSTRAINT {Dependencies.SqlGenerationHelper.DelimitIdentifier("PK_" + LockTableName)} PRIMARY KEY,"
+            + $" {Dependencies.SqlGenerationHelper.DelimitIdentifier("Timestamp")} TEXT NOT NULL"
             + ");";
 
     private string CreateInsertLockSql()
-        => $"INSERT OR IGNORE INTO \"{LockTableName}\"(\"Id\", \"Timestamp\") VALUES(1, {ServerNow}));";
+        => $"INSERT OR IGNORE INTO {LockTable}(\"Id\", \"Timestamp\") VALUES(1, {ServerNow}));";
 
     private string CreateDeleteLockSql()
-        => $"DELETE FROM \"{LockTableName}\";";
+        => $"DELETE FROM {LockTable};";
 
+    // The cutoff is computed by the server too; the age is a parameter ({0}), so the SQL is constant.
     private string CreateReclaimStaleLockSql()
+        => $"DELETE FROM {LockTable} WHERE \"Id\" = 1 AND \"Timestamp\" < {ServerNow}, {{0}});";
+
+    // The strftime modifier: for example "-300 seconds".
+    private string ReclaimAge()
+        => "-" + _lockTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds";
+
+    private void ThrowIfWaitedTooLong(Stopwatch waited)
     {
-        // The cutoff is computed by the server too. The seconds are a number formatted with the invariant culture.
-        var seconds = _lockTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
-        return $"DELETE FROM \"{LockTableName}\" WHERE \"Id\" = 1 AND \"Timestamp\" < {ServerNow}, '-{seconds} seconds');";
+        if (_lockWaitTimeout != Timeout.InfiniteTimeSpan && waited.Elapsed >= _lockWaitTimeout)
+        {
+            throw new TimeoutException(
+                $"Could not get the migration lock within {_lockWaitTimeout}: another migrator holds it. "
+                + "If no migration is running (a migrator crashed), the lock is taken over once it is older than "
+                + $"{_lockTimeout}; to release it now, delete the row of {LockTable} in the database. "
+                + "The limits are set with MigrationsLockWaitTimeout and MigrationsLockTimeout.");
+        }
     }
 
-    private RelationalCommandParameterObject CreateRelationalCommandParameters()
+    private RelationalCommandParameterObject CreateRelationalCommandParameters(
+        IReadOnlyDictionary<string, object?>? parameterValues = null)
         => new(
             Dependencies.Connection,
-            null,
+            parameterValues,
             null,
             Dependencies.CurrentContext.Context,
             Dependencies.CommandLogger,
