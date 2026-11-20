@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.5-alpha] - 2026-11-20
+
 ### Fixed
 - `==` and `!=` between a decimal arithmetic result and a decimal value (`m.Value % 2 == 1.5m`, `m.Price * m.Quantity == 10m`, `m.A + m.B == m.C`) no longer silently match no rows: the arithmetic is rewritten to `CAST(... AS REAL)`, so it was compared with a TEXT operand, and SQLite never treats REAL and TEXT as equal. The other operand (constant, parameter or column) is now cast to REAL too. The README documents the remaining precision caveat of equality on doubles (#93).
 - Waiting for the migration lock no longer loops for ever: after 15 minutes without getting it, `Migrate()` / `MigrateAsync()` throw a `TimeoutException` that explains what holds the lock and how to release it. The limit is `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` restores the old behavior). The lock SQL is now constant (the stale age is a parameter, identifiers are delimited with the SQL generation helper) and no longer hard-codes line breaks (#42).
@@ -82,7 +84,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...HEAD
+[0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
 [0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
 [0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
 [0.0.2-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.1-alpha...v0.0.2-alpha
