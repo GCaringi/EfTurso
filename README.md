@@ -115,6 +115,10 @@ A transaction runs on one Hrana stream; a command on a connection with a pending
 - Parameters are bound **by name**: `:name`, `@name` or `$name` in the SQL, and the `ParameterName` may carry one of those prefixes (only one is removed). A parameter without a name (a positional `?`) throws an `InvalidOperationException` before anything is sent, and `TursoCommand.Connection` only accepts a `TursoConnection`.
 - `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);`
 
+### Checking the database
+
+`Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet.
+
 ### Decimal precision
 
 SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
