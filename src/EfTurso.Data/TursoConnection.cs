@@ -71,6 +71,9 @@ public sealed class TursoConnection : DbConnection
 
     public override ConnectionState State => _state;
 
+    /// <summary>The pending transaction of this connection, or <see langword="null" />. Set and cleared by <see cref="TursoTransaction" />.</summary>
+    internal TursoTransaction? CurrentTransaction { get; set; }
+
     /// <summary>The underlying Hrana client; non-null while the connection is open.</summary>
     internal HranaHttpClient? Client => _client;
 
@@ -101,6 +104,8 @@ public sealed class TursoConnection : DbConnection
 
     public override void Close()
     {
+        // The stream (and the transaction on it) goes away with the client.
+        CurrentTransaction = null;
         _client?.Dispose();
         _client = null;
         _state = ConnectionState.Closed;
@@ -134,9 +139,22 @@ public sealed class TursoConnection : DbConnection
         }
     }
 
+    // SQLite has no nested transactions: a second BEGIN on the same stream fails on the server with an
+    // opaque error, so it is rejected up front like SqlClient does for parallel transactions.
+    private void ThrowIfTransactionPending()
+    {
+        if (CurrentTransaction is not null)
+        {
+            throw new InvalidOperationException(
+                "A transaction is already pending on this connection; Turso does not support nested or parallel transactions. "
+                + "Commit or roll back the current transaction first.");
+        }
+    }
+
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
     {
         EnsureOpen();
+        ThrowIfTransactionPending();
         return TursoTransaction.Begin(this, isolationLevel);
     }
 
@@ -144,6 +162,7 @@ public sealed class TursoConnection : DbConnection
         IsolationLevel isolationLevel, CancellationToken cancellationToken)
     {
         EnsureOpen();
+        ThrowIfTransactionPending();
         return await TursoTransaction.BeginAsync(this, isolationLevel, cancellationToken).ConfigureAwait(false);
     }
 
