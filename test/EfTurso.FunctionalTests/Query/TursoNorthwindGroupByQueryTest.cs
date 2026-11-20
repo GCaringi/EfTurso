@@ -16,12 +16,6 @@ namespace Microsoft.EntityFrameworkCore.Query;
 /// <c>NorthwindGroupByQuerySqliteTest</c> (the Sqlite pipeline reused by this provider cannot
 /// translate APPLY). SQL-baseline assertions are intentionally omitted, same as the bulk-updates
 /// suite: the SQL generator is the same Sqlite one, so baselines would be pure duplication.
-///
-/// One Turso-specific deviation: <c>Odata_groupby_empty_key</c> is <em>skipped</em> (upstream Sqlite
-/// runs it) because its generated SQL calls the <c>ef_sum</c> aggregate, which
-/// <c>Microsoft.EntityFrameworkCore.Sqlite</c> registers as a CLR callback only on native
-/// <c>Microsoft.Data.Sqlite</c> connections — over Hrana (Turso Cloud) there is no UDF registration,
-/// so the server answers "no such function: ef_sum".
 /// </summary>
 [Collection("Cloud")]
 [TursoCloudCondition]
@@ -72,12 +66,4 @@ public class TursoNorthwindGroupByQueryTest : NorthwindGroupByQueryRelationalTes
     public override Task Select_correlated_collection_after_GroupBy_aggregate_when_identifier_changes_to_complex(bool async)
         => UnsupportedQueryAssert.ApplyNotSupported(
             () => base.Select_correlated_collection_after_GroupBy_aggregate_when_identifier_changes_to_complex(async));
-
-    // Turso Cloud deviation (see class doc): the generated SQL needs the ef_sum aggregate, which is a
-    // CLR callback registered by Microsoft.EntityFrameworkCore.Sqlite only on native
-    // Microsoft.Data.Sqlite connections. Over Hrana the server has no such function, so the query
-    // cannot execute at all — unlike upstream, where it runs against a local native SQLite.
-    [ConditionalTheory(Skip = "ef_sum aggregate not available over Hrana (no UDF registration on Turso Cloud)"), MemberData(nameof(IsAsyncData))]
-    public override Task Odata_groupby_empty_key(bool async)
-        => base.Odata_groupby_empty_key(async);
 }

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="EfTurso" width="96" />
+<img src="assets/icon_final_512.png" alt="EfTurso" width="96" />
 
 # EfTurso
 
@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.4-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Alpha:** this is an early alpha release (`0.0.5-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.4-alpha`) is required.
+Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.5-alpha`) is required.
 
 ## Quick Start
 
@@ -86,13 +86,33 @@ public class BlogDbContext : DbContext
 
 The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value.
 
+### Migration lock
+
+`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs, so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first.
+
+A migrator that cannot get the lock gives up after 15 minutes with a `TimeoutException` (it used to retry for ever). The message says what holds the lock and how to release it by deleting the row of `__EFMigrationsLock`. Change the limit with `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` waits for ever); to outwait a crashed migrator, keep it longer than `MigrationsLockTimeout`:
+
+```csharp
+options.UseTurso(connectionString, o => o
+    .MigrationsLockTimeout(TimeSpan.FromMinutes(30))
+    .MigrationsLockWaitTimeout(TimeSpan.FromMinutes(45)));
+```
+
+### Decimal precision
+
+SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
+
+Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (constant, parameter or column) is evaluated on doubles too: the other side is cast to REAL. Because it compares doubles, an exact match can still fail on a result that is not exactly representable (for example `a / 3m == 0.3333333333333333m`); compare with a range (`>=` / `<=`) when you need tolerance.
+
 ## Requirements
 
 - .NET 10
-- Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on a few EF Core internals that can change between major versions.
+- Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
+
+> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` is true only for the statuses 408, 425, 429 and 5xx. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
 > **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
 >

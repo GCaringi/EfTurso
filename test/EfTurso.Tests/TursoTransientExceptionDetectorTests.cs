@@ -40,6 +40,7 @@ public class TursoTransientExceptionDetectorTests
         // Hrana pipeline / SQL errors — permanent.
         { new HranaException("Hrana error: no such table: Users"), false },
         { new HranaException("Hrana response contains no results."), false },
+        { new HranaException("Hrana error: UNIQUE constraint failed", "SQLITE_CONSTRAINT"), false },
 
         // Anything else — permanent.
         { new InvalidOperationException("Sequence contains no elements."), false },

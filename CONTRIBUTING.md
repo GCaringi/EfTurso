@@ -180,7 +180,10 @@ release; for a protocol change, run it yourself or ask a maintainer to.
 5. Open the PR against `dev`, fill in the PR template (including an explanation of the code you wrote) and link the issue it addresses. CI
    builds and runs the whole suite against a local `sqld` container automatically; the Turso Cloud
    run is done by the release gate (and by a maintainer for protocol changes).
-6. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
+6. The packages under `src/` build with analyzers on and warnings as errors (`src/Directory.Build.props`,
+   `.editorconfig`), so a new warning fails the build. Fix it, or suppress it narrowly with a comment
+   that says why.
+7. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
 
 ## AI-assisted contributions
 
