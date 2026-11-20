@@ -110,13 +110,13 @@ public sealed class TursoCommand : DbCommand
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
         var result = ExecuteCore(wantRows: true);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
         var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
     public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
@@ -127,6 +127,12 @@ public sealed class TursoCommand : DbCommand
 
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
         => FirstValue(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false));
+
+    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. The other
+    // behaviors are hints (SingleRow, SequentialAccess) or unsupported (SchemaOnly and KeyInfo still run
+    // the statement and return its rows).
+    private TursoConnection? ConnectionToClose(CommandBehavior behavior)
+        => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
 
     private void ValidateTransaction(TursoConnection connection)
     {
