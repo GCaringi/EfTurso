@@ -30,6 +30,10 @@ internal sealed class TursoDecimalFunctionRewriter(ISqlExpressionFactory factory
     private readonly RelationalTypeMapping _realMapping = typeMappingSource.FindMapping(typeof(double))
         ?? throw new InvalidOperationException("No type mapping for double.");
 
+    // Rewritten arithmetic nodes (their SQL value is a REAL), by reference. Equality needs them to know
+    // when the other operand, a TEXT decimal, must be cast to REAL as well.
+    private readonly HashSet<SqlExpression> _realArithmetic = new(ReferenceEqualityComparer.Instance);
+
     protected override Expression VisitExtension(Expression node)
     {
         // EF forbids VisitChildren on a shaped query: visit its SQL query manually (the shaper has no SQL).
@@ -41,8 +45,41 @@ internal sealed class TursoDecimalFunctionRewriter(ISqlExpressionFactory factory
         // Children first, so the operands handed to the rewrite below are already rewritten.
         var visited = base.VisitExtension(node);
 
+        var rewritten = Rewrite(visited);
+
+        if (rewritten is SqlExpression sql && !ReferenceEquals(rewritten, visited) && IsArithmetic(visited))
+        {
+            _realArithmetic.Add(sql);
+        }
+
+        return rewritten;
+    }
+
+    private static bool IsArithmetic(Expression node)
+        => node is SqlFunctionExpression { Name: "ef_add" or "ef_divide" or "ef_multiply" or "ef_mod" or "ef_negate" };
+
+    private Expression Rewrite(Expression visited)
+    {
         return visited switch
         {
+            // Equality does not go through ef_compare: SQLite compares a REAL with a TEXT as different
+            // values, so `a * b = 10.0` would never match. When one side is a rewritten arithmetic
+            // expression (REAL), cast the other side to REAL too.
+            SqlBinaryExpression
+            {
+                OperatorType: ExpressionType.Equal or ExpressionType.NotEqual,
+                Left: var left,
+                Right: var right
+            } equality when _realArithmetic.Contains(left) != _realArithmetic.Contains(right)
+                => Required(
+                    factory.MakeBinary(
+                        equality.OperatorType,
+                        _realArithmetic.Contains(left) ? left : ToReal(left),
+                        _realArithmetic.Contains(right) ? right : ToReal(right),
+                        equality.TypeMapping,
+                        equality),
+                    equality.OperatorType.ToString()),
+
             // ef_compare(left, right) <op> 0  =>  CAST(left AS REAL) <op> CAST(right AS REAL)
             SqlBinaryExpression
             {

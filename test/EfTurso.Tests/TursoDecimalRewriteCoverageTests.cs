@@ -55,6 +55,38 @@ public class TursoDecimalRewriteCoverageTests
         => Assert.DoesNotContain("ef_", sql, StringComparison.Ordinal);
 
     [Fact]
+    public void Equality_of_an_arithmetic_result_casts_the_other_side_to_real()
+    {
+        var sql = Sql(c => c.Items.Where(i => i.Price * i.Quantity == 10m));
+        AssertNoEfFunction(sql);
+        Assert.Contains("= CAST('10.0' AS REAL)", sql, StringComparison.Ordinal);
+
+        sql = Sql(c => c.Items.Where(i => i.Price + i.Quantity != 1.5m));
+        AssertNoEfFunction(sql);
+        Assert.Contains("<> CAST('1.5' AS REAL)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Equality_of_an_arithmetic_result_with_a_parameter_or_a_column_is_cast_to_real()
+    {
+        var expected = 4m;
+        var sql = Sql(c => c.Items.Where(i => i.Price * i.Quantity == expected));
+        AssertNoEfFunction(sql);
+        Assert.Contains("= CAST(@", sql, StringComparison.Ordinal);
+
+        sql = Sql(c => c.Items.Where(i => i.Price * i.Quantity == i.Discount));
+        AssertNoEfFunction(sql);
+        Assert.Contains("CAST(\"i\".\"Discount\" AS REAL)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Equality_without_arithmetic_is_left_alone()
+    {
+        var sql = Sql(c => c.Items.Where(i => i.Price == 10m));
+        Assert.DoesNotContain("CAST(", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_Sqlite_provider_knows_no_ef_function_that_is_not_handled()
     {
         var assembly = typeof(Microsoft.EntityFrameworkCore.SqliteDbContextOptionsBuilderExtensions).Assembly;
