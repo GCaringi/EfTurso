@@ -13,6 +13,7 @@ public sealed class TursoConnection : DbConnection
     private TursoConnectionStringBuilder? _parsed;
     private ConnectionState _state = ConnectionState.Closed;
     private HranaHttpClient? _client;
+    private string? _serverVersion;
 
     public TursoConnection()
     {
@@ -30,6 +31,12 @@ public sealed class TursoConnection : DbConnection
         get => _connectionString ?? string.Empty;
         set
         {
+            // ADO.NET: the connection string cannot change under an open connection.
+            if (_state != ConnectionState.Closed)
+            {
+                throw new InvalidOperationException("The connection string cannot be changed while the connection is open.");
+            }
+
             _connectionString = value;
             _parsed = null;
         }
@@ -67,7 +74,29 @@ public sealed class TursoConnection : DbConnection
         }
     }
 
-    public override string ServerVersion => "libSQL (Hrana)";
+    /// <summary>
+    /// The SQLite version of the server (<c>sqlite_version()</c>), asked once per open connection and kept until
+    /// <see cref="Close" />. Reading it needs an open connection and a round trip.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The connection is closed.</exception>
+    public override string ServerVersion
+    {
+        get
+        {
+            EnsureOpen();
+            if (_serverVersion is null)
+            {
+                using var command = CreateCommand();
+                command.CommandText = "SELECT sqlite_version()";
+                _serverVersion = Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+
+            return _serverVersion;
+        }
+    }
+
+    /// <summary>The factory that creates the ADO.NET objects of this provider.</summary>
+    protected override DbProviderFactory DbProviderFactory => TursoFactory.Instance;
 
     public override ConnectionState State => _state;
 
@@ -108,9 +137,31 @@ public sealed class TursoConnection : DbConnection
         CurrentTransaction = null;
         _client?.Dispose();
         _client = null;
-        _state = ConnectionState.Closed;
+        _serverVersion = null;
+        SetState(ConnectionState.Closed);
     }
 
+    // Moves to a new state and raises StateChange, as ADO.NET connections do. No event when nothing changes.
+    private void SetState(ConnectionState newState)
+    {
+        var original = _state;
+        if (original == newState)
+        {
+            return;
+        }
+
+        _state = newState;
+        OnStateChange(new StateChangeEventArgs(original, newState));
+    }
+
+    /// <summary>
+    /// Prepares the connection. <b>It does not contact the server</b>: the Hrana protocol is plain HTTP requests, so a
+    /// wrong URL, a bad token or a network failure only show up when the first command runs (as a
+    /// <see cref="HranaException" /> or <see cref="HttpRequestException" />). Only the connection string is
+    /// validated here. To check reachability and credentials up front, run a cheap command such as
+    /// <c>SELECT 1</c> or read <see cref="ServerVersion" />.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The connection string has no <c>Server</c> value.</exception>
     public override void Open()
     {
         if (_state == ConnectionState.Open)
@@ -127,7 +178,7 @@ public sealed class TursoConnection : DbConnection
         }
 
         _client = new HranaHttpClient(server, builder.Token);
-        _state = ConnectionState.Open;
+        SetState(ConnectionState.Open);
     }
 
     /// <summary>Throws if the connection is not open.</summary>
@@ -151,23 +202,48 @@ public sealed class TursoConnection : DbConnection
         }
     }
 
+    // SQLite transactions are serializable, and a stronger level than the requested one satisfies the request, so
+    // every defined level is accepted and TursoTransaction.IsolationLevel reports what is really in effect.
+    // Chaos (a level SQL Server does not offer either) and values outside the enum are rejected.
+    private static void ValidateIsolationLevel(IsolationLevel isolationLevel)
+    {
+        if (isolationLevel == IsolationLevel.Chaos)
+        {
+            throw new ArgumentException("IsolationLevel.Chaos is not supported by Turso.", nameof(isolationLevel));
+        }
+
+        if (!Enum.IsDefined(isolationLevel))
+        {
+            throw new ArgumentOutOfRangeException(nameof(isolationLevel), isolationLevel, "Not a valid isolation level.");
+        }
+    }
+
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
     {
         EnsureOpen();
+        ValidateIsolationLevel(isolationLevel);
         ThrowIfTransactionPending();
-        return TursoTransaction.Begin(this, isolationLevel);
+        return TursoTransaction.Begin(this);
     }
 
     protected override async ValueTask<DbTransaction> BeginDbTransactionAsync(
         IsolationLevel isolationLevel, CancellationToken cancellationToken)
     {
         EnsureOpen();
+        ValidateIsolationLevel(isolationLevel);
         ThrowIfTransactionPending();
-        return await TursoTransaction.BeginAsync(this, isolationLevel, cancellationToken).ConfigureAwait(false);
+        return await TursoTransaction.BeginAsync(this, cancellationToken).ConfigureAwait(false);
     }
 
     protected override DbCommand CreateDbCommand()
         => new TursoCommand { Connection = this };
+
+    /// <summary>Batches are supported: see <see cref="TursoBatch" />.</summary>
+    public override bool CanCreateBatch => true;
+
+    /// <summary>Creates a batch bound to this connection.</summary>
+    protected override DbBatch CreateDbBatch()
+        => new TursoBatch { Connection = this };
 
     protected override void Dispose(bool disposing)
     {

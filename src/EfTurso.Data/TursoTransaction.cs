@@ -20,24 +20,22 @@ public sealed class TursoTransaction : DbTransaction
     private readonly TursoConnection _connection;
     private bool _completed;
 
-    private TursoTransaction(TursoConnection connection, IsolationLevel isolationLevel)
+    private TursoTransaction(TursoConnection connection)
     {
         _connection = connection;
-        IsolationLevel = isolationLevel;
     }
 
-    internal static TursoTransaction Begin(TursoConnection connection, IsolationLevel isolationLevel)
+    internal static TursoTransaction Begin(TursoConnection connection)
     {
-        var transaction = new TursoTransaction(connection, isolationLevel);
+        var transaction = new TursoTransaction(connection);
         transaction.Execute("BEGIN");
         connection.CurrentTransaction = transaction;
         return transaction;
     }
 
-    internal static async Task<TursoTransaction> BeginAsync(
-        TursoConnection connection, IsolationLevel isolationLevel, CancellationToken cancellationToken)
+    internal static async Task<TursoTransaction> BeginAsync(TursoConnection connection, CancellationToken cancellationToken)
     {
-        var transaction = new TursoTransaction(connection, isolationLevel);
+        var transaction = new TursoTransaction(connection);
         await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
         connection.CurrentTransaction = transaction;
         return transaction;
@@ -71,7 +69,11 @@ public sealed class TursoTransaction : DbTransaction
         }
     }
 
-    public override IsolationLevel IsolationLevel { get; }
+    /// <summary>
+    /// Always <see cref="System.Data.IsolationLevel.Serializable" />: it is what a SQLite transaction gives, whatever level
+    /// was requested (a stronger level than requested satisfies the request).
+    /// </summary>
+    public override IsolationLevel IsolationLevel => IsolationLevel.Serializable;
 
     /// <summary>The connection of the transaction, or <see langword="null" /> once it is committed or rolled back.</summary>
     protected override DbConnection? DbConnection => _completed ? null : _connection;

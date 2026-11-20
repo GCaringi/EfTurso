@@ -9,9 +9,13 @@ namespace EfTurso.Data;
 /// </summary>
 public sealed class TursoDataReader : DbDataReader
 {
-    private readonly IReadOnlyList<string> _columns;
-    private readonly IReadOnlyList<string?> _declaredTypes;
-    private readonly IReadOnlyList<IReadOnlyList<object?>> _rows;
+    // The result sets of the batch (one for a plain command); the fields below describe the current one.
+    private readonly IReadOnlyList<ReaderResultSet> _resultSets;
+    private readonly int _recordsAffected;
+    private int _resultSetIndex;
+    private IReadOnlyList<string> _columns;
+    private IReadOnlyList<string?> _declaredTypes;
+    private IReadOnlyList<IReadOnlyList<object?>> _rows;
     private readonly DbConnection? _connectionToClose;
     private Dictionary<string, int>? _ordinals;
     private int _position = -1;
@@ -22,12 +26,25 @@ public sealed class TursoDataReader : DbDataReader
         IReadOnlyList<string?>? declaredTypes,
         IReadOnlyList<IReadOnlyList<object?>> rows,
         DbConnection? connectionToClose = null)
+        : this([new ReaderResultSet(columns, declaredTypes, rows)], -1, connectionToClose)
     {
-        _columns = columns;
-        _declaredTypes = declaredTypes ?? Array.Empty<string?>();
-        _rows = rows;
-        _connectionToClose = connectionToClose;
     }
+
+    /// <summary>A reader over several result sets (a batch); <c>NextResult()</c> moves from one to the next.</summary>
+    internal TursoDataReader(
+        IReadOnlyList<ReaderResultSet> resultSets,
+        int recordsAffected,
+        DbConnection? connectionToClose = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(resultSets.Count);
+        _resultSets = resultSets;
+        _recordsAffected = recordsAffected;
+        _connectionToClose = connectionToClose;
+        (_columns, _declaredTypes, _rows) = Describe(resultSets[0]);
+    }
+
+    private static (IReadOnlyList<string>, IReadOnlyList<string?>, IReadOnlyList<IReadOnlyList<object?>>) Describe(ReaderResultSet set)
+        => (set.Columns, set.DeclaredTypes ?? Array.Empty<string?>(), set.Rows);
 
     public override int FieldCount => _columns.Count;
 
@@ -52,7 +69,7 @@ public sealed class TursoDataReader : DbDataReader
 
     /// <summary>True once <see cref="Close" /> or <c>Dispose</c> was called, not when the last row was read.</summary>
     public override bool IsClosed => _closed;
-    public override int RecordsAffected => -1;
+    public override int RecordsAffected => _recordsAffected;
     public override int VisibleFieldCount => FieldCount;
 
     /// <summary>
@@ -551,7 +568,25 @@ public sealed class TursoDataReader : DbDataReader
 
     public override bool IsDBNull(int ordinal) => this[ordinal] is DBNull;
 
-    public override bool NextResult() => false;
+    /// <summary>Moves to the next result set of a batch; a plain command has only one, so it returns false.</summary>
+    public override bool NextResult()
+    {
+        if (_closed)
+        {
+            throw new InvalidOperationException("Invalid attempt to call NextResult when the reader is closed.");
+        }
+
+        if (_resultSetIndex + 1 >= _resultSets.Count)
+        {
+            return false;
+        }
+
+        _resultSetIndex++;
+        (_columns, _declaredTypes, _rows) = Describe(_resultSets[_resultSetIndex]);
+        _ordinals = null;
+        _position = -1;
+        return true;
+    }
 
     public override bool Read()
     {
@@ -569,3 +604,9 @@ public sealed class TursoDataReader : DbDataReader
         return _position < _rows.Count;
     }
 }
+
+/// <summary>One result set of a reader: the columns, their declared types and the rows.</summary>
+internal readonly record struct ReaderResultSet(
+    IReadOnlyList<string> Columns,
+    IReadOnlyList<string?>? DeclaredTypes,
+    IReadOnlyList<IReadOnlyList<object?>> Rows);

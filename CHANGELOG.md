@@ -6,7 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `TursoFactory` (`DbProviderFactory`, `TursoFactory.Instance`) and `TursoConnection.DbProviderFactory`, so `DbProviderFactories` and factory-based code can create the provider's connections, commands, parameters, connection string builders and batches (#35).
+- `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection`. Statements run in order with the batch's transaction and `Timeout` and the batch stops at the first failure; `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#35).
+
 ### Changed
+- `TursoConnection` follows the ADO.NET connection contracts (#35). **Breaking for direct ADO.NET users:**
+  - Setting `ConnectionString` while the connection is open throws `InvalidOperationException`.
+  - `StateChange` is raised when the connection opens and closes (also from `Dispose`).
+  - `ServerVersion` is the server's `sqlite_version()` (asked once per open connection) instead of the constant `libSQL (Hrana)`, and throws `InvalidOperationException` when the connection is closed.
+  - `BeginTransaction` rejects `IsolationLevel.Chaos` and undefined values with `ArgumentException`; every other level is accepted and `TursoTransaction.IsolationLevel` reports `Serializable`, the level SQLite really gives.
+  - `Open()` is documented not to contact the server: connectivity and credential errors appear at the first command.
 - `TursoTransaction` state errors, dispose and savepoints (#36). **Breaking for direct ADO.NET users:**
   - `Commit()` / `Rollback()` (and the async versions) on a transaction that is already committed or rolled back throw `InvalidOperationException` with a clear message instead of sending the statement and returning an opaque server error.
   - `Transaction.Connection` is `null` once the transaction is over, as ADO.NET documents.
