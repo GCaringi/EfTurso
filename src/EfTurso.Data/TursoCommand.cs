@@ -184,14 +184,18 @@ public sealed class TursoCommand : DbCommand
         => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
 
     private void ValidateTransaction(TursoConnection connection)
+        => ValidateTransaction(connection, DbTransaction);
+
+    // Shared with TursoBatch: the transaction a command (or batch) names must be the connection's current one.
+    internal static void ValidateTransaction(TursoConnection connection, DbTransaction? transaction)
     {
         var current = connection.CurrentTransaction;
-        if (ReferenceEquals(DbTransaction, current))
+        if (ReferenceEquals(transaction, current))
         {
             return;
         }
 
-        if (DbTransaction is null)
+        if (transaction is null)
         {
             throw new InvalidOperationException(
                 "Execute requires the command to have a transaction object when the connection assigned to the "
@@ -199,12 +203,12 @@ public sealed class TursoCommand : DbCommand
         }
 
         throw new InvalidOperationException(
-            DbTransaction is TursoTransaction { IsCompleted: true }
+            transaction is TursoTransaction { IsCompleted: true }
                 ? "The transaction assigned to the command has already been committed or rolled back."
                 : "The transaction assigned to the command is not the current transaction of its connection.");
     }
 
-    internal HranaExecuteResult ExecuteCore(bool wantRows)
+    private HranaExecuteResult ExecuteCore(bool wantRows)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
@@ -230,7 +234,7 @@ public sealed class TursoCommand : DbCommand
         }
     }
 
-    internal async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
+    private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
@@ -263,9 +267,11 @@ public sealed class TursoCommand : DbCommand
     /// and so is a parameter without a name: a positional <c>?</c> has no name to bind, and sending it empty used to
     /// fail on the server with an unrelated error.
     /// </summary>
-    internal List<NamedArg> BuildNamedArgs()
+    internal List<NamedArg> BuildNamedArgs() => BuildNamedArgs(_parameters);
+
+    internal static List<NamedArg> BuildNamedArgs(TursoParameterCollection source)
     {
-        var parameters = _parameters.Items;
+        var parameters = source.Items;
         var namedArgs = new List<NamedArg>(parameters.Count);
         for (var i = 0; i < parameters.Count; i++)
         {

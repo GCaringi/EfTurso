@@ -123,24 +123,7 @@ internal sealed class HranaHttpClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-        var stmt = new JsonObject
-        {
-            ["sql"] = sql,
-            ["args"] = args is null
-                ? new JsonArray()
-                : new JsonArray(args.Select(a => a?.DeepClone()).ToArray()),
-            ["named_args"] = namedArgs is null
-                ? new JsonArray()
-                : new JsonArray(namedArgs
-                    .Select(n => (JsonNode)new JsonObject
-                    {
-                        ["name"] = n.Name,
-                        ["value"] = n.Value?.DeepClone()
-                    })
-                    .ToArray()),
-            ["want_rows"] = wantRows
-        };
-        var requests = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
+        var requests = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = BuildStmt(sql, args, namedArgs, wantRows) });
 
         if (IsRollback(sql) && await TryAbsorbRollbackAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -185,28 +168,93 @@ internal sealed class HranaHttpClient : IDisposable
         var requests = new JsonArray();
         foreach (var s in statements)
         {
-            var stmt = new JsonObject
-            {
-                ["sql"] = s.Sql,
-                ["args"] = s.Args is null
-                    ? new JsonArray()
-                    : new JsonArray(s.Args.Select(a => a?.DeepClone()).ToArray()),
-                ["named_args"] = s.NamedArgs is null
-                    ? new JsonArray()
-                    : new JsonArray(s.NamedArgs
-                        .Select(n => (JsonNode)new JsonObject
-                        {
-                            ["name"] = n.Name,
-                            ["value"] = n.Value?.DeepClone()
-                        })
-                        .ToArray()),
-                ["want_rows"] = s.WantRows
-            };
-            requests.Add(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
+            requests.Add(new JsonObject { ["type"] = "execute", ["stmt"] = BuildStmt(s.Sql, s.Args, s.NamedArgs, s.WantRows) });
         }
 
         var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
         return ParseBatchResult(responseJson, statements.Count);
+    }
+
+    private static JsonObject BuildStmt(
+        string sql,
+        IReadOnlyList<JsonNode?>? args,
+        IReadOnlyList<NamedArg>? namedArgs,
+        bool wantRows)
+        => new()
+        {
+            ["sql"] = sql,
+            ["args"] = args is null
+                ? new JsonArray()
+                : new JsonArray(args.Select(a => a?.DeepClone()).ToArray()),
+            ["named_args"] = namedArgs is null
+                ? new JsonArray()
+                : new JsonArray(namedArgs
+                    .Select(n => (JsonNode)new JsonObject
+                    {
+                        ["name"] = n.Name,
+                        ["value"] = n.Value?.DeepClone()
+                    })
+                    .ToArray()),
+            ["want_rows"] = wantRows
+        };
+
+    /// <summary>Executes the statements in order and stops at the first failure (sync-over-async).</summary>
+    public IReadOnlyList<HranaExecuteResult> ExecuteChain(
+        IReadOnlyList<HranaBatchStatement> statements,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+        => ExecuteChainAsync(statements, timeout, cancellationToken).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Executes the statements in order with ONE Hrana <c>batch</c> request: each step carries the condition "the
+    /// previous step succeeded", so after a failing statement the server skips all the following ones. That is the
+    /// semantics of an ADO.NET <c>DbBatch</c> (stop at the first error) in a single round trip, which
+    /// <see cref="ExecuteBatchAsync"/> cannot give: its pipeline keeps executing after a failure.
+    /// </summary>
+    /// <returns>One result per statement, in order, when every statement succeeded.</returns>
+    /// <exception cref="HranaException">
+    /// A statement failed (the message names its index; <see cref="HranaException.HranaCode"/> is the server code), or
+    /// the whole request was rejected, for example because a statement does not parse: then none of them ran.
+    /// </exception>
+    public async Task<IReadOnlyList<HranaExecuteResult>> ExecuteChainAsync(
+        IReadOnlyList<HranaBatchStatement> statements,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(statements);
+        foreach (var statement in statements)
+        {
+            ArgumentNullException.ThrowIfNull(statement, nameof(statements));
+            ArgumentException.ThrowIfNullOrWhiteSpace(statement.Sql, nameof(statements));
+        }
+
+        if (statements.Count == 0)
+        {
+            return Array.Empty<HranaExecuteResult>();
+        }
+
+        var steps = new JsonArray();
+        for (var i = 0; i < statements.Count; i++)
+        {
+            var statement = statements[i];
+            var step = new JsonObject();
+            if (i > 0)
+            {
+                step["condition"] = new JsonObject { ["type"] = "ok", ["step"] = i - 1 };
+            }
+
+            step["stmt"] = BuildStmt(statement.Sql, statement.Args, statement.NamedArgs, statement.WantRows);
+            steps.Add(step);
+        }
+
+        var requests = new JsonArray(new JsonObject
+        {
+            ["type"] = "batch",
+            ["batch"] = new JsonObject { ["steps"] = steps }
+        });
+
+        var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
+        return ParseChainResult(responseJson, statements.Count);
     }
 
     /// <summary>
@@ -460,21 +508,9 @@ internal sealed class HranaHttpClient : IDisposable
 
         if (type == "error")
         {
-            var message = "unknown pipeline error";
-            string? code = null;
-            if (first.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
-            {
-                if (error.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
-                {
-                    message = msg.GetString() ?? message;
-                }
-
-                // Keep error.code (e.g. SQLITE_CONSTRAINT): it tells a constraint violation from a syntax error.
-                if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
-                {
-                    code = codeElement.GetString();
-                }
-            }
+            var (message, code) = first.TryGetProperty("error", out var error)
+                ? ReadError(error)
+                : ("unknown pipeline error", null);
 
             return HranaStatementOutcome.Failure(message, code);
         }
@@ -487,6 +523,34 @@ internal sealed class HranaHttpClient : IDisposable
             return HranaStatementOutcome.Failure("Hrana response is not an execute result.");
         }
 
+        return HranaStatementOutcome.Success(ParseStatementResult(result));
+    }
+
+    /// <summary>The message and the <c>error.code</c> (e.g. SQLITE_CONSTRAINT) of a Hrana error object.</summary>
+    private static (string Message, string? Code) ReadError(JsonElement error)
+    {
+        var message = "unknown pipeline error";
+        string? code = null;
+        if (error.ValueKind == JsonValueKind.Object)
+        {
+            if (error.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+            {
+                message = msg.GetString() ?? message;
+            }
+
+            // Keep error.code: it tells a constraint violation from a syntax error.
+            if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+            {
+                code = codeElement.GetString();
+            }
+        }
+
+        return (message, code);
+    }
+
+    /// <summary>Parses the <c>result</c> object of one executed statement (columns, rows, counts).</summary>
+    private static HranaExecuteResult ParseStatementResult(JsonElement result)
+    {
         var columns = new List<string>();
         var declaredTypes = new List<string?>();
         if (result.TryGetProperty("cols", out var cols))
@@ -540,7 +604,80 @@ internal sealed class HranaHttpClient : IDisposable
             lastInsertRowid = rowid;
         }
 
-        return HranaStatementOutcome.Success(new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
+        return new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid);
+    }
+
+    /// <summary>
+    /// Parses the response of a <c>batch</c> request: <c>step_results</c> and <c>step_errors</c> hold one entry per
+    /// step. A step that ran has a result, a failed one has an error, and the steps after a failure have neither
+    /// (the server skipped them). The first error is thrown; a step without result and without a prior error is a
+    /// malformed response.
+    /// </summary>
+    private static List<HranaExecuteResult> ParseChainResult(string responseJson, int stepCount)
+    {
+        using var doc = ParseDocument(responseJson);
+        var entry = GetResults(doc.RootElement, expectedCount: 1)[0];
+
+        if (entry.ValueKind != JsonValueKind.Object)
+        {
+            throw Malformed("the result entry is not a JSON object.");
+        }
+
+        // The whole request can be rejected (an error entry instead of a batch response).
+        var entryType = entry.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+            ? typeElement.GetString()
+            : null;
+        if (entryType == "error")
+        {
+            var (rejection, rejectionCode) = entry.TryGetProperty("error", out var rejectionError)
+                ? ReadError(rejectionError)
+                : ("unknown pipeline error", null);
+            throw new HranaException($"Hrana error: {rejection}", rejectionCode);
+        }
+
+        if (entryType != "ok"
+            || !entry.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object
+            || !response.TryGetProperty("type", out var responseType) || responseType.ValueKind != JsonValueKind.String
+            || responseType.GetString() != "batch"
+            || !response.TryGetProperty("result", out var batchResult) || batchResult.ValueKind != JsonValueKind.Object)
+        {
+            throw Malformed("the response is not a batch result.");
+        }
+
+        if (!batchResult.TryGetProperty("step_results", out var stepResults)
+            || !batchResult.TryGetProperty("step_errors", out var stepErrors))
+        {
+            throw Malformed("the batch result has no step_results or step_errors.");
+        }
+
+        RequireArray(stepResults, "step_results");
+        RequireArray(stepErrors, "step_errors");
+        if (stepResults.GetArrayLength() != stepCount || stepErrors.GetArrayLength() != stepCount)
+        {
+            throw Malformed(
+                $"expected {stepCount} step(s) but received {stepResults.GetArrayLength()} result(s) and {stepErrors.GetArrayLength()} error(s).");
+        }
+
+        var results = new List<HranaExecuteResult>(stepCount);
+        for (var i = 0; i < stepCount; i++)
+        {
+            var error = stepErrors[i];
+            if (error.ValueKind != JsonValueKind.Null)
+            {
+                var (message, code) = ReadError(error);
+                throw new HranaException($"Hrana error in statement {i}: {message}", code);
+            }
+
+            var result = stepResults[i];
+            if (result.ValueKind != JsonValueKind.Object)
+            {
+                throw Malformed($"statement {i} has neither a result nor an error.");
+            }
+
+            results.Add(ParseStatementResult(result));
+        }
+
+        return results;
     }
 
     private static JsonElement RequireArray(JsonElement element, string what)
