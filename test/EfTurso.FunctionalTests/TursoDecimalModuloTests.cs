@@ -69,6 +69,13 @@ public class TursoDecimalModuloTests
 
             // The remainder is also usable in an ordered comparison against a constant.
             Assert.Equal([1, 3], context.Measures.Where(m => m.Value % 2 > 1m).OrderBy(m => m.Id).Select(m => m.Id).ToList());
+
+            // Equality too (#93): the REAL result must not be compared with a TEXT constant.
+            Assert.Equal([1, 3], context.Measures.Where(m => m.Value % 2 == 1.5m).OrderBy(m => m.Id).Select(m => m.Id).ToList());
+            Assert.Equal([2, 4, 5], context.Measures.Where(m => m.Value % 2 != 1.5m).OrderBy(m => m.Id).Select(m => m.Id).ToList());
+            Assert.Equal([5], context.Measures.Where(m => m.Value / m.Divisor == 2m).Select(m => m.Id).ToList());
+            var expected = 1.5m;
+            Assert.Equal([1, 3], context.Measures.Where(m => m.Value % 2 == expected).OrderBy(m => m.Id).Select(m => m.Id).ToList());
         }
         finally
         {
