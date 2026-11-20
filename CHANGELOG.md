@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `MigrationsLockTimeout` and `MigrationsLockWaitTimeout` are now part of the EF service provider cache key. Before, two contexts with the same connection string but different lock timeouts shared one cached service provider, so which timeout applied depended on which context was created first (the wait-limit test waited the default 15 minutes instead of its configured 2 seconds in CI) (#102).
+
 ## [0.0.5-alpha] - 2026-11-20
 
 ### Fixed
