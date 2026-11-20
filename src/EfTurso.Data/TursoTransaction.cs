@@ -25,6 +25,7 @@ public sealed class TursoTransaction : DbTransaction
     {
         var transaction = new TursoTransaction(connection, isolationLevel);
         transaction.Execute("BEGIN");
+        connection.CurrentTransaction = transaction;
         return transaction;
     }
 
@@ -33,7 +34,20 @@ public sealed class TursoTransaction : DbTransaction
     {
         var transaction = new TursoTransaction(connection, isolationLevel);
         await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
+        connection.CurrentTransaction = transaction;
         return transaction;
+    }
+
+    internal bool IsCompleted => _completed;
+
+    // Called once the transaction is over: the connection accepts a new one and commands stop needing it.
+    private void Complete()
+    {
+        _completed = true;
+        if (ReferenceEquals(_connection.CurrentTransaction, this))
+        {
+            _connection.CurrentTransaction = null;
+        }
     }
 
     public override IsolationLevel IsolationLevel { get; }
@@ -43,25 +57,25 @@ public sealed class TursoTransaction : DbTransaction
     public override void Commit()
     {
         Execute("COMMIT");
-        _completed = true;
+        Complete();
     }
 
     public override void Rollback()
     {
         Execute("ROLLBACK");
-        _completed = true;
+        Complete();
     }
 
     public override async Task CommitAsync(CancellationToken cancellationToken = default)
     {
         await ExecuteAsync("COMMIT", cancellationToken).ConfigureAwait(false);
-        _completed = true;
+        Complete();
     }
 
     public override async Task RollbackAsync(CancellationToken cancellationToken = default)
     {
         await ExecuteAsync("ROLLBACK", cancellationToken).ConfigureAwait(false);
-        _completed = true;
+        Complete();
     }
 
     private void Execute(string sql)
@@ -91,6 +105,8 @@ public sealed class TursoTransaction : DbTransaction
             {
                 // Best effort — the stream may already have been closed by the server
             }
+
+            Complete();
         }
         base.Dispose(disposing);
     }
@@ -109,7 +125,7 @@ public sealed class TursoTransaction : DbTransaction
                 // Best effort — the stream may already have been closed by the server
             }
         }
-        _completed = true;
+        Complete();
         await base.DisposeAsync().ConfigureAwait(false);
     }
 }

@@ -13,9 +13,10 @@ public class CloudConcurrentWriterTests
 {
     private static string UniqueTableName => "cloud_writer_probe_" + Guid.NewGuid().ToString("N")[..8];
 
-    private static void Execute(TursoConnection connection, string sql)
+    private static void Execute(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
@@ -34,7 +35,7 @@ public class CloudConcurrentWriterTests
             Execute(first, $"INSERT INTO {table} VALUES (1, 'start')");
 
             using var transaction = first.BeginTransaction();
-            Execute(first, $"UPDATE {table} SET value = 'first' WHERE id = 1");
+            Execute(first, $"UPDATE {table} SET value = 'first' WHERE id = 1", transaction);
 
             var started = DateTime.UtcNow;
             var write = Task.Run(() => Execute(second, $"UPDATE {table} SET value = 'second' WHERE id = 1"));

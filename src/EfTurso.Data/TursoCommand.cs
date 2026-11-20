@@ -34,7 +34,27 @@ public sealed class TursoCommand : DbCommand
 
     public override int CommandTimeout { get; set; }
 
-    public override CommandType CommandType { get; set; }
+    private CommandType _commandType = CommandType.Text;
+
+    /// <summary>
+    /// Only <see cref="System.Data.CommandType.Text" /> is supported: Hrana has no stored procedures and no
+    /// <c>TableDirect</c>, so any other value is rejected instead of being accepted and ignored.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not <see cref="System.Data.CommandType.Text" />.</exception>
+    public override CommandType CommandType
+    {
+        get => _commandType;
+        set
+        {
+            if (value != CommandType.Text)
+            {
+                throw new ArgumentException(
+                    $"CommandType.{value} is not supported by Turso; only CommandType.Text is.", nameof(value));
+            }
+
+            _commandType = value;
+        }
+    }
 
     public override bool DesignTimeVisible { get; set; }
 
@@ -42,9 +62,11 @@ public sealed class TursoCommand : DbCommand
 
     protected override DbConnection? DbConnection { get; set; }
     protected override DbParameterCollection DbParameterCollection => _parameters;
-    // TODO: DbTransaction is never read by ExecuteCore/ExecuteCoreAsync, so a command's assigned
-    // Transaction is not validated/enforced against the connection's active transaction (unlike
-    // SqlClient/Sqlite, which throw when they mismatch). Deferred as a future enhancement.
+    /// <summary>
+    /// The transaction the command runs in. As with SqlClient and Microsoft.Data.Sqlite, a command on a
+    /// connection that has a pending transaction must have that transaction assigned, and a command
+    /// whose transaction is not the connection's current one is rejected when it executes.
+    /// </summary>
     protected override DbTransaction? DbTransaction { get; set; }
 
     public new TursoConnection? Connection
@@ -61,19 +83,21 @@ public sealed class TursoCommand : DbCommand
     public override int ExecuteNonQuery()
     {
         var result = ExecuteCore(wantRows: false);
-        return checked((int)result.AffectedRowCount);
+        return ToInt32(result.AffectedRowCount);
     }
 
     public override object? ExecuteScalar()
-    {
-        var result = ExecuteCore(wantRows: true);
-        if (result.Rows.Count == 0 || result.Columns.Count == 0)
-        {
-            return null;
-        }
-        var value = result.Rows[0][0];
-        return value is DBNull ? null : value;
-    }
+        => FirstValue(ExecuteCore(wantRows: true));
+
+    // ADO.NET contract (SqlClient, Microsoft.Data.Sqlite): null when there is no row, DBNull.Value when the
+    // first column of the first row is NULL.
+    private static object? FirstValue(HranaExecuteResult result)
+        => result.Rows.Count == 0 || result.Columns.Count == 0 ? null : result.Rows[0][0];
+
+    // The affected row count is a 64-bit number on the wire but ExecuteNonQuery returns an int: clamp
+    // instead of throwing OverflowException after the statement already ran.
+    internal static int ToInt32(long affectedRows)
+        => (int)Math.Clamp(affectedRows, 0, int.MaxValue);
 
     public override void Prepare()
     {
@@ -98,24 +122,38 @@ public sealed class TursoCommand : DbCommand
     public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
         var result = await ExecuteCoreAsync(wantRows: false, cancellationToken).ConfigureAwait(false);
-        return checked((int)result.AffectedRowCount);
+        return ToInt32(result.AffectedRowCount);
     }
 
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+        => FirstValue(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false));
+
+    private void ValidateTransaction(TursoConnection connection)
     {
-        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        if (result.Rows.Count == 0 || result.Columns.Count == 0)
+        var current = connection.CurrentTransaction;
+        if (ReferenceEquals(DbTransaction, current))
         {
-            return null;
+            return;
         }
-        var value = result.Rows[0][0];
-        return value is DBNull ? null : value;
+
+        if (DbTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Execute requires the command to have a transaction object when the connection assigned to the "
+                + "command is in a pending local transaction. Set the Transaction property of the command.");
+        }
+
+        throw new InvalidOperationException(
+            DbTransaction is TursoTransaction { IsCompleted: true }
+                ? "The transaction assigned to the command has already been committed or rolled back."
+                : "The transaction assigned to the command is not the current transaction of its connection.");
     }
 
     private HranaExecuteResult ExecuteCore(bool wantRows)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
+        ValidateTransaction(connection);
         var client = connection.Client!;
 
         if (string.IsNullOrWhiteSpace(CommandText))
@@ -132,6 +170,7 @@ public sealed class TursoCommand : DbCommand
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
+        ValidateTransaction(connection);
         var client = connection.Client!;
 
         if (string.IsNullOrWhiteSpace(CommandText))

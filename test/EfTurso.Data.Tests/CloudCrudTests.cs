@@ -101,6 +101,7 @@ public class CloudCrudTests
             using (var transaction = connection.BeginTransaction())
             {
                 using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
                 insert.CommandText = $"INSERT INTO {table} (id, v) VALUES (:id, :v)";
                 var id = insert.CreateParameter();
                 id.ParameterName = ":id";
@@ -141,6 +142,7 @@ public class CloudCrudTests
             using (var transaction = connection.BeginTransaction())
             {
                 using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
                 insert.CommandText = $"INSERT INTO {table} (id, v) VALUES (:id, :v)";
                 var id = insert.CreateParameter();
                 id.ParameterName = ":id";

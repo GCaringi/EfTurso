@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `TursoCommand` now follows the ADO.NET contracts that EF Core and consumers rely on (#20). **Breaking for direct ADO.NET users:**
+  - A command on a connection with a pending transaction must have that transaction assigned (`command.Transaction = transaction`), as with SqlClient and Microsoft.Data.Sqlite; otherwise `InvalidOperationException`. A command whose transaction is completed or belongs to another connection is rejected too. EF Core already assigns it.
+  - `BeginTransaction` / `BeginTransactionAsync` while a transaction is pending throw `InvalidOperationException` (SQLite has no nested transactions) instead of failing on the server with an opaque error. The connection forgets its transaction on commit, rollback, dispose and `Close()`.
+  - Setting `CommandType` to anything other than `Text` throws `ArgumentException` (it used to be accepted and ignored), and the default is now `Text` instead of the invalid value 0.
+  - `ExecuteScalar` / `ExecuteScalarAsync` return `DBNull.Value` for a NULL value and `null` only when there is no row (both used to return `null`).
+  - `ExecuteNonQuery` clamps the affected row count to `int.MaxValue` instead of throwing `OverflowException`.
+  - `CommandBehavior` is still ignored; the reader contract is tracked in #21.
+
 ## [0.0.5-alpha] - 2026-11-20
 
 ### Fixed
