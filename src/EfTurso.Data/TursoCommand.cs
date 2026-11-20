@@ -32,7 +32,28 @@ public sealed class TursoCommand : DbCommand
         set => _commandText = value;
     }
 
-    public override int CommandTimeout { get; set; }
+    /// <summary>The default <see cref="CommandTimeout" />, in seconds: what the fixed HTTP timeout used to be.</summary>
+    public const int DefaultCommandTimeout = 100;
+
+    private int _commandTimeout = DefaultCommandTimeout;
+
+    /// <summary>
+    /// How long, in seconds, one execution may take before it is abandoned with a <see cref="TimeoutException" />.
+    /// 0 means no limit, as in the other ADO.NET providers. Defaults to <see cref="DefaultCommandTimeout" />.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public override int CommandTimeout
+    {
+        get => _commandTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _commandTimeout = value;
+        }
+    }
+
+    private TimeSpan Timeout
+        => _commandTimeout == 0 ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_commandTimeout);
 
     private CommandType _commandType = CommandType.Text;
 
@@ -75,9 +96,24 @@ public sealed class TursoCommand : DbCommand
         set => DbConnection = value;
     }
 
+    // The cancellation source of the execution in progress, if any. Cancel() fires it from another thread.
+    private CancellationTokenSource? _execution;
+
+    /// <summary>
+    /// Cancels the execution in progress on another thread: it ends with an <see cref="OperationCanceledException" />.
+    /// Does nothing when the command is idle. Hrana over HTTP cannot interrupt a statement the server is already
+    /// running; the client stops waiting for it (the server finishes or aborts it on its own).
+    /// </summary>
     public override void Cancel()
     {
-        // Hrana over HTTP has no statement cancellation
+        try
+        {
+            Volatile.Read(ref _execution)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The execution finished in the meantime: nothing left to cancel.
+        }
     }
 
     public override int ExecuteNonQuery()
@@ -169,7 +205,16 @@ public sealed class TursoCommand : DbCommand
 
         var namedArgs = BuildNamedArgs();
 
-        return client.ExecuteStmt(CommandText, null, namedArgs, wantRows);
+        using var execution = new CancellationTokenSource();
+        Volatile.Write(ref _execution, execution);
+        try
+        {
+            return client.ExecuteStmt(CommandText, null, namedArgs, wantRows, Timeout, execution.Token);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _execution, null, execution);
+        }
     }
 
     private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
@@ -186,7 +231,17 @@ public sealed class TursoCommand : DbCommand
 
         var namedArgs = BuildNamedArgs();
 
-        return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, cancellationToken).ConfigureAwait(false);
+        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Volatile.Write(ref _execution, execution);
+        try
+        {
+            return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, Timeout, execution.Token)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _execution, null, execution);
+        }
     }
 
     /// <summary>

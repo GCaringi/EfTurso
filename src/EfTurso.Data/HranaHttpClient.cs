@@ -18,6 +18,12 @@ internal sealed class HranaHttpClient : IDisposable
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
 
+    /// <summary>
+    /// How long one request may take when the caller gives no timeout. It was the fixed
+    /// <c>HttpClient.Timeout</c> of the shared client before the timeout became per request.
+    /// </summary>
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(100);
+
     private readonly HttpClient _httpClient;
 
     // Guards the read-send-write sequence around _baton: without it, two overlapping pipeline
@@ -43,7 +49,9 @@ internal sealed class HranaHttpClient : IDisposable
             var client = new HttpClient
             {
                 BaseAddress = new Uri(k.Url.TrimEnd('/')),
-                Timeout = TimeSpan.FromSeconds(100)
+                // The client is shared by every connection to the same server, so a timeout set here would be
+                // the same for all of them. The timeout is per request instead (see PostPipelineAsync).
+                Timeout = Timeout.InfiniteTimeSpan
             };
             if (!string.IsNullOrEmpty(k.Token))
             {
@@ -99,8 +107,10 @@ internal sealed class HranaHttpClient : IDisposable
         string sql,
         IReadOnlyList<JsonNode?>? args = null,
         IReadOnlyList<NamedArg>? namedArgs = null,
-        bool wantRows = false)
-        => ExecuteStmtAsync(sql, args, namedArgs, wantRows).GetAwaiter().GetResult();
+        bool wantRows = false,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+        => ExecuteStmtAsync(sql, args, namedArgs, wantRows, timeout, cancellationToken).GetAwaiter().GetResult();
 
     /// <summary>Executes one statement asynchronously and returns its parsed result.</summary>
     public async Task<HranaExecuteResult> ExecuteStmtAsync(
@@ -108,6 +118,7 @@ internal sealed class HranaHttpClient : IDisposable
         IReadOnlyList<JsonNode?>? args = null,
         IReadOnlyList<NamedArg>? namedArgs = null,
         bool wantRows = false,
+        TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
@@ -136,7 +147,7 @@ internal sealed class HranaHttpClient : IDisposable
             return new HranaExecuteResult([], [], [], 0, null);
         }
 
-        var responseJson = await PostPipelineAsync(requests, cancellationToken).ConfigureAwait(false);
+        var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
         return ParseExecuteResult(responseJson);
     }
 
@@ -156,6 +167,7 @@ internal sealed class HranaHttpClient : IDisposable
     /// </summary>
     public async Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
         IReadOnlyList<HranaBatchStatement> statements,
+        TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(statements);
@@ -193,7 +205,7 @@ internal sealed class HranaHttpClient : IDisposable
             requests.Add(new JsonObject { ["type"] = "execute", ["stmt"] = stmt });
         }
 
-        var responseJson = await PostPipelineAsync(requests, cancellationToken).ConfigureAwait(false);
+        var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
         return ParseBatchResult(responseJson, statements.Count);
     }
 
@@ -203,7 +215,35 @@ internal sealed class HranaHttpClient : IDisposable
     /// <see cref="_streamLock"/>, so two calls on the same instance can never interleave and race on
     /// the stream token (see the field's comment).
     /// </summary>
-    private async Task<string> PostPipelineAsync(JsonArray requests, CancellationToken cancellationToken)
+    private async Task<string> PostPipelineAsync(JsonArray requests, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var limit = timeout ?? DefaultTimeout;
+        if (limit != Timeout.InfiniteTimeSpan && limit < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "The timeout must not be negative.");
+        }
+
+        // The timeout covers the whole call, waiting for the stream lock included. It cancels a token linked to
+        // the caller's: if only that linked token fired, the time ran out (TimeoutException, which the retry
+        // strategy treats as transient); if the caller's token fired (user cancellation, command.Cancel()), the
+        // OperationCanceledException goes through untouched and is never retried.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (limit != Timeout.InfiniteTimeSpan)
+        {
+            linked.CancelAfter(limit);
+        }
+
+        try
+        {
+            return await PostPipelineCoreAsync(requests, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && linked.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The request to the server did not complete within {limit.TotalSeconds:0.###} seconds.", ex);
+        }
+    }
+
+    private async Task<string> PostPipelineCoreAsync(JsonArray requests, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
