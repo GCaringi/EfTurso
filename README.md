@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.4-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Alpha:** this is an early alpha release (`0.0.5-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.4-alpha`) is required.
+Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.5-alpha`) is required.
 
 ## Quick Start
 
