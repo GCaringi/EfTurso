@@ -11,6 +11,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection`. Statements run in order with the batch's transaction and `Timeout` and the batch stops at the first failure; `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#35).
 
 ### Changed
+- Command parameters fail clearly on bad input (#32). **Breaking for direct ADO.NET users:**
+  - Only one prefix character (`@`, `:` or `$`) is removed from a `ParameterName`: `@@x` is the parameter `@x`, no longer `x` (it used to collapse and bind to another name).
+  - A parameter without a name, which is what a positional `?` gives, throws an `InvalidOperationException` that names its index, before anything is sent. It used to send an empty name and fail on the server with an unrelated error. Positional parameters remain unsupported.
+  - Assigning a connection of another provider to `TursoCommand.Connection` throws `ArgumentException` at once instead of `InvalidCastException` when the command runs.
+  - The command reads its parameters through a typed list instead of casting every item.
 - `TursoConnection` follows the ADO.NET connection contracts (#35). **Breaking for direct ADO.NET users:**
   - Setting `ConnectionString` while the connection is open throws `InvalidOperationException`.
   - `StateChange` is raised when the connection opens and closes (also from `Dispose`).

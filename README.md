@@ -112,6 +112,7 @@ A transaction runs on one Hrana stream; a command on a connection with a pending
 - `ConnectionString` cannot change while the connection is open, and `StateChange` is raised on open and close.
 - Transactions are always `Serializable` (that is what SQLite gives); any defined `IsolationLevel` is accepted and reported as such, `Chaos` and undefined values throw.
 - `TursoBatch` (`connection.CreateBatch()`) runs several statements in order with the batch's transaction and stops at the first failure; `ExecuteReader` returns one result set per statement that returns columns. It is not atomic outside a transaction, and each statement is its own request.
+- Parameters are bound **by name**: `:name`, `@name` or `$name` in the SQL, and the `ParameterName` may carry one of those prefixes (only one is removed). A parameter without a name (a positional `?`) throws an `InvalidOperationException` before anything is sent, and `TursoCommand.Connection` only accepts a `TursoConnection`.
 - `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);`
 
 ### Decimal precision
