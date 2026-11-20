@@ -7,10 +7,12 @@ namespace EfTurso.Data;
 /// An ADO.NET batch of statements (<see cref="DbBatch" />) on a Turso connection.
 /// </summary>
 /// <remarks>
-/// The statements run one after the other on the connection's stream, each as a <see cref="TursoCommand" /> with the
-/// batch's transaction and <see cref="Timeout" />, and the batch stops at the first one that fails: the statements
-/// before it have run, the ones after it have not. Like any other command, a batch is not atomic unless it runs in a
-/// transaction. <see cref="DbBatch.ExecuteReaderAsync(CancellationToken)" /> returns one result set per statement that
+/// All the statements go to the server in <b>one request</b> (a Hrana <c>batch</c>): each step runs only if the
+/// previous one succeeded, so the batch stops at the first failure. The statements before it have run, the ones after
+/// it have not, and a <see cref="HranaException" /> names the index of the failed one. A statement that does not
+/// parse makes the server reject the whole batch before running any of it. Like any other command, a batch is not
+/// atomic unless it runs in a transaction. <see cref="Timeout" /> and <see cref="Cancel" /> apply to the batch as a
+/// whole. <see cref="DbBatch.ExecuteReaderAsync(CancellationToken)" /> returns one result set per statement that
 /// returns columns (statements such as <c>INSERT</c> produce none), read with <c>NextResult()</c>.
 /// </remarks>
 public sealed class TursoBatch : DbBatch
@@ -20,9 +22,8 @@ public sealed class TursoBatch : DbBatch
     private DbTransaction? _transaction;
     private int _timeout = TursoCommand.DefaultCommandTimeout;
 
-    // Cancel() support: the command running right now, and a flag for the statements that have not started.
-    private TursoCommand? _running;
-    private volatile bool _cancelRequested;
+    // The cancellation source of the execution in progress, if any. Cancel() fires it from another thread.
+    private CancellationTokenSource? _execution;
 
     /// <summary>Creates an empty batch.</summary>
     public TursoBatch()
@@ -55,7 +56,8 @@ public sealed class TursoBatch : DbBatch
     }
 
     /// <summary>
-    /// How long, in seconds, each statement may take (see <see cref="TursoCommand.CommandTimeout" />); 0 means no limit.
+    /// How long, in seconds, the whole batch may take before it is abandoned with a <see cref="TimeoutException" />
+    /// (see <see cref="TursoCommand.CommandTimeout" />); 0 means no limit.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public override int Timeout
@@ -71,11 +73,20 @@ public sealed class TursoBatch : DbBatch
     /// <inheritdoc />
     protected override DbBatchCommand CreateDbBatchCommand() => new TursoBatchCommand();
 
-    /// <summary>Cancels the statement in progress and the ones that have not started yet.</summary>
+    /// <summary>
+    /// Cancels the batch in progress on another thread: it ends with an <see cref="OperationCanceledException" />. The
+    /// server may still run the statements of a request it already received. Does nothing when the batch is idle.
+    /// </summary>
     public override void Cancel()
     {
-        _cancelRequested = true;
-        Volatile.Read(ref _running)?.Cancel();
+        try
+        {
+            Volatile.Read(ref _execution)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The execution finished in the meantime: nothing left to cancel.
+        }
     }
 
     /// <summary>Hrana sends statements as text: there is nothing to prepare.</summary>
@@ -115,98 +126,83 @@ public sealed class TursoBatch : DbBatch
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
         => ToReader(await RunAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
 
-    private List<HranaExecuteResult> Run(bool wantRows)
+    private IReadOnlyList<HranaExecuteResult> Run(bool wantRows)
     {
-        var commands = Validate(out var connection);
-        var results = new List<HranaExecuteResult>(commands.Count);
+        var (connection, commands, statements) = Validate(wantRows);
+
+        using var execution = new CancellationTokenSource();
+        Volatile.Write(ref _execution, execution);
         try
         {
-            foreach (var batchCommand in commands)
-            {
-                ThrowIfCancelled();
-                var command = CreateCommand(connection, batchCommand);
-                Volatile.Write(ref _running, command);
-                var result = command.ExecuteCore(wantRows);
-                batchCommand.RecordsAffectedValue = TursoCommand.ToInt32(result.AffectedRowCount);
-                results.Add(result);
-            }
+            var results = connection.Client!.ExecuteChain(statements, Limit, execution.Token);
+            Record(commands, results);
+            return results;
         }
         finally
         {
-            Volatile.Write(ref _running, null);
+            Interlocked.CompareExchange(ref _execution, null, execution);
         }
-
-        return results;
     }
 
-    private async Task<List<HranaExecuteResult>> RunAsync(bool wantRows, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<HranaExecuteResult>> RunAsync(bool wantRows, CancellationToken cancellationToken)
     {
-        var commands = Validate(out var connection);
-        var results = new List<HranaExecuteResult>(commands.Count);
+        var (connection, commands, statements) = Validate(wantRows);
+
+        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Volatile.Write(ref _execution, execution);
         try
         {
-            foreach (var batchCommand in commands)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ThrowIfCancelled();
-                var command = CreateCommand(connection, batchCommand);
-                Volatile.Write(ref _running, command);
-                var result = await command.ExecuteCoreAsync(wantRows, cancellationToken).ConfigureAwait(false);
-                batchCommand.RecordsAffectedValue = TursoCommand.ToInt32(result.AffectedRowCount);
-                results.Add(result);
-            }
+            var results = await connection.Client!.ExecuteChainAsync(statements, Limit, execution.Token).ConfigureAwait(false);
+            Record(commands, results);
+            return results;
         }
         finally
         {
-            Volatile.Write(ref _running, null);
+            Interlocked.CompareExchange(ref _execution, null, execution);
         }
-
-        return results;
     }
 
-    // Validates the batch and resets the cancellation flag for a new execution.
-    private List<TursoBatchCommand> Validate(out TursoConnection connection)
+    private TimeSpan Limit
+        => _timeout == 0 ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_timeout);
+
+    // Checks everything that can be checked without a request (connection, transaction, statements, parameters) and
+    // builds the statements, so a mistake fails before anything is sent.
+    private (TursoConnection Connection, List<TursoBatchCommand> Commands, List<HranaBatchStatement> Statements) Validate(bool wantRows)
     {
-        connection = _connection ?? throw new InvalidOperationException("The batch has no connection.");
+        var connection = _connection ?? throw new InvalidOperationException("The batch has no connection.");
+        connection.EnsureOpen();
+        TursoCommand.ValidateTransaction(connection, _transaction);
+
         var commands = _commands.Typed.ToList();
         if (commands.Count == 0)
         {
             throw new InvalidOperationException("The batch has no commands.");
         }
 
+        var statements = new List<HranaBatchStatement>(commands.Count);
         foreach (var command in commands)
         {
+            if (string.IsNullOrWhiteSpace(command.CommandText))
+            {
+                throw new InvalidOperationException("A command of the batch has no CommandText.");
+            }
+
             command.RecordsAffectedValue = -1;
+            statements.Add(new HranaBatchStatement(command.CommandText, null, TursoCommand.BuildNamedArgs(command.Parameters), wantRows));
         }
 
-        _cancelRequested = false;
-        return commands;
+        return (connection, commands, statements);
     }
 
-    private void ThrowIfCancelled()
+    private static void Record(List<TursoBatchCommand> commands, IReadOnlyList<HranaExecuteResult> results)
     {
-        if (_cancelRequested)
+        for (var i = 0; i < commands.Count; i++)
         {
-            throw new OperationCanceledException("The batch was cancelled.");
+            commands[i].RecordsAffectedValue = TursoCommand.ToInt32(results[i].AffectedRowCount);
         }
     }
 
-    private TursoCommand CreateCommand(TursoConnection connection, TursoBatchCommand batchCommand)
-    {
-        var command = new TursoCommand(batchCommand.CommandText, connection)
-        {
-            Transaction = _transaction,
-            CommandTimeout = _timeout,
-        };
-        foreach (TursoParameter parameter in batchCommand.Parameters)
-        {
-            command.Parameters.Add(parameter);
-        }
-
-        return command;
-    }
-
-    private static int Total(List<HranaExecuteResult> results)
+    private static int Total(IReadOnlyList<HranaExecuteResult> results)
     {
         long total = 0;
         foreach (var result in results)
@@ -217,7 +213,7 @@ public sealed class TursoBatch : DbBatch
         return TursoCommand.ToInt32(total);
     }
 
-    private static object? FirstValue(List<HranaExecuteResult> results)
+    private static object? FirstValue(IReadOnlyList<HranaExecuteResult> results)
     {
         foreach (var result in results)
         {
@@ -230,7 +226,7 @@ public sealed class TursoBatch : DbBatch
         return null;
     }
 
-    private TursoDataReader ToReader(List<HranaExecuteResult> results, CommandBehavior behavior)
+    private TursoDataReader ToReader(IReadOnlyList<HranaExecuteResult> results, CommandBehavior behavior)
     {
         var sets = results
             .Where(r => r.Columns.Count > 0)

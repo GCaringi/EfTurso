@@ -324,9 +324,35 @@ public class TursoConnectionContractTests
     }
 
     [TursoFact]
-    public void A_batch_stops_at_the_first_failing_statement()
+    public void A_batch_stops_at_the_first_failing_statement_and_names_it()
     {
         var table = "batch_fail_" + Guid.NewGuid().ToString("N")[..8];
+        using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        connection.Open();
+        Run(connection, $"CREATE TABLE {table} (id INTEGER PRIMARY KEY)");
+        try
+        {
+            using var batch = connection.CreateBatch();
+            batch.BatchCommands.Add(Insert(table, 1));
+            batch.BatchCommands.Add(Insert(table, 1)); // primary key violation, found when it runs
+            batch.BatchCommands.Add(Insert(table, 3));
+
+            var ex = Assert.Throws<HranaException>(() => batch.ExecuteNonQuery());
+
+            Assert.Equal("SQLITE_CONSTRAINT", ex.HranaCode);
+            Assert.Contains("statement 1", ex.Message, StringComparison.Ordinal);
+            Assert.Equal(1, Count(connection, table)); // the first ran, the third was skipped
+        }
+        finally
+        {
+            Run(connection, $"DROP TABLE IF EXISTS {table}");
+        }
+    }
+
+    [TursoFact]
+    public void A_statement_that_does_not_parse_makes_the_server_reject_the_whole_batch()
+    {
+        var table = "batch_parse_" + Guid.NewGuid().ToString("N")[..8];
         using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
         connection.Open();
         Run(connection, $"CREATE TABLE {table} (id INTEGER)");
@@ -335,11 +361,10 @@ public class TursoConnectionContractTests
             using var batch = connection.CreateBatch();
             batch.BatchCommands.Add(Insert(table, 1));
             batch.BatchCommands.Add(new TursoBatchCommand("THIS IS NOT SQL"));
-            batch.BatchCommands.Add(Insert(table, 3));
 
             Assert.Throws<HranaException>(() => batch.ExecuteNonQuery());
 
-            Assert.Equal(1, Count(connection, table)); // the first ran, the third did not
+            Assert.Equal(0, Count(connection, table)); // nothing ran, not even the valid first statement
         }
         finally
         {

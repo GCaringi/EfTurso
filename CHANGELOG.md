@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - `TursoFactory` (`DbProviderFactory`, `TursoFactory.Instance`) and `TursoConnection.DbProviderFactory`, so `DbProviderFactories` and factory-based code can create the provider's connections, commands, parameters, connection string builders and batches (#35).
-- `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection`. Statements run in order with the batch's transaction and `Timeout` and the batch stops at the first failure; `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#35).
+- `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection` (#35). All the statements go to the server in **one request** (a Hrana `batch`, each step conditioned on the previous one succeeding), so the batch stops at the first failure and costs one round trip: the statements before the failed one have run, the ones after it have not, and the `HranaException` names the failed statement's index and carries the server code. A statement that does not parse makes the server reject the whole batch before running any of it. `Timeout` and `Cancel()` apply to the batch as a whole. `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#113).
 
 ### Changed
 - Command parameters fail clearly on bad input (#32). **Breaking for direct ADO.NET users:**
