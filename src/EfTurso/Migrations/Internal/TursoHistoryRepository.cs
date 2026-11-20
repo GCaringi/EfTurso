@@ -1,7 +1,15 @@
+// EF1001 is suppressed in this file on purpose: the provider reuses internal types of
+// Microsoft.EntityFrameworkCore.Sqlite (the whole Sqlite translation and migrations layer) instead of
+// copying them. The suppression is limited to this file, so a new EF1001 anywhere else stays visible.
+// The dependency is pinned to a version range (EfCoreVersion in EfTurso.csproj) and the weekly
+// "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
+#pragma warning disable EF1001
+
+using System.Diagnostics;
 using System.Globalization;
+using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Internal;
 using Microsoft.EntityFrameworkCore.Sqlite.Migrations.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -26,14 +34,25 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
-    // A lock row older than this is assumed to belong to a migrator that crashed before releasing
-    // it (the row's Timestamp is set when the lock is claimed, in CreateInsertLockSql) — without
-    // this, every future migration would retry forever with no way to detect or break a stale lock
-    // short of manually deleting the row.
-    private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(5);
+    // The server writes and compares the lock timestamp (strftime('now') in the statements below), so
+    // clock skew between migrators cannot make a live lock look stale. Fixed width and UTC, so it
+    // compares correctly as text.
+    private const string ServerNow = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'";
+
+    // A lock row older than this is assumed to belong to a migrator that crashed before releasing it.
+    // Nothing renews the row while a migration runs: a heartbeat would need a second connection, and
+    // its write blocks behind the open migration transaction, so the timeout has to outlast the
+    // slowest migration (see TursoDbContextOptionsBuilder.MigrationsLockTimeout).
+    private readonly TimeSpan _lockTimeout;
+
+    // The longest this migrator waits for the lock before it gives up (measured on the client).
+    private readonly TimeSpan _lockWaitTimeout;
 
     public TursoHistoryRepository(HistoryRepositoryDependencies dependencies) : base(dependencies)
     {
+        var options = dependencies.Options.FindExtension<TursoOptionsExtension>();
+        _lockTimeout = options?.MigrationsLockTimeout ?? TursoOptionsExtension.DefaultMigrationsLockTimeout;
+        _lockWaitTimeout = options?.MigrationsLockWaitTimeout ?? TursoOptionsExtension.DefaultMigrationsLockWaitTimeout;
     }
 
     /// <inheritdoc />
@@ -48,14 +67,18 @@ public class TursoHistoryRepository : SqliteHistoryRepository
 
         // Claim the single lock row; INSERT OR IGNORE reports affected rows, so 1 means
         // we acquired it and 0 means another migrator holds it (retry with backoff), unless
-        // it is stale — in which case reclaim it so we don't retry forever.
+        // it is stale — in which case reclaim it and try again at once. Give up after the wait limit.
+        var waited = Stopwatch.StartNew();
         while (ExecuteInsertOrIgnore(parameters) == 0)
         {
-            Dependencies.RawSqlCommandBuilder
-                .Build(CreateReclaimStaleLockSql())
-                .ExecuteNonQuery(parameters);
+            var reclaim = Dependencies.RawSqlCommandBuilder.Build(CreateReclaimStaleLockSql(), [ReclaimAge()]);
+            var reclaimed = reclaim.RelationalCommand.ExecuteNonQuery(CreateRelationalCommandParameters(reclaim.ParameterValues));
 
-            Thread.Sleep(RetryDelay);
+            if (reclaimed == 0)
+            {
+                ThrowIfWaitedTooLong(waited);
+                Thread.Sleep(RetryDelay);
+            }
         }
 
         return new SqliteMigrationDatabaseLock(
@@ -74,14 +97,19 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             .ExecuteNonQueryAsync(parameters, cancellationToken)
             .ConfigureAwait(false);
 
+        var waited = Stopwatch.StartNew();
         while (await ExecuteInsertOrIgnoreAsync(parameters, cancellationToken).ConfigureAwait(false) == 0)
         {
-            await Dependencies.RawSqlCommandBuilder
-                .Build(CreateReclaimStaleLockSql())
-                .ExecuteNonQueryAsync(parameters, cancellationToken)
+            var reclaim = Dependencies.RawSqlCommandBuilder.Build(CreateReclaimStaleLockSql(), [ReclaimAge()]);
+            var reclaimed = await reclaim.RelationalCommand
+                .ExecuteNonQueryAsync(CreateRelationalCommandParameters(reclaim.ParameterValues), cancellationToken)
                 .ConfigureAwait(false);
 
-            await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+            if (reclaimed == 0)
+            {
+                ThrowIfWaitedTooLong(waited);
+                await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return new SqliteMigrationDatabaseLock(
@@ -100,31 +128,47 @@ public class TursoHistoryRepository : SqliteHistoryRepository
             .Build(CreateInsertLockSql())
             .ExecuteNonQueryAsync(parameters, cancellationToken);
 
+    private string LockTable
+        => Dependencies.SqlGenerationHelper.DelimitIdentifier(LockTableName);
+
     private string CreateLockTableSql()
-        => $"CREATE TABLE IF NOT EXISTS \"{LockTableName}\" (\r\n"
-            + $"    \"Id\" INTEGER NOT NULL CONSTRAINT \"PK_{LockTableName}\" PRIMARY KEY,\r\n"
-            + "    \"Timestamp\" TEXT NOT NULL\r\n"
+        => $"CREATE TABLE IF NOT EXISTS {LockTable} ("
+            + $" {Dependencies.SqlGenerationHelper.DelimitIdentifier("Id")} INTEGER NOT NULL"
+            + $" CONSTRAINT {Dependencies.SqlGenerationHelper.DelimitIdentifier("PK_" + LockTableName)} PRIMARY KEY,"
+            + $" {Dependencies.SqlGenerationHelper.DelimitIdentifier("Timestamp")} TEXT NOT NULL"
             + ");";
 
     private string CreateInsertLockSql()
-    {
-        var timestamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-        return $"INSERT OR IGNORE INTO \"{LockTableName}\"(\"Id\", \"Timestamp\") VALUES(1, '{timestamp}');";
-    }
+        => $"INSERT OR IGNORE INTO {LockTable}(\"Id\", \"Timestamp\") VALUES(1, {ServerNow}));";
 
     private string CreateDeleteLockSql()
-        => $"DELETE FROM \"{LockTableName}\";";
+        => $"DELETE FROM {LockTable};";
 
+    // The cutoff is computed by the server too; the age is a parameter ({0}), so the SQL is constant.
     private string CreateReclaimStaleLockSql()
+        => $"DELETE FROM {LockTable} WHERE \"Id\" = 1 AND \"Timestamp\" < {ServerNow}, {{0}});";
+
+    // The strftime modifier: for example "-300 seconds".
+    private string ReclaimAge()
+        => "-" + _lockTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds";
+
+    private void ThrowIfWaitedTooLong(Stopwatch waited)
     {
-        var cutoff = DateTimeOffset.UtcNow.Subtract(LockTimeout).ToString("O", CultureInfo.InvariantCulture);
-        return $"DELETE FROM \"{LockTableName}\" WHERE \"Id\" = 1 AND \"Timestamp\" < '{cutoff}';";
+        if (_lockWaitTimeout != Timeout.InfiniteTimeSpan && waited.Elapsed >= _lockWaitTimeout)
+        {
+            throw new TimeoutException(
+                $"Could not get the migration lock within {_lockWaitTimeout}: another migrator holds it. "
+                + "If no migration is running (a migrator crashed), the lock is taken over once it is older than "
+                + $"{_lockTimeout}; to release it now, delete the row of {LockTable} in the database. "
+                + "The limits are set with MigrationsLockWaitTimeout and MigrationsLockTimeout.");
+        }
     }
 
-    private RelationalCommandParameterObject CreateRelationalCommandParameters()
+    private RelationalCommandParameterObject CreateRelationalCommandParameters(
+        IReadOnlyDictionary<string, object?>? parameterValues = null)
         => new(
             Dependencies.Connection,
-            null,
+            parameterValues,
             null,
             Dependencies.CurrentContext.Context,
             Dependencies.CommandLogger,

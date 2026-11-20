@@ -1,7 +1,6 @@
 using System.Data;
 using System.Data.Common;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Diagnostics.CodeAnalysis;
 
 namespace EfTurso.Data;
 
@@ -24,9 +23,11 @@ public sealed class TursoConnection : DbConnection
         _connectionString = connectionString;
     }
 
-    public override string? ConnectionString
+    // Same contract as DbConnection: reads never return null, writes accept null.
+    [AllowNull]
+    public override string ConnectionString
     {
-        get => _connectionString;
+        get => _connectionString ?? string.Empty;
         set
         {
             _connectionString = value;
@@ -87,7 +88,7 @@ public sealed class TursoConnection : DbConnection
     /// set by earlier ones (e.g. <c>PRAGMA foreign_keys</c>, an open <c>BEGIN</c>): on Turso Cloud
     /// that state is not guaranteed to survive a round trip back to the client and out again.
     /// </summary>
-    public Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
+    internal Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
         IReadOnlyList<HranaBatchStatement> statements,
         CancellationToken cancellationToken = default)
     {

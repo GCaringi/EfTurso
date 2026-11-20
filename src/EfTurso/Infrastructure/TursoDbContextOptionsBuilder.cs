@@ -1,7 +1,6 @@
+using EfTurso.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
-using EfTurso.Storage;
 
 namespace EfTurso.Infrastructure;
 
@@ -18,6 +17,32 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
         : base(optionsBuilder)
     {
     }
+
+    /// <summary>
+    /// Sets how long the migration lock may go without being renewed before another migrator treats it
+    /// as abandoned (the migrator crashed) and takes it over. The default is 5 minutes.
+    /// </summary>
+    /// <remarks>
+    /// The lock is not renewed while a migration runs, so set this longer than your slowest migration
+    /// (a backfill or an index on a large table): after that time a second migrator takes the lock and
+    /// runs in parallel with the first. The age is measured with the server clock.
+    /// </remarks>
+    /// <param name="timeout">A positive time span.</param>
+    public virtual TursoDbContextOptionsBuilder MigrationsLockTimeout(TimeSpan timeout)
+        => WithOption(e => e.WithMigrationsLockTimeout(timeout));
+
+    /// <summary>
+    /// Sets the longest a migrator waits to get the migration lock (another migrator holds it) before
+    /// giving up with a <see cref="TimeoutException" />. The default is 15 minutes.
+    /// </summary>
+    /// <remarks>
+    /// Set it longer than <see cref="MigrationsLockTimeout" /> plus the time a migration may take if
+    /// you want a migrator to outwait a crashed one and the migration of another instance.
+    /// <see cref="Timeout.InfiniteTimeSpan" /> waits for ever.
+    /// </remarks>
+    /// <param name="timeout">A positive time span, or <see cref="Timeout.InfiniteTimeSpan" />.</param>
+    public virtual TursoDbContextOptionsBuilder MigrationsLockWaitTimeout(TimeSpan timeout)
+        => WithOption(e => e.WithMigrationsLockWaitTimeout(timeout));
 
     /// <summary>
     /// Enables automatic retries on transient Turso Cloud failures (network errors, HTTP timeouts,

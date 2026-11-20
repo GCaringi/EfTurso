@@ -1,3 +1,10 @@
+// EF1001 is suppressed in this file on purpose: the provider reuses internal types of
+// Microsoft.EntityFrameworkCore.Sqlite (the whole Sqlite translation and migrations layer) instead of
+// copying them. The suppression is limited to this file, so a new EF1001 anywhere else stays visible.
+// The dependency is pinned to a version range (EfCoreVersion in EfTurso.csproj) and the weekly
+// "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
+#pragma warning disable EF1001
+
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Sqlite.Design.Internal;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +21,6 @@ namespace EfTurso.Design.Internal;
 public class TursoDesignTimeServices : IDesignTimeServices
 {
     /// <inheritdoc />
-    public void ConfigureDesignTimeServices(IServiceCollection services)
-        => new SqliteDesignTimeServices().ConfigureDesignTimeServices(services);
+    public void ConfigureDesignTimeServices(IServiceCollection serviceCollection)
+        => new SqliteDesignTimeServices().ConfigureDesignTimeServices(serviceCollection);
 }

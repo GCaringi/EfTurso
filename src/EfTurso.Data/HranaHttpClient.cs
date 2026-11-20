@@ -7,38 +7,6 @@ using System.Text.Json.Nodes;
 namespace EfTurso.Data;
 
 /// <summary>
-/// Result of a single Hrana "execute" request.
-/// </summary>
-public sealed record HranaExecuteResult(
-    IReadOnlyList<string> Columns,
-    IReadOnlyList<string?> DeclaredTypes,
-    IReadOnlyList<IReadOnlyList<object?>> Rows,
-    long AffectedRowCount,
-    long? LastInsertRowid);
-
-/// <summary>
-/// A named argument for a Hrana statement (SQL uses <c>:name</c>, <c>@name</c> or <c>$name</c> bindings).
-/// </summary>
-public sealed record NamedArg(string Name, JsonNode? Value);
-
-/// <summary>
-/// One statement to run as part of a <see cref="HranaHttpClient.ExecuteBatchAsync"/> call.
-/// </summary>
-public sealed record HranaBatchStatement(
-    string Sql,
-    IReadOnlyList<JsonNode?>? Args = null,
-    IReadOnlyList<NamedArg>? NamedArgs = null,
-    bool WantRows = false);
-
-/// <summary>
-/// Outcome of one statement within a batch: either <see cref="Result"/> is set, or the statement
-/// failed and <see cref="ErrorMessage"/> describes why. Unlike <see cref="HranaHttpClient.ExecuteStmtAsync"/>,
-/// a batch never throws for a per-statement SQL error — the whole batch runs to completion (Hrana
-/// does not abort the pipeline early) and every statement gets its own outcome to inspect.
-/// </summary>
-public sealed record HranaStatementOutcome(bool IsError, string? ErrorMessage, HranaExecuteResult? Result);
-
-/// <summary>
 /// Minimal HTTP client for the Hrana protocol (v2) over HTTP (<c>POST /v2/pipeline</c>).
 ///
 /// Stream lifecycle: the server returns a <c>baton</c> token that must be echoed back on the next
@@ -46,7 +14,7 @@ public sealed record HranaStatementOutcome(bool IsError, string? ErrorMessage, H
 /// so it is captured from each response and reused automatically. A null baton means the stream
 /// is closed and the next request opens a new one.
 /// </summary>
-public sealed class HranaHttpClient : IDisposable
+internal sealed class HranaHttpClient : IDisposable
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
 
@@ -142,6 +110,8 @@ public sealed class HranaHttpClient : IDisposable
         bool wantRows = false,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+
         var stmt = new JsonObject
         {
             ["sql"] = sql,
@@ -188,6 +158,13 @@ public sealed class HranaHttpClient : IDisposable
         IReadOnlyList<HranaBatchStatement> statements,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(statements);
+        foreach (var statement in statements)
+        {
+            ArgumentNullException.ThrowIfNull(statement, nameof(statements));
+            ArgumentException.ThrowIfNullOrWhiteSpace(statement.Sql, nameof(statements));
+        }
+
         if (statements.Count == 0)
         {
             return Array.Empty<HranaStatementOutcome>();
@@ -259,7 +236,7 @@ public sealed class HranaHttpClient : IDisposable
                 // The baton can change on every response while a stream stays open, and it becomes
                 // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
                 // one counts as null too, so the next request opens a fresh stream.
-                using var doc = JsonDocument.Parse(body);
+                using var doc = ParseDocument(body);
                 _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
                     ? baton.GetString()
                     : null;
@@ -302,7 +279,7 @@ public sealed class HranaHttpClient : IDisposable
         }
     }
 
-    /// <summary>Longest error text copied into <see cref="HranaException.Message"/>.</summary>
+    /// <summary>Longest error text copied into <see cref="Exception.Message"/> of <see cref="HranaException"/>.</summary>
     internal const int MaxHttpErrorLength = 512;
 
     internal static string ExtractHttpError(string body)
@@ -351,34 +328,75 @@ public sealed class HranaHttpClient : IDisposable
         return sb.ToString();
     }
 
-    private static HranaExecuteResult ParseExecuteResult(string responseJson)
-    {
-        using var doc = JsonDocument.Parse(responseJson);
-        var root = doc.RootElement;
+    /// <summary>
+    /// A malformed server response. The message never contains the response body (it can hold data); the
+    /// underlying exception, when there is one, is kept as the inner exception.
+    /// </summary>
+    private static HranaException Malformed(string detail, Exception? inner = null)
+        => inner is null
+            ? new HranaException($"Malformed Hrana response: {detail}")
+            : new HranaException($"Malformed Hrana response: {detail}", inner);
 
-        if (!root.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
+    /// <summary>Parses a response body that must be a JSON object; anything else is a <see cref="HranaException"/>.</summary>
+    private static JsonDocument ParseDocument(string json)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException ex)
+        {
+            throw Malformed("the body is not valid JSON.", ex);
+        }
+
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            doc.Dispose();
+            throw Malformed("the body is not a JSON object.");
+        }
+
+        return doc;
+    }
+
+    /// <summary>
+    /// Returns the <c>results</c> array of a pipeline response after checking that it holds exactly one entry
+    /// per request that was sent: a truncated response must not shift the outcomes of a batch.
+    /// </summary>
+    private static JsonElement GetResults(JsonElement root, int expectedCount)
+    {
+        if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
         {
             throw new HranaException("Hrana response contains no results.");
         }
+
+        var count = results.GetArrayLength();
+        if (count != expectedCount)
+        {
+            throw Malformed($"expected {expectedCount} result(s) but received {count}.");
+        }
+
+        return results;
+    }
+
+    private static HranaExecuteResult ParseExecuteResult(string responseJson)
+    {
+        using var doc = ParseDocument(responseJson);
+        var results = GetResults(doc.RootElement, expectedCount: 1);
 
         var outcome = ParseResultEntry(results[0]);
         if (outcome.IsError)
         {
-            throw new HranaException($"Hrana error: {outcome.ErrorMessage}");
+            throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
         }
 
-        return outcome.Result!;
+        return outcome.Result;
     }
 
     private static List<HranaStatementOutcome> ParseBatchResult(string responseJson, int expectedCount)
     {
-        using var doc = JsonDocument.Parse(responseJson);
-        var root = doc.RootElement;
-
-        if (!root.TryGetProperty("results", out var results))
-        {
-            throw new HranaException("Hrana response contains no results.");
-        }
+        using var doc = ParseDocument(responseJson);
+        var results = GetResults(doc.RootElement, expectedCount);
 
         var outcomes = new List<HranaStatementOutcome>(expectedCount);
         foreach (var entry in results.EnumerateArray())
@@ -391,40 +409,69 @@ public sealed class HranaHttpClient : IDisposable
     /// <summary>Parses one entry of the top-level <c>results</c> array (one per pipeline request).</summary>
     private static HranaStatementOutcome ParseResultEntry(JsonElement first)
     {
-        if (first.TryGetProperty("type", out var type) && type.GetString() == "error")
+        if (first.ValueKind != JsonValueKind.Object)
         {
-            var message = first.TryGetProperty("error", out var error)
-                && error.TryGetProperty("message", out var msg)
-                ? msg.GetString()
-                : "unknown pipeline error";
-            return new HranaStatementOutcome(true, message, null);
+            throw Malformed("a result entry is not a JSON object.");
+        }
+
+        var type = first.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+            ? typeElement.GetString()
+            : null;
+
+        if (type == "error")
+        {
+            var message = "unknown pipeline error";
+            string? code = null;
+            if (first.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+            {
+                if (error.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                {
+                    message = msg.GetString() ?? message;
+                }
+
+                // Keep error.code (e.g. SQLITE_CONSTRAINT): it tells a constraint violation from a syntax error.
+                if (error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                {
+                    code = codeElement.GetString();
+                }
+            }
+
+            return HranaStatementOutcome.Failure(message, code);
         }
 
         // Verified wire shape: results[i] = { "type": "ok", "response": { "type": "execute", "result": {...} } }
-        if (!first.TryGetProperty("response", out var response)
-            || !response.TryGetProperty("result", out var result))
+        if (type != "ok"
+            || !first.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object
+            || !response.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
         {
-            return new HranaStatementOutcome(true, "Hrana response is not an execute result.", null);
+            return HranaStatementOutcome.Failure("Hrana response is not an execute result.");
         }
 
         var columns = new List<string>();
         var declaredTypes = new List<string?>();
         if (result.TryGetProperty("cols", out var cols))
         {
-            foreach (var col in cols.EnumerateArray())
+            foreach (var col in RequireArray(cols, "cols").EnumerateArray())
             {
-                columns.Add(col.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty);
-                declaredTypes.Add(col.TryGetProperty("decltype", out var decltype) && decltype.ValueKind == JsonValueKind.String ? decltype.GetString() : null);
+                columns.Add(col.ValueKind == JsonValueKind.Object
+                    && col.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+                        ? name.GetString() ?? string.Empty
+                        : string.Empty);
+                declaredTypes.Add(col.ValueKind == JsonValueKind.Object
+                    && col.TryGetProperty("decltype", out var decltype) && decltype.ValueKind == JsonValueKind.String
+                        ? decltype.GetString()
+                        : null);
             }
         }
 
         var rows = new List<IReadOnlyList<object?>>();
         if (result.TryGetProperty("rows", out var rowArray))
         {
-            foreach (var row in rowArray.EnumerateArray())
+            foreach (var row in RequireArray(rowArray, "rows").EnumerateArray())
             {
-                var values = new List<object?>(row.GetArrayLength());
-                foreach (var value in row.EnumerateArray())
+                var rowValues = RequireArray(row, "a row");
+                var values = new List<object?>(rowValues.GetArrayLength());
+                foreach (var value in rowValues.EnumerateArray())
                 {
                     values.Add(DecodeValue(value));
                 }
@@ -432,58 +479,114 @@ public sealed class HranaHttpClient : IDisposable
             }
         }
 
-        var affectedRowCount = result.TryGetProperty("affected_row_count", out var arc) ? arc.GetInt64() : 0;
-        long? lastInsertRowid = null;
-        if (result.TryGetProperty("last_insert_rowid", out var lir) && lir.ValueKind == JsonValueKind.String)
+        long affectedRowCount = 0;
+        if (result.TryGetProperty("affected_row_count", out var arc) && arc.ValueKind != JsonValueKind.Null)
         {
-            lastInsertRowid = long.Parse(lir.GetString()!, CultureInfo.InvariantCulture);
+            if (arc.ValueKind != JsonValueKind.Number || !arc.TryGetInt64(out affectedRowCount))
+            {
+                throw Malformed("affected_row_count is not an integer.");
+            }
         }
 
-        return new HranaStatementOutcome(false, null, new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
+        long? lastInsertRowid = null;
+        if (result.TryGetProperty("last_insert_rowid", out var lir) && lir.ValueKind != JsonValueKind.Null)
+        {
+            if (lir.ValueKind != JsonValueKind.String
+                || !long.TryParse(lir.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowid))
+            {
+                throw Malformed("last_insert_rowid is not an integer.");
+            }
+
+            lastInsertRowid = rowid;
+        }
+
+        return HranaStatementOutcome.Success(new HranaExecuteResult(columns, declaredTypes, rows, affectedRowCount, lastInsertRowid));
     }
 
-    /// <summary>Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>).</summary>
+    private static JsonElement RequireArray(JsonElement element, string what)
+        => element.ValueKind == JsonValueKind.Array ? element : throw Malformed($"{what} is not an array.");
+
+    /// <summary>
+    /// Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>). A value that does not
+    /// have the documented shape is a <see cref="HranaException"/>, never a <see cref="FormatException"/> or a
+    /// <see cref="KeyNotFoundException"/>.
+    /// </summary>
     internal static object? DecodeValue(JsonElement value)
     {
-        var type = value.TryGetProperty("type", out var t) ? t.GetString() : null;
-        return type switch
+        if (value.ValueKind != JsonValueKind.Object)
         {
-            "null" => DBNull.Value,
-            "integer" => long.Parse(value.GetProperty("value").GetString()!, CultureInfo.InvariantCulture),
-            "float" => value.GetProperty("value").GetDouble(),
-            "text" => value.GetProperty("value").GetString(),
-            // Turso Cloud returns blobs as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes), while
-            // Convert.FromBase64String requires a multiple of 4. Re-pad before decoding; the
-            // server accepts padded input on the way in, so round-trips stay consistent.
-            "blob" => Convert.FromBase64String(PadBase64(value.GetProperty("base64").GetString()!)),
-            _ => throw new HranaException($"Unknown Hrana value type: {type}")
-        };
+            throw Malformed("a value is not a JSON object.");
+        }
+
+        var type = value.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+        switch (type)
+        {
+            case "null":
+                return DBNull.Value;
+
+            case "integer":
+                // Hrana sends integers as strings (they can exceed 2^53); a plain JSON number is accepted too.
+                if (value.TryGetProperty("value", out var integer))
+                {
+                    if (integer.ValueKind == JsonValueKind.String
+                        && long.TryParse(integer.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+                    {
+                        return l;
+                    }
+
+                    if (integer.ValueKind == JsonValueKind.Number && integer.TryGetInt64(out l))
+                    {
+                        return l;
+                    }
+                }
+
+                throw Malformed("an integer value is missing or not an integer.");
+
+            case "float":
+                if (value.TryGetProperty("value", out var number) && number.ValueKind == JsonValueKind.Number)
+                {
+                    return number.GetDouble();
+                }
+
+                throw Malformed("a float value is missing or not a number.");
+
+            case "text":
+                if (value.TryGetProperty("value", out var text) && text.ValueKind == JsonValueKind.String)
+                {
+                    return text.GetString();
+                }
+
+                throw Malformed("a text value is missing or not a string.");
+
+            case "blob":
+                // Turso Cloud returns blobs as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes), while
+                // Convert.FromBase64String requires a multiple of 4. Re-pad before decoding; the
+                // server accepts padded input on the way in, so round-trips stay consistent.
+                if (value.TryGetProperty("base64", out var base64) && base64.ValueKind == JsonValueKind.String)
+                {
+                    try
+                    {
+                        return Convert.FromBase64String(PadBase64(base64.GetString()!));
+                    }
+                    catch (FormatException ex)
+                    {
+                        throw Malformed("a blob value is not valid base64.", ex);
+                    }
+                }
+
+                throw Malformed("a blob value is missing its base64 payload.");
+
+            default:
+                throw new HranaException($"Unknown Hrana value type: {type}");
+        }
     }
 
     /// <summary>Adds the '=' padding .NET's base64 decoder requires (no-op when already padded).</summary>
     internal static string PadBase64(string base64)
         => base64.Length % 4 == 0 ? base64 : base64.PadRight(base64.Length + (4 - base64.Length % 4), '=');
 
-    /// <summary>Encodes a CLR object into a Hrana v2 value node.</summary>
-    internal static JsonNode? EncodeValue(object? value) => value switch
-    {
-        null => new JsonObject { ["type"] = "null" },
-        DBNull => new JsonObject { ["type"] = "null" },
-        bool b => new JsonObject { ["type"] = "integer", ["value"] = b ? "1" : "0" },
-        byte[] bytes => new JsonObject { ["type"] = "blob", ["base64"] = Convert.ToBase64String(bytes) },
-        string s => new JsonObject { ["type"] = "text", ["value"] = s },
-        long l => new JsonObject { ["type"] = "integer", ["value"] = l.ToString(CultureInfo.InvariantCulture) },
-        int i => new JsonObject { ["type"] = "integer", ["value"] = i.ToString(CultureInfo.InvariantCulture) },
-        short s => new JsonObject { ["type"] = "integer", ["value"] = s.ToString(CultureInfo.InvariantCulture) },
-        byte b => new JsonObject { ["type"] = "integer", ["value"] = b.ToString(CultureInfo.InvariantCulture) },
-        double d => new JsonObject { ["type"] = "float", ["value"] = d },
-        float f => new JsonObject { ["type"] = "float", ["value"] = f },
-        decimal m => new JsonObject { ["type"] = "float", ["value"] = (double)m },
-        DateTime dt => new JsonObject { ["type"] = "text", ["value"] = dt.ToString("O", CultureInfo.InvariantCulture) },
-        DateTimeOffset dto => new JsonObject { ["type"] = "text", ["value"] = dto.ToString("O", CultureInfo.InvariantCulture) },
-        IFormattable formattable => new JsonObject { ["type"] = "text", ["value"] = formattable.ToString(null, CultureInfo.InvariantCulture) },
-        _ => new JsonObject { ["type"] = "text", ["value"] = value.ToString() }
-    };
+    /// <summary>Encodes a CLR object into a Hrana v2 value node (see <see cref="TursoValueBinder" />).</summary>
+    internal static JsonNode? EncodeValue(object? value) => TursoValueBinder.Bind(value);
 
     /// <summary>
     /// Clears the current stream baton so the next request opens a fresh Hrana session. Used by

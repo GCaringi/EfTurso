@@ -110,7 +110,10 @@ public sealed class TursoDataReader : DbDataReader
                 return i;
             }
         }
+        // DbDataReader.GetOrdinal is documented to throw IndexOutOfRangeException for an unknown column.
+#pragma warning disable CA2201
         throw new IndexOutOfRangeException($"No column named '{name}'.");
+#pragma warning restore CA2201
     }
 
     public override string GetString(int ordinal) => (string)this[ordinal];
@@ -127,25 +130,100 @@ public sealed class TursoDataReader : DbDataReader
     public override T GetFieldValue<T>(int ordinal)
     {
         // Fast paths for the common CLR types; the JIT recognizes these and elides the rest.
-        if (typeof(T) == typeof(bool)) return (T)(object)GetBoolean(ordinal);
-        if (typeof(T) == typeof(byte)) return (T)(object)GetByte(ordinal);
-        if (typeof(T) == typeof(char)) return (T)(object)GetChar(ordinal);
-        if (typeof(T) == typeof(DateTime)) return (T)(object)GetDateTime(ordinal);
-        if (typeof(T) == typeof(DateTimeOffset)) return (T)(object)GetDateTimeOffset(ordinal);
-        if (typeof(T) == typeof(DateOnly)) return (T)(object)GetDateOnly(ordinal);
-        if (typeof(T) == typeof(TimeOnly)) return (T)(object)GetTimeOnly(ordinal);
-        if (typeof(T) == typeof(decimal)) return (T)(object)GetDecimal(ordinal);
-        if (typeof(T) == typeof(double)) return (T)(object)GetDouble(ordinal);
-        if (typeof(T) == typeof(float)) return (T)(object)GetFloat(ordinal);
-        if (typeof(T) == typeof(Guid)) return (T)(object)GetGuid(ordinal);
-        if (typeof(T) == typeof(int)) return (T)(object)GetInt32(ordinal);
-        if (typeof(T) == typeof(long)) return (T)(object)GetInt64(ordinal);
-        if (typeof(T) == typeof(sbyte)) return (T)(object)checked((sbyte)GetInt64(ordinal));
-        if (typeof(T) == typeof(short)) return (T)(object)GetInt16(ordinal);
-        if (typeof(T) == typeof(TimeSpan)) return (T)(object)GetTimeSpan(ordinal);
-        if (typeof(T) == typeof(uint)) return (T)(object)checked((uint)GetInt64(ordinal));
-        if (typeof(T) == typeof(ulong)) return (T)(object)(ulong)GetInt64(ordinal);
-        if (typeof(T) == typeof(ushort)) return (T)(object)checked((ushort)GetInt64(ordinal));
+        if (typeof(T) == typeof(bool))
+        {
+            return (T)(object)GetBoolean(ordinal);
+        }
+
+        if (typeof(T) == typeof(byte))
+        {
+            return (T)(object)GetByte(ordinal);
+        }
+
+        if (typeof(T) == typeof(char))
+        {
+            return (T)(object)GetChar(ordinal);
+        }
+
+        if (typeof(T) == typeof(DateTime))
+        {
+            return (T)(object)GetDateTime(ordinal);
+        }
+
+        if (typeof(T) == typeof(DateTimeOffset))
+        {
+            return (T)(object)GetDateTimeOffset(ordinal);
+        }
+
+        if (typeof(T) == typeof(DateOnly))
+        {
+            return (T)(object)GetDateOnly(ordinal);
+        }
+
+        if (typeof(T) == typeof(TimeOnly))
+        {
+            return (T)(object)GetTimeOnly(ordinal);
+        }
+
+        if (typeof(T) == typeof(decimal))
+        {
+            return (T)(object)GetDecimal(ordinal);
+        }
+
+        if (typeof(T) == typeof(double))
+        {
+            return (T)(object)GetDouble(ordinal);
+        }
+
+        if (typeof(T) == typeof(float))
+        {
+            return (T)(object)GetFloat(ordinal);
+        }
+
+        if (typeof(T) == typeof(Guid))
+        {
+            return (T)(object)GetGuid(ordinal);
+        }
+
+        if (typeof(T) == typeof(int))
+        {
+            return (T)(object)GetInt32(ordinal);
+        }
+
+        if (typeof(T) == typeof(long))
+        {
+            return (T)(object)GetInt64(ordinal);
+        }
+
+        if (typeof(T) == typeof(sbyte))
+        {
+            return (T)(object)checked((sbyte)GetInt64(ordinal));
+        }
+
+        if (typeof(T) == typeof(short))
+        {
+            return (T)(object)GetInt16(ordinal);
+        }
+
+        if (typeof(T) == typeof(TimeSpan))
+        {
+            return (T)(object)GetTimeSpan(ordinal);
+        }
+
+        if (typeof(T) == typeof(uint))
+        {
+            return (T)(object)checked((uint)GetInt64(ordinal));
+        }
+
+        if (typeof(T) == typeof(ulong))
+        {
+            return (T)(object)(ulong)GetInt64(ordinal);
+        }
+
+        if (typeof(T) == typeof(ushort))
+        {
+            return (T)(object)checked((ushort)GetInt64(ordinal));
+        }
 
         // Slow path: nulls, nullable<T>, enums and anything else.
         if (IsDBNull(ordinal))
@@ -155,7 +233,10 @@ public sealed class TursoDataReader : DbDataReader
                 : throw new InvalidCastException($"Cannot read a null value for column '{GetName(ordinal)}' as '{typeof(T)}'.");
         }
 
-        if (typeof(T) == typeof(string)) return (T)(object)GetString(ordinal);
+        if (typeof(T) == typeof(string))
+        {
+            return (T)(object)GetString(ordinal);
+        }
 
         var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
         if (type.IsEnum)
@@ -163,26 +244,105 @@ public sealed class TursoDataReader : DbDataReader
             type = Enum.GetUnderlyingType(type);
         }
 
-        if (type == typeof(bool)) return (T)(object)GetBoolean(ordinal);
-        if (type == typeof(byte)) return (T)(object)GetByte(ordinal);
-        if (type == typeof(byte[])) return (T)(object)GetBlob(ordinal);
-        if (type == typeof(char)) return (T)(object)GetChar(ordinal);
-        if (type == typeof(DateTime)) return (T)(object)GetDateTime(ordinal);
-        if (type == typeof(DateTimeOffset)) return (T)(object)GetDateTimeOffset(ordinal);
-        if (type == typeof(DateOnly)) return (T)(object)GetDateOnly(ordinal);
-        if (type == typeof(TimeOnly)) return (T)(object)GetTimeOnly(ordinal);
-        if (type == typeof(decimal)) return (T)(object)GetDecimal(ordinal);
-        if (type == typeof(double)) return (T)(object)GetDouble(ordinal);
-        if (type == typeof(float)) return (T)(object)GetFloat(ordinal);
-        if (type == typeof(Guid)) return (T)(object)GetGuid(ordinal);
-        if (type == typeof(int)) return (T)(object)GetInt32(ordinal);
-        if (type == typeof(long)) return (T)(object)GetInt64(ordinal);
-        if (type == typeof(sbyte)) return (T)(object)checked((sbyte)GetInt64(ordinal));
-        if (type == typeof(short)) return (T)(object)GetInt16(ordinal);
-        if (type == typeof(TimeSpan)) return (T)(object)GetTimeSpan(ordinal);
-        if (type == typeof(uint)) return (T)(object)checked((uint)GetInt64(ordinal));
-        if (type == typeof(ulong)) return (T)(object)(ulong)GetInt64(ordinal);
-        if (type == typeof(ushort)) return (T)(object)checked((ushort)GetInt64(ordinal));
+        if (type == typeof(bool))
+        {
+            return (T)(object)GetBoolean(ordinal);
+        }
+
+        if (type == typeof(byte))
+        {
+            return (T)(object)GetByte(ordinal);
+        }
+
+        if (type == typeof(byte[]))
+        {
+            return (T)(object)GetBlob(ordinal);
+        }
+
+        if (type == typeof(char))
+        {
+            return (T)(object)GetChar(ordinal);
+        }
+
+        if (type == typeof(DateTime))
+        {
+            return (T)(object)GetDateTime(ordinal);
+        }
+
+        if (type == typeof(DateTimeOffset))
+        {
+            return (T)(object)GetDateTimeOffset(ordinal);
+        }
+
+        if (type == typeof(DateOnly))
+        {
+            return (T)(object)GetDateOnly(ordinal);
+        }
+
+        if (type == typeof(TimeOnly))
+        {
+            return (T)(object)GetTimeOnly(ordinal);
+        }
+
+        if (type == typeof(decimal))
+        {
+            return (T)(object)GetDecimal(ordinal);
+        }
+
+        if (type == typeof(double))
+        {
+            return (T)(object)GetDouble(ordinal);
+        }
+
+        if (type == typeof(float))
+        {
+            return (T)(object)GetFloat(ordinal);
+        }
+
+        if (type == typeof(Guid))
+        {
+            return (T)(object)GetGuid(ordinal);
+        }
+
+        if (type == typeof(int))
+        {
+            return (T)(object)GetInt32(ordinal);
+        }
+
+        if (type == typeof(long))
+        {
+            return (T)(object)GetInt64(ordinal);
+        }
+
+        if (type == typeof(sbyte))
+        {
+            return (T)(object)checked((sbyte)GetInt64(ordinal));
+        }
+
+        if (type == typeof(short))
+        {
+            return (T)(object)GetInt16(ordinal);
+        }
+
+        if (type == typeof(TimeSpan))
+        {
+            return (T)(object)GetTimeSpan(ordinal);
+        }
+
+        if (type == typeof(uint))
+        {
+            return (T)(object)checked((uint)GetInt64(ordinal));
+        }
+
+        if (type == typeof(ulong))
+        {
+            return (T)(object)(ulong)GetInt64(ordinal);
+        }
+
+        if (type == typeof(ushort))
+        {
+            return (T)(object)checked((ushort)GetInt64(ordinal));
+        }
 
         return (T)this[ordinal];
     }

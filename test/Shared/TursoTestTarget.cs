@@ -83,3 +83,17 @@ internal sealed class TursoFactAttribute : FactAttribute
         }
     }
 }
+
+/// <summary>
+/// Same as <see cref="TursoFactAttribute"/> for a [Theory].
+/// </summary>
+internal sealed class TursoTheoryAttribute : TheoryAttribute
+{
+    public TursoTheoryAttribute()
+    {
+        if (!TursoTestTarget.IsAvailable)
+        {
+            Skip = TursoTestTarget.SkipReason;
+        }
+    }
+}
