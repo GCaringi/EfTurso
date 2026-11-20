@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- `TursoDataReader` now follows the `DbDataReader` contract (#21). **Breaking for direct ADO.NET users:**
+  - `IsClosed` is true after `Close()` / `Dispose()`, no longer after the last row. `Read()` and value access on a closed reader throw `InvalidOperationException`; with `CommandBehavior.CloseConnection` closing the reader closes the connection (the command used to ignore it).
+  - Reading a value with no current row (before `Read()`, after it returned false) throws `InvalidOperationException` instead of `ArgumentOutOfRangeException`; a bad column ordinal throws `IndexOutOfRangeException`.
+  - `GetEnumerator()` enumerates the rows as `DbDataRecord`, not the values of the current row.
+  - `GetString` converts INTEGER and REAL values with the invariant culture instead of throwing `InvalidCastException` (NULL and BLOB still throw it).
+  - `GetBytes` and `GetChars` are implemented (they threw `NotSupportedException`); with a null buffer they return the length.
+  - `GetDateTime` accepts a Julian day number like the other date methods, through one shared conversion.
+  - `GetOrdinal` uses a case-insensitive dictionary built on first use instead of scanning the columns on every call.
+  - The public parameterless constructor, which built an unusable empty reader, is removed; readers come from `ExecuteReader`.
+  - `SchemaOnly` and `KeyInfo` of `CommandBehavior` are still ignored: the statement runs and returns its rows.
 - `TursoCommand` now follows the ADO.NET contracts that EF Core and consumers rely on (#20). **Breaking for direct ADO.NET users:**
   - A command on a connection with a pending transaction must have that transaction assigned (`command.Transaction = transaction`), as with SqlClient and Microsoft.Data.Sqlite; otherwise `InvalidOperationException`. A command whose transaction is completed or belongs to another connection is rejected too. EF Core already assigns it.
   - `BeginTransaction` / `BeginTransactionAsync` while a transaction is pending throw `InvalidOperationException` (SQLite has no nested transactions) instead of failing on the server with an opaque error. The connection forgets its transaction on commit, rollback, dispose and `Close()`.
