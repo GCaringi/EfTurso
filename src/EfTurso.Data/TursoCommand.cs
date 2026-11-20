@@ -9,7 +9,8 @@ namespace EfTurso.Data;
 /// </summary>
 public sealed class TursoCommand : DbCommand
 {
-    private TursoParameterCollection _parameters = new();
+    private readonly TursoParameterCollection _parameters = new();
+    private TursoConnection? _connection;
 
     public TursoCommand()
     {
@@ -81,7 +82,19 @@ public sealed class TursoCommand : DbCommand
 
     public override UpdateRowSource UpdatedRowSource { get; set; }
 
-    protected override DbConnection? DbConnection { get; set; }
+    /// <summary>The connection of the command. Only a <see cref="TursoConnection" /> can be assigned.</summary>
+    /// <exception cref="ArgumentException">The value is a connection of another provider.</exception>
+    protected override DbConnection? DbConnection
+    {
+        get => _connection;
+        set => _connection = value switch
+        {
+            null => null,
+            TursoConnection connection => connection,
+            _ => throw new ArgumentException(
+                $"A Turso command needs a {nameof(TursoConnection)}, not a {value.GetType().Name}.", nameof(value)),
+        };
+    }
     protected override DbParameterCollection DbParameterCollection => _parameters;
     /// <summary>
     /// The transaction the command runs in. As with SqlClient and Microsoft.Data.Sqlite, a command on a
@@ -92,8 +105,8 @@ public sealed class TursoCommand : DbCommand
 
     public new TursoConnection? Connection
     {
-        get => (TursoConnection?)DbConnection;
-        set => DbConnection = value;
+        get => _connection;
+        set => _connection = value;
     }
 
     // The cancellation source of the execution in progress, if any. Cancel() fires it from another thread.
@@ -246,22 +259,41 @@ public sealed class TursoCommand : DbCommand
 
     /// <summary>
     /// Maps ADO.NET parameters to Hrana named args (SQL uses :name, @name or $name bindings).
-    /// Hrana only binds inputs, so any other <see cref="ParameterDirection"/> is rejected instead of being ignored.
+    /// Hrana only binds inputs, so any other <see cref="ParameterDirection"/> is rejected instead of being ignored,
+    /// and so is a parameter without a name: a positional <c>?</c> has no name to bind, and sending it empty used to
+    /// fail on the server with an unrelated error.
     /// </summary>
     internal List<NamedArg> BuildNamedArgs()
     {
-        var namedArgs = new List<NamedArg>(_parameters.Count);
-        foreach (var parameter in _parameters)
+        var parameters = _parameters.Items;
+        var namedArgs = new List<NamedArg>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i++)
         {
-            var tursoParameter = (TursoParameter)parameter;
-            if (tursoParameter.Direction != ParameterDirection.Input)
+            var parameter = parameters[i];
+            if (parameter.Direction != ParameterDirection.Input)
             {
                 throw new NotSupportedException(
-                    $"Parameter '{tursoParameter.ParameterName}' has direction {tursoParameter.Direction}; only Input parameters are supported.");
+                    $"Parameter '{parameter.ParameterName}' has direction {parameter.Direction}; only Input parameters are supported.");
             }
-            var name = tursoParameter.ParameterName.TrimStart('@', ':', '$');
-            namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
+
+            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), HranaHttpClient.EncodeValue(parameter.Value)));
         }
+
         return namedArgs;
+    }
+
+    // Removes the one prefix character (@, : or $) the SQL uses to mark a named parameter. Only one: "@@x" is the
+    // parameter "@x", it must not collapse into "x" and silently bind to another name.
+    internal static string NormalizeName(string parameterName, int index)
+    {
+        var name = parameterName.Length > 0 && parameterName[0] is '@' or ':' or '$'
+            ? parameterName[1..]
+            : parameterName;
+
+        return name.Length > 0
+            ? name
+            : throw new InvalidOperationException(
+                $"The parameter at index {index} has no name{(parameterName.Length > 0 ? $" (only the prefix '{parameterName}')" : string.Empty)}. "
+                + "Turso binds parameters by name (:name, @name or $name); positional '?' parameters are not supported.");
     }
 }

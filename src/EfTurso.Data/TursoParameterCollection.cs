@@ -12,6 +12,9 @@ public sealed class TursoParameterCollection : DbParameterCollection
 
     public override int Count => _parameters.Count;
 
+    /// <summary>The parameters, typed: the command reads them without casting every item.</summary>
+    internal IReadOnlyList<TursoParameter> Items => _parameters;
+
     public override object SyncRoot => ((ICollection)_parameters).SyncRoot;
 
     public override int Add(object value)
