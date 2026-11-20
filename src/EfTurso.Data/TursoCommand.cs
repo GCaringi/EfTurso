@@ -191,7 +191,7 @@ public sealed class TursoCommand : DbCommand
                 : "The transaction assigned to the command is not the current transaction of its connection.");
     }
 
-    private HranaExecuteResult ExecuteCore(bool wantRows)
+    internal HranaExecuteResult ExecuteCore(bool wantRows)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
@@ -217,7 +217,7 @@ public sealed class TursoCommand : DbCommand
         }
     }
 
-    private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
+    internal async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         connection.EnsureOpen();
