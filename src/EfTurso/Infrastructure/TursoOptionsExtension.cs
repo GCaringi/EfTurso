@@ -128,12 +128,19 @@ public class TursoOptionsExtension : RelationalOptionsExtension
             }
         }
 
-        // TODO: only checks the type, not option values (unlike RelationalExtensionInfo subclasses
-        // in other providers). Harmless today since this extension stores no Turso-specific options
-        // beyond what the base class already compares, but revisit once one is added. Deferred as a
-        // future enhancement.
+        // The lock timeouts are read by services (TursoHistoryRepository) that live in the cached EF
+        // service provider, so two option sets that differ in either of them must not share one.
+        public override int GetServiceProviderHashCode()
+            => HashCode.Combine(
+                base.GetServiceProviderHashCode(),
+                Extension.MigrationsLockTimeout,
+                Extension.MigrationsLockWaitTimeout);
+
         public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other)
-            => other is ExtensionInfo;
+            => other is ExtensionInfo otherInfo
+                && base.ShouldUseSameServiceProvider(other)
+                && Extension.MigrationsLockTimeout == otherInfo.Extension.MigrationsLockTimeout
+                && Extension.MigrationsLockWaitTimeout == otherInfo.Extension.MigrationsLockWaitTimeout;
 
         public override void PopulateDebugInfo(IDictionary<string, string> debugInfo)
             => debugInfo["Turso"] = "1";
