@@ -98,6 +98,10 @@ options.UseTurso(connectionString, o => o
     .MigrationsLockWaitTimeout(TimeSpan.FromMinutes(45)));
 ```
 
+### Command timeout and cancellation
+
+Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
+
 ### Decimal precision
 
 SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.

@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- `CommandTimeout` and `Cancel()` now work (#18). The shared HTTP client has no fixed 100-second timeout any more: each request has its own, taken from `TursoCommand.CommandTimeout` (default 100 seconds, so nothing changes unless you set it; `0` means no limit, a negative value throws `ArgumentOutOfRangeException`). A command that runs out of time throws a `TimeoutException` (it used to be a `TaskCanceledException`); the retry strategy still treats it as transient. `DbCommand.Cancel()` cancels the execution in progress from another thread with an `OperationCanceledException`, which is never retried, and does nothing on an idle command. A transaction whose request timed out or was cancelled is handled like any other failed request: the stream is dropped and the next statement is refused until `ROLLBACK`.
 - `TursoDataReader` now follows the `DbDataReader` contract (#21). **Breaking for direct ADO.NET users:**
   - `IsClosed` is true after `Close()` / `Dispose()`, no longer after the last row. `Read()` and value access on a closed reader throw `InvalidOperationException`; with `CommandBehavior.CloseConnection` closing the reader closes the connection (the command used to ignore it).
   - Reading a value with no current row (before `Read()`, after it returned false) throws `InvalidOperationException` instead of `ArgumentOutOfRangeException`; a bad column ordinal throws `IndexOutOfRangeException`.

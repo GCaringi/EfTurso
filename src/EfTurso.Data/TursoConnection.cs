@@ -96,7 +96,7 @@ public sealed class TursoConnection : DbConnection
         CancellationToken cancellationToken = default)
     {
         EnsureOpen();
-        return _client!.ExecuteBatchAsync(statements, cancellationToken);
+        return _client!.ExecuteBatchAsync(statements, cancellationToken: cancellationToken);
     }
 
     public override void ChangeDatabase(string databaseName)

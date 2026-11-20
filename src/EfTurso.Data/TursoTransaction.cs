@@ -89,7 +89,7 @@ public sealed class TursoTransaction : DbTransaction
     {
         var client = _connection.Client
             ?? throw new InvalidOperationException("The connection is not open.");
-        await client.ExecuteStmtAsync(sql, null, null, wantRows: false, cancellationToken).ConfigureAwait(false);
+        await client.ExecuteStmtAsync(sql, null, null, wantRows: false, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     protected override void Dispose(bool disposing)
