@@ -16,7 +16,19 @@ namespace EfTurso.Data;
 /// </summary>
 internal sealed class HranaHttpClient : IDisposable
 {
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, string Token), HttpClient> _sharedHttpClients = new();
+    // One HttpClient per server (and connection lifetime), shared by every connection to it. The token is NOT part of
+    // the key: it is set on each request, so rotating tokens neither grows this dictionary nor keeps old secrets in
+    // memory.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, TimeSpan Lifetime), HttpClient> _sharedHttpClients = new();
+
+    /// <summary>The largest response body the client reads when the connection string sets no <c>MaxResponseSize</c>: 64 MiB.</summary>
+    internal const int DefaultMaxResponseSize = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// How long a pooled connection is reused before it is closed and re-resolved, so DNS changes (failover, a moved
+    /// endpoint) are picked up. Used when the connection string sets no <c>ConnectionLifetime</c>.
+    /// </summary>
+    internal static readonly TimeSpan DefaultConnectionLifetime = TimeSpan.FromMinutes(2);
 
     /// <summary>
     /// How long one request may take when the caller gives no timeout. It was the fixed
@@ -25,6 +37,8 @@ internal sealed class HranaHttpClient : IDisposable
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(100);
 
     private readonly HttpClient _httpClient;
+    private readonly string? _token;
+    private readonly int _maxResponseSize;
 
     // Guards the read-send-write sequence around _baton: without it, two overlapping pipeline
     // calls on the same instance could both read the same baton before either writes the new one,
@@ -40,24 +54,17 @@ internal sealed class HranaHttpClient : IDisposable
     private bool _broken;
     private bool _disposed;
 
-    private static HttpClient GetOrCreateHttpClient(string serverUrl, string? token)
+    private static HttpClient GetOrCreateHttpClient(string serverUrl, TimeSpan connectionLifetime)
     {
         var baseUri = ValidateServerUrl(serverUrl);
-        var key = (baseUri.AbsoluteUri, token ?? string.Empty);
-        return _sharedHttpClients.GetOrAdd(key, k =>
+        return _sharedHttpClients.GetOrAdd((baseUri.AbsoluteUri, connectionLifetime), k => new HttpClient(
+            new SocketsHttpHandler { PooledConnectionLifetime = k.Lifetime },
+            disposeHandler: true)
         {
-            var client = new HttpClient
-            {
-                BaseAddress = new Uri(k.Url.TrimEnd('/')),
-                // The client is shared by every connection to the same server, so a timeout set here would be
-                // the same for all of them. The timeout is per request instead (see PostPipelineAsync).
-                Timeout = Timeout.InfiniteTimeSpan
-            };
-            if (!string.IsNullOrEmpty(k.Token))
-            {
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", k.Token);
-            }
-            return client;
+            BaseAddress = new Uri(k.Url.TrimEnd('/')),
+            // The client is shared by every connection to the same server, so a timeout set here would be
+            // the same for all of them. The timeout is per request instead (see PostPipelineAsync).
+            Timeout = Timeout.InfiniteTimeSpan,
         });
     }
 
@@ -91,16 +98,66 @@ internal sealed class HranaHttpClient : IDisposable
             nameof(serverUrl));
     }
 
-    public HranaHttpClient(string serverUrl, string? token = null)
+    /// <param name="serverUrl">The server URL (validated).</param>
+    /// <param name="token">The bearer token, sent with every request.</param>
+    /// <param name="maxResponseSize">The largest response body to read, in bytes; <see langword="null"/> for <see cref="DefaultMaxResponseSize"/>.</param>
+    /// <param name="connectionLifetime">How long a pooled connection lives; <see langword="null"/> for <see cref="DefaultConnectionLifetime"/>, <see cref="TimeSpan.Zero"/> for no limit.</param>
+    public HranaHttpClient(string serverUrl, string? token = null, int? maxResponseSize = null, TimeSpan? connectionLifetime = null)
     {
-        _httpClient = GetOrCreateHttpClient(serverUrl, token);
+        var lifetime = connectionLifetime ?? DefaultConnectionLifetime;
+        if (lifetime < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(connectionLifetime), "The connection lifetime must not be negative.");
+        }
+
+        _httpClient = GetOrCreateHttpClient(serverUrl, lifetime == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : lifetime);
+        _token = token;
+        _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
 
     /// <summary>Test seam: uses a caller-supplied <see cref="HttpClient"/> instead of the shared cache.</summary>
-    internal HranaHttpClient(HttpClient httpClient)
+    internal HranaHttpClient(HttpClient httpClient, string? token = null, int? maxResponseSize = null)
     {
         _httpClient = httpClient;
+        _token = token;
+        _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
+
+    private static int ValidateMaxResponseSize(int? value)
+        => value is null ? DefaultMaxResponseSize
+            : value > 0 ? value.Value
+            : throw new ArgumentOutOfRangeException(nameof(value), "The maximum response size must be greater than zero.");
+
+    /// <summary>The number of shared <see cref="HttpClient"/> instances alive (tests only).</summary>
+    internal static int SharedClientCount => _sharedHttpClients.Count;
+
+    // Reads at most _maxResponseSize bytes: a faulty or malicious server cannot make the client allocate more.
+    private async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.Content.Headers.ContentLength is { } declared && declared > _maxResponseSize)
+        {
+            throw ResponseTooLarge();
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > _maxResponseSize)
+            {
+                throw ResponseTooLarge();
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    private HranaException ResponseTooLarge()
+        => new($"The server response is larger than the limit of {_maxResponseSize} bytes (connection string key MaxResponseSize).");
 
     /// <summary>Executes one statement and returns its parsed result (sync-over-async).</summary>
     public HranaExecuteResult ExecuteStmt(
@@ -312,9 +369,17 @@ internal sealed class HranaHttpClient : IDisposable
             string body;
             try
             {
-                using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
-                using var response = await _httpClient.PostAsync("/v2/pipeline", content, cancellationToken).ConfigureAwait(false);
-                body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using var message = new HttpRequestMessage(HttpMethod.Post, "/v2/pipeline")
+                {
+                    Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+                };
+                if (!string.IsNullOrEmpty(_token))
+                {
+                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                }
+
+                using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                 {
