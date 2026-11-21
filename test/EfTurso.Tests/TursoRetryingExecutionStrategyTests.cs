@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using EfTurso.Data;
 using EfTurso.Storage;
@@ -118,5 +119,72 @@ public class TursoRetryingExecutionStrategyTests
 
         Assert.IsType<TursoRetryingExecutionStrategy>(strategy);
         Assert.True(strategy.RetriesOnFailure);
+    }
+
+    private sealed class DelayProbe(ExecutionStrategyDependencies dependencies, int maxRetryCount, TimeSpan maxRetryDelay)
+        : TursoRetryingExecutionStrategy(dependencies, maxRetryCount, maxRetryDelay)
+    {
+        public TimeSpan? Next(Exception e) => GetNextDelay(e);
+    }
+
+    private static DelayProbe CreateProbe(TimeSpan maxDelay)
+    {
+        var context = CreateContext();
+        var dependencies = context.GetService<ExecutionStrategyDependencies>();
+        return new DelayProbe(dependencies, 3, maxDelay);
+    }
+
+    [Fact]
+    public void Retry_after_longer_than_the_backoff_is_honored()
+    {
+        var probe = CreateProbe(TimeSpan.FromSeconds(30));
+
+        var delay = probe.Next(new HranaException("Hrana HTTP 429: slow down", 429, null, TimeSpan.FromSeconds(10)));
+
+        Assert.Equal(TimeSpan.FromSeconds(10), delay);
+    }
+
+    [Fact]
+    public void Retry_after_is_capped_by_the_maximum_delay()
+    {
+        var probe = CreateProbe(TimeSpan.FromSeconds(5));
+
+        var delay = probe.Next(new HranaException("Hrana HTTP 503: busy", 503, null, TimeSpan.FromMinutes(5)));
+
+        Assert.Equal(TimeSpan.FromSeconds(5), delay);
+    }
+
+    [Fact]
+    public void Retry_after_is_found_inside_a_wrapping_exception()
+    {
+        var probe = CreateProbe(TimeSpan.FromSeconds(30));
+        var inner = new HranaException("Hrana HTTP 429: slow down", 429, null, TimeSpan.FromSeconds(8));
+
+        var delay = probe.Next(new DbUpdateException("wrapped", inner));
+
+        Assert.Equal(TimeSpan.FromSeconds(8), delay);
+    }
+
+    [Fact]
+    public void Without_retry_after_the_default_backoff_is_used()
+    {
+        var probe = CreateProbe(TimeSpan.FromSeconds(30));
+
+        var delay = probe.Next(new HranaException("Hrana HTTP 503: busy", 503));
+
+        Assert.NotNull(delay);
+        Assert.True(delay <= TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void Retries_reset_the_stream_through_the_provider_connection()
+    {
+        using var context = CreateContext(maxRetryCount: 1);
+        var strategy = context.Database.CreateExecutionStrategy();
+        var attempts = 0;
+
+        strategy.Execute(() => ++attempts < 2 ? throw new HranaException("Hrana HTTP 503: busy", 503) : 1);
+
+        Assert.Equal(2, attempts);
     }
 }

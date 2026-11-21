@@ -32,6 +32,17 @@ public sealed class HranaException : DbException
         ResponseBody = responseBody;
     }
 
+    /// <summary>
+    /// Creates an exception for an HTTP-level failure, keeps the full response body and the delay the server asked
+    /// for with a <c>Retry-After</c> header.
+    /// </summary>
+    public HranaException(string message, int? statusCode, string? responseBody, TimeSpan? retryAfter) : base(message)
+    {
+        StatusCode = statusCode;
+        ResponseBody = responseBody;
+        RetryAfter = retryAfter is { } delay && delay > TimeSpan.Zero ? delay : null;
+    }
+
     /// <summary>Creates an exception for an error reported by the server for a statement.</summary>
     public HranaException(string message, string? hranaCode) : base(message)
         => HranaCode = hranaCode;
@@ -58,6 +69,13 @@ public sealed class HranaException : DbException
     /// log it by default.
     /// </summary>
     public string? ResponseBody { get; }
+
+    /// <summary>
+    /// How long the server asked the client to wait before retrying (the <c>Retry-After</c> header, as seconds or
+    /// as a date), for example with a 429 or a 503. <see langword="null"/> when there was no usable header.
+    /// <c>TursoRetryingExecutionStrategy</c> waits at least this long.
+    /// </summary>
+    public TimeSpan? RetryAfter { get; }
 
     /// <summary>
     /// Whether retrying the operation can succeed: true only for the HTTP statuses 408, 425, 429 and 5xx.

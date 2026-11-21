@@ -318,7 +318,11 @@ internal sealed class HranaHttpClient : IDisposable
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new HranaException($"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}", (int)response.StatusCode, body);
+                    throw new HranaException(
+                        $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}",
+                        (int)response.StatusCode,
+                        body,
+                        ReadRetryAfter(response.Headers.RetryAfter));
                 }
 
                 // The baton can change on every response while a stream stays open, and it becomes
@@ -426,6 +430,18 @@ internal sealed class HranaHttpClient : IDisposable
             : new HranaException($"Malformed Hrana response: {detail}", inner);
 
     /// <summary>Parses a response body that must be a JSON object; anything else is a <see cref="HranaException"/>.</summary>
+    // Retry-After is either a number of seconds or an HTTP date; a date in the past means "no wait".
+    internal static TimeSpan? ReadRetryAfter(System.Net.Http.Headers.RetryConditionHeaderValue? header)
+    {
+        if (header is null)
+        {
+            return null;
+        }
+
+        var delay = header.Delta ?? (header.Date is { } date ? date - DateTimeOffset.UtcNow : (TimeSpan?)null);
+        return delay is { } d && d > TimeSpan.Zero ? d : null;
+    }
+
     private static JsonDocument ParseDocument(string json)
     {
         JsonDocument doc;
