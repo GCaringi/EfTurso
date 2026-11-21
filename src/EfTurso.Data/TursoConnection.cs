@@ -14,6 +14,7 @@ public sealed class TursoConnection : DbConnection
     private ConnectionState _state = ConnectionState.Closed;
     private HranaHttpClient? _client;
     private string? _serverVersion;
+    private System.Net.Http.HttpClient? _httpClient;
 
     public TursoConnection()
     {
@@ -22,6 +23,40 @@ public sealed class TursoConnection : DbConnection
     public TursoConnection(string? connectionString)
     {
         _connectionString = connectionString;
+    }
+
+    /// <summary>
+    /// Creates a connection that sends its requests through an <see cref="System.Net.Http.HttpClient"/> of the
+    /// application. See <see cref="HttpClient"/>.
+    /// </summary>
+    public TursoConnection(string? connectionString, System.Net.Http.HttpClient httpClient)
+    {
+        _connectionString = connectionString;
+        HttpClient = httpClient;
+    }
+
+    /// <summary>
+    /// An <see cref="System.Net.Http.HttpClient"/> the application owns (for example from <c>IHttpClientFactory</c>
+    /// with resilience, logging or proxy handlers), used instead of the client the provider shares per server. It
+    /// can only be set while the connection is closed. The provider never disposes it and never changes its handler,
+    /// base address or <see cref="System.Net.Http.HttpClient.Timeout"/>: set that timeout longer than your command
+    /// timeouts, or the client ends a long command first. <c>ConnectionLifetime</c> and <c>ConnectTimeout</c> of the
+    /// connection string do not apply (they belong to the handler); the token, <c>MaxResponseSize</c>, the command
+    /// timeout and cancellation do.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The connection is open.</exception>
+    public System.Net.Http.HttpClient? HttpClient
+    {
+        get => _httpClient;
+        set
+        {
+            if (_state != ConnectionState.Closed)
+            {
+                throw new InvalidOperationException("The HttpClient cannot be changed while the connection is open.");
+            }
+
+            _httpClient = value;
+        }
     }
 
     // Same contract as DbConnection: reads never return null, writes accept null.
@@ -183,12 +218,14 @@ public sealed class TursoConnection : DbConnection
                 "The connection string must contain a 'Server' value (e.g. Server=https://<db>-<org>.turso.io).");
         }
 
-        _client = new HranaHttpClient(
-            server,
-            builder.Token,
-            builder.MaxResponseSize,
-            builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
-            builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
+        _client = _httpClient is { } provided
+            ? new HranaHttpClient(server, provided, builder.Token, builder.MaxResponseSize)
+            : new HranaHttpClient(
+                server,
+                builder.Token,
+                builder.MaxResponseSize,
+                builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
+                builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
         SetState(ConnectionState.Open);
     }
 
