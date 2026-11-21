@@ -208,19 +208,25 @@ public sealed class TursoCommand : DbCommand
                 : "The transaction assigned to the command is not the current transaction of its connection.");
     }
 
-    private HranaExecuteResult ExecuteCore(bool wantRows)
+    // Everything both execution paths check before sending: an open connection, the right transaction, text and
+    // bindable parameters. Throws before any request is made.
+    private (HranaHttpClient Client, List<NamedArg> NamedArgs) PrepareExecution()
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
-        connection.EnsureOpen();
+        var client = connection.GetOpenClient();
         ValidateTransaction(connection);
-        var client = connection.Client!;
 
         if (string.IsNullOrWhiteSpace(CommandText))
         {
             throw new InvalidOperationException("CommandText is empty.");
         }
 
-        var namedArgs = BuildNamedArgs();
+        return (client, BuildNamedArgs());
+    }
+
+    private HranaExecuteResult ExecuteCore(bool wantRows)
+    {
+        var (client, namedArgs) = PrepareExecution();
 
         using var execution = new CancellationTokenSource();
         Volatile.Write(ref _execution, execution);
@@ -236,17 +242,7 @@ public sealed class TursoCommand : DbCommand
 
     private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
     {
-        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
-        connection.EnsureOpen();
-        ValidateTransaction(connection);
-        var client = connection.Client!;
-
-        if (string.IsNullOrWhiteSpace(CommandText))
-        {
-            throw new InvalidOperationException("CommandText is empty.");
-        }
-
-        var namedArgs = BuildNamedArgs();
+        var (client, namedArgs) = PrepareExecution();
 
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Volatile.Write(ref _execution, execution);
