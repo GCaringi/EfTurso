@@ -128,13 +128,13 @@ public sealed class TursoBatch : DbBatch
 
     private IReadOnlyList<HranaExecuteResult> Run(bool wantRows)
     {
-        var (connection, commands, statements) = Validate(wantRows);
+        var (client, commands, statements) = Validate(wantRows);
 
         using var execution = new CancellationTokenSource();
         Volatile.Write(ref _execution, execution);
         try
         {
-            var results = connection.Client!.ExecuteChain(statements, Limit, execution.Token);
+            var results = client.ExecuteChain(statements, Limit, execution.Token);
             Record(commands, results);
             return results;
         }
@@ -146,13 +146,13 @@ public sealed class TursoBatch : DbBatch
 
     private async Task<IReadOnlyList<HranaExecuteResult>> RunAsync(bool wantRows, CancellationToken cancellationToken)
     {
-        var (connection, commands, statements) = Validate(wantRows);
+        var (client, commands, statements) = Validate(wantRows);
 
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Volatile.Write(ref _execution, execution);
         try
         {
-            var results = await connection.Client!.ExecuteChainAsync(statements, Limit, execution.Token).ConfigureAwait(false);
+            var results = await client.ExecuteChainAsync(statements, Limit, execution.Token).ConfigureAwait(false);
             Record(commands, results);
             return results;
         }
@@ -167,10 +167,10 @@ public sealed class TursoBatch : DbBatch
 
     // Checks everything that can be checked without a request (connection, transaction, statements, parameters) and
     // builds the statements, so a mistake fails before anything is sent.
-    private (TursoConnection Connection, List<TursoBatchCommand> Commands, List<HranaBatchStatement> Statements) Validate(bool wantRows)
+    private (HranaHttpClient Client, List<TursoBatchCommand> Commands, List<HranaBatchStatement> Statements) Validate(bool wantRows)
     {
         var connection = _connection ?? throw new InvalidOperationException("The batch has no connection.");
-        connection.EnsureOpen();
+        var client = connection.GetOpenClient();
         TursoCommand.ValidateTransaction(connection, _transaction);
 
         var commands = _commands.Typed.ToList();
@@ -191,7 +191,7 @@ public sealed class TursoBatch : DbBatch
             statements.Add(new HranaBatchStatement(command.CommandText, null, TursoCommand.BuildNamedArgs(command.Parameters), wantRows));
         }
 
-        return (connection, commands, statements);
+        return (client, commands, statements);
     }
 
     private static void Record(List<TursoBatchCommand> commands, IReadOnlyList<HranaExecuteResult> results)

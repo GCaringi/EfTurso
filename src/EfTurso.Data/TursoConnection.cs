@@ -103,8 +103,15 @@ public sealed class TursoConnection : DbConnection
     /// <summary>The pending transaction of this connection, or <see langword="null" />. Set and cleared by <see cref="TursoTransaction" />.</summary>
     internal TursoTransaction? CurrentTransaction { get; set; }
 
-    /// <summary>The underlying Hrana client; non-null while the connection is open.</summary>
-    internal HranaHttpClient? Client => _client;
+    /// <summary>
+    /// The underlying Hrana client of an open connection. Throws <see cref="InvalidOperationException"/> when the
+    /// connection is not open, so callers get a non-nullable client without a <c>!</c>.
+    /// </summary>
+    internal HranaHttpClient GetOpenClient()
+    {
+        EnsureOpen();
+        return _client!;
+    }
 
     /// <summary>
     /// Clears the current Hrana stream token so the next command starts a fresh session. Used by
@@ -124,8 +131,7 @@ public sealed class TursoConnection : DbConnection
         IReadOnlyList<HranaBatchStatement> statements,
         CancellationToken cancellationToken = default)
     {
-        EnsureOpen();
-        return _client!.ExecuteBatchAsync(statements, cancellationToken: cancellationToken);
+        return GetOpenClient().ExecuteBatchAsync(statements, cancellationToken: cancellationToken);
     }
 
     public override void ChangeDatabase(string databaseName)

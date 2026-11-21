@@ -162,16 +162,12 @@ public sealed class TursoTransaction : DbTransaction
 
     private void Execute(string sql, TimeSpan? timeout = null)
     {
-        var client = _connection.Client
-            ?? throw new InvalidOperationException("The connection is not open.");
-        client.ExecuteStmt(sql, null, null, wantRows: false, timeout);
+        _connection.GetOpenClient().ExecuteStmt(sql, null, null, wantRows: false, timeout);
     }
 
     private async Task ExecuteAsync(string sql, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
-        var client = _connection.Client
-            ?? throw new InvalidOperationException("The connection is not open.");
-        await client.ExecuteStmtAsync(sql, null, null, wantRows: false, timeout, cancellationToken).ConfigureAwait(false);
+        await _connection.GetOpenClient().ExecuteStmtAsync(sql, null, null, wantRows: false, timeout, cancellationToken).ConfigureAwait(false);
     }
 
     // What a failed rollback on dispose can legitimately be: the server or the network is gone, the stream was
