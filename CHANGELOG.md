@@ -16,6 +16,13 @@ adheres to [Semantic Versioning](https://semver.org/).
   - A parameter without a name, which is what a positional `?` gives, throws an `InvalidOperationException` that names its index, before anything is sent. It used to send an empty name and fail on the server with an unrelated error. Positional parameters remain unsupported.
   - Assigning a connection of another provider to `TursoCommand.Connection` throws `ArgumentException` at once instead of `InvalidCastException` when the command runs.
   - The command reads its parameters through a typed list instead of casting every item.
+- `TursoParameterCollection` validates its input (#39). **Breaking for direct ADO.NET users:**
+  - `Add`, `Insert`, `AddRange` and `Remove` reject `null` (`ArgumentNullException`) and a parameter of another provider (`InvalidCastException` with a message that names the expected type); `Contains` and `IndexOf` return `false` / `-1` for a foreign value instead of throwing.
+  - Names are compared like the command binds them: after removing one leading `@`, `:` or `$`, so `@id`, `:id` and `id` are the same parameter (they used to be three different ones in lookups). `Contains(string)`, `IndexOf(string)` and the name indexer use this rule.
+  - Adding a parameter whose name duplicates one already in the collection throws `ArgumentException`. Unnamed parameters are still accepted here; the command rejects them when it runs (#32).
+  - An unknown name in the indexer, `RemoveAt(string)` or an indexer assignment throws `IndexOutOfRangeException` (it was `InvalidOperationException` for a read, a silent no-op for a write and for `RemoveAt`).
+  - `AddRange` is atomic: if any item is invalid or duplicated, nothing is added.
+  - New typed overloads: `Add(TursoParameter)` and `AddWithValue(string, object?)`.
 - `TursoConnection` follows the ADO.NET connection contracts (#35). **Breaking for direct ADO.NET users:**
   - Setting `ConnectionString` while the connection is open throws `InvalidOperationException`.
   - `StateChange` is raised when the connection opens and closes (also from `Dispose`).
