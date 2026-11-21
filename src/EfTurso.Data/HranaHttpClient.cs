@@ -54,6 +54,20 @@ internal sealed class HranaHttpClient : IDisposable
     private bool _broken;
     private bool _disposed;
 
+    // True while a transaction is open: its statements must share one server-side stream, so the stream is kept open
+    // between requests. Outside a transaction every pipeline ends with a "close" request, which costs no extra round
+    // trip and frees the stream on the server at once instead of leaving it to expire.
+    private volatile bool _keepStreamOpen;
+
+    /// <summary>How long the best-effort <c>close</c> sent when the client is disposed may take.</summary>
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>Keeps the stream open across requests (a transaction is starting). See <see cref="EndTransactionStream"/>.</summary>
+    internal void BeginTransactionStream() => _keepStreamOpen = true;
+
+    /// <summary>The transaction is over (committed, rolled back or abandoned): requests close their stream again.</summary>
+    internal void EndTransactionStream() => _keepStreamOpen = false;
+
     private static HttpClient GetOrCreateHttpClient(string serverUrl, TimeSpan connectionLifetime)
     {
         var baseUri = ValidateServerUrl(serverUrl);
@@ -354,6 +368,11 @@ internal sealed class HranaHttpClient : IDisposable
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!_keepStreamOpen)
+            {
+                requests.Add(new JsonObject { ["type"] = "close" });
+            }
+
             var request = new JsonObject
             {
                 ["baton"] = _baton,
@@ -539,14 +558,23 @@ internal sealed class HranaHttpClient : IDisposable
             throw new HranaException("Hrana response contains no results.");
         }
 
+        // A pipeline outside a transaction ends with a "close" request: its result comes after the ones of the
+        // statements and is not one of them.
         var count = results.GetArrayLength();
-        if (count != expectedCount)
+        var hasClose = count == expectedCount + 1 && IsCloseResult(results[count - 1]);
+        if (count != expectedCount && !hasClose)
         {
             throw Malformed($"expected {expectedCount} result(s) but received {count}.");
         }
 
         return results;
     }
+
+    private static bool IsCloseResult(JsonElement entry)
+        => entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object
+            && response.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
+            && type.GetString() == "close";
 
     private static HranaExecuteResult ParseExecuteResult(string responseJson)
     {
@@ -568,9 +596,9 @@ internal sealed class HranaHttpClient : IDisposable
         var results = GetResults(doc.RootElement, expectedCount);
 
         var outcomes = new List<HranaStatementOutcome>(expectedCount);
-        foreach (var entry in results.EnumerateArray())
+        for (var i = 0; i < expectedCount; i++)
         {
-            outcomes.Add(ParseResultEntry(entry));
+            outcomes.Add(ParseResultEntry(results[i]));
         }
         return outcomes;
     }
@@ -853,6 +881,59 @@ internal sealed class HranaHttpClient : IDisposable
     /// </summary>
     internal void ResetStream() => _baton = null;
 
+    // Tells the server to drop the stream that is still open (a transaction nobody committed, or a stream a failed
+    // request left behind), so it does not sit there until it expires. Never throws and never waits long: the
+    // server discards an abandoned stream by itself, this only releases it earlier. Skipped when a request is in
+    // flight (it holds the lock and its own response decides the stream's fate).
+    private void CloseStreamBestEffort()
+    {
+        var baton = _baton;
+        if (baton is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_streamLock.Wait(0))
+            {
+                return;
+            }
+
+            try
+            {
+                using var cts = new CancellationTokenSource(CloseTimeout);
+                var request = new JsonObject
+                {
+                    ["baton"] = baton,
+                    ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
+                };
+                using var message = new HttpRequestMessage(HttpMethod.Post, "/v2/pipeline")
+                {
+                    Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+                };
+                if (!string.IsNullOrEmpty(_token))
+                {
+                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                }
+
+                // On the thread pool so a synchronization context of the caller cannot deadlock the wait.
+                Task.Run(async () =>
+                {
+                    using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                }).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _streamLock.Release();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Best effort: the stream expires on the server anyway.
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -860,6 +941,7 @@ internal sealed class HranaHttpClient : IDisposable
             return;
         }
         _disposed = true;
+        CloseStreamBestEffort();
         _baton = null;
 
         // Not disposing _streamLock here is deliberate: a PostPipelineAsync call may still be

@@ -191,6 +191,9 @@ public sealed class TursoConnection : DbConnection
         SetState(ConnectionState.Open);
     }
 
+    /// <summary>Tells the client its transaction is over, if the connection still has one.</summary>
+    internal void EndTransactionStreamIfOpen() => _client?.EndTransactionStream();
+
     /// <summary>Throws if the connection is not open.</summary>
     internal void EnsureOpen()
     {
