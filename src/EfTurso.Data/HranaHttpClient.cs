@@ -37,6 +37,12 @@ internal sealed class HranaHttpClient : IDisposable
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(100);
 
     private readonly HttpClient _httpClient;
+
+    // Absolute when the client knows its server (the request then does not depend on the BaseAddress of a client the
+    // application provided); relative for the test seam, whose HttpClient carries the address.
+    private readonly Uri? _pipelineUri;
+
+    private Uri PipelineUri => _pipelineUri ?? new Uri("/v2/pipeline", UriKind.Relative);
     private readonly string? _token;
     private readonly int _maxResponseSize;
 
@@ -132,6 +138,22 @@ internal sealed class HranaHttpClient : IDisposable
         }
 
         _httpClient = GetOrCreateHttpClient(serverUrl, lifetime == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : lifetime, connect == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : connect);
+        _token = token;
+        _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
+    }
+
+    /// <summary>
+    /// Uses an <see cref="HttpClient"/> that the application owns (for example one from <c>IHttpClientFactory</c>).
+    /// The client is never disposed, and its handler, <see cref="HttpClient.Timeout"/> and base address are left as the
+    /// application set them: the requests go to <paramref name="serverUrl"/> with an absolute URI. The per-command
+    /// timeout and cancellation work as with the shared client, and <paramref name="maxResponseSize"/> still applies.
+    /// </summary>
+    public HranaHttpClient(string serverUrl, HttpClient httpClient, string? token = null, int? maxResponseSize = null)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        var baseUri = ValidateServerUrl(serverUrl);
+        _pipelineUri = new Uri(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v2/pipeline");
+        _httpClient = httpClient;
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
@@ -395,7 +417,7 @@ internal sealed class HranaHttpClient : IDisposable
             string body;
             try
             {
-                using var message = new HttpRequestMessage(HttpMethod.Post, "/v2/pipeline")
+                using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
                 {
                     Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
                 };
@@ -915,7 +937,7 @@ internal sealed class HranaHttpClient : IDisposable
                     ["baton"] = baton,
                     ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
                 };
-                using var message = new HttpRequestMessage(HttpMethod.Post, "/v2/pipeline")
+                using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
                 {
                     Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
                 };

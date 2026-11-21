@@ -124,6 +124,30 @@ One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, th
 
 Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
 
+### Using your own HttpClient
+
+By default the provider keeps one `HttpClient` per server. To add resilience handlers, logging, metrics, a proxy or custom certificates with the tools you already use, or to put a fake handler under the provider in your own tests, give it an `HttpClient`:
+
+```csharp
+// with IHttpClientFactory (a named or typed client with your handlers)
+services.AddHttpClient("turso").AddStandardResilienceHandler();
+services.AddDbContext<AppDbContext>((sp, o) => o.UseTurso(connectionString,
+    t => t.UseHttpClient(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient("turso"))));
+
+// or a fixed client
+options.UseTurso(connectionString, t => t.UseHttpClient(myHttpClient));
+
+// direct ADO.NET
+var connection = new TursoConnection(connectionString, myHttpClient); // or connection.HttpClient = ... while closed
+```
+
+Rules:
+- The client is **yours**: the provider never disposes it and never changes its handler, base address or `Timeout`. The requests go to the `Server` of the connection string with an absolute URI, so the client needs no `BaseAddress`.
+- Set the client's `Timeout` longer than your command timeouts (`HttpClient` defaults to 100 seconds), or it ends a long command before the provider's own timeout does.
+- Still applied: the token (sent with every request), `MaxResponseSize`, the command timeout, cancellation and the `https` rule (`http` only for loopback).
+- No longer applied: `ConnectionLifetime` and `ConnectTimeout`, because they belong to the handler. Configure them on your `SocketsHttpHandler` (`PooledConnectionLifetime`, `ConnectTimeout`).
+- Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests of a transaction: a handler that resends a request cannot know which statements are safe to repeat.
+
 ### Command timeout and cancellation
 
 Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
