@@ -11,4 +11,9 @@ namespace EfTurso.Infrastructure;
 /// </summary>
 public interface ITursoRelationalConnection : IRelationalConnection
 {
+    /// <summary>
+    /// Discards the Hrana stream of the underlying connection, if there is one, so the next statement starts a fresh
+    /// session. The retry strategy calls it between attempts so a retry never replays a stale or closed stream.
+    /// </summary>
+    void ResetStream();
 }

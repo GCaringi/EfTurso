@@ -33,6 +33,10 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     }
 
     /// <inheritdoc />
+    public virtual void ResetStream()
+        => (DbConnection as TursoConnection)?.ResetStream();
+
+    /// <inheritdoc />
     protected override DbConnection CreateDbConnection()
         => new TursoConnection(GetValidatedConnectionString());
 }
