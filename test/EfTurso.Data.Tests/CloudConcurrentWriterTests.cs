@@ -21,6 +21,17 @@ public class CloudConcurrentWriterTests
         command.ExecuteNonQuery();
     }
 
+    // The observed behavior is what #95 needs: it goes to the workflow summary when the test runs on GitHub Actions.
+    private static void Observe(string observation)
+    {
+        var summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        if (!string.IsNullOrEmpty(summary))
+        {
+            var target = Environment.GetEnvironmentVariable("TURSO_TEST_TARGET") ?? "local";
+            File.AppendAllText(summary, $"**#95 probe ({target})**: {observation}{Environment.NewLine}{Environment.NewLine}");
+        }
+    }
+
     [TursoFact]
     public async Task A_write_from_a_second_connection_does_not_complete_before_the_open_transaction_commits()
     {
@@ -49,13 +60,23 @@ public class CloudConcurrentWriterTests
             {
                 // A fast failure (for example SQLITE_BUSY) is acceptable, a fast success is not.
                 var failure = await Record.ExceptionAsync(() => write);
+                Observe(failure is null
+                    ? $"the second write SUCCEEDED after {waited.TotalMilliseconds:F0} ms while the first transaction was open."
+                    : $"the second write FAILED FAST after {waited.TotalMilliseconds:F0} ms: {failure.GetType().Name}: {failure.Message}");
                 Assert.True(
                     failure is not null,
                     $"The second connection wrote after {waited.TotalMilliseconds:F0} ms while the first transaction was still open.");
             }
 
+            var committed = DateTime.UtcNow;
             transaction.Commit();
-            await Record.ExceptionAsync(() => write.WaitAsync(TimeSpan.FromSeconds(30)));
+            var late = await Record.ExceptionAsync(() => write.WaitAsync(TimeSpan.FromSeconds(30)));
+            if (!finishedEarly)
+            {
+                Observe(late is null
+                    ? $"the second write WAITED for the open transaction: still pending after {waited.TotalMilliseconds:F0} ms, completed {(DateTime.UtcNow - committed).TotalMilliseconds:F0} ms after the commit."
+                    : $"the second write was still pending after {waited.TotalMilliseconds:F0} ms and then FAILED: {late.GetType().Name}: {late.Message}");
+            }
         }
         finally
         {
