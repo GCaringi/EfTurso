@@ -28,7 +28,18 @@ public sealed class TursoTransaction : DbTransaction
     internal static TursoTransaction Begin(TursoConnection connection)
     {
         var transaction = new TursoTransaction(connection);
-        transaction.Execute("BEGIN");
+        var client = connection.GetOpenClient();
+        client.BeginTransactionStream();
+        try
+        {
+            transaction.Execute("BEGIN");
+        }
+        catch
+        {
+            client.EndTransactionStream();
+            throw;
+        }
+
         connection.CurrentTransaction = transaction;
         return transaction;
     }
@@ -36,7 +47,18 @@ public sealed class TursoTransaction : DbTransaction
     internal static async Task<TursoTransaction> BeginAsync(TursoConnection connection, CancellationToken cancellationToken)
     {
         var transaction = new TursoTransaction(connection);
-        await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
+        var client = connection.GetOpenClient();
+        client.BeginTransactionStream();
+        try
+        {
+            await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            client.EndTransactionStream();
+            throw;
+        }
+
         connection.CurrentTransaction = transaction;
         return transaction;
     }
@@ -57,6 +79,9 @@ public sealed class TursoTransaction : DbTransaction
         {
             _connection.CurrentTransaction = null;
         }
+
+        // Back to one stream per request. A closed connection has no client left to tell.
+        _connection.EndTransactionStreamIfOpen();
     }
 
     // Committing, rolling back or saving on a finished transaction is a programming error: say so instead of

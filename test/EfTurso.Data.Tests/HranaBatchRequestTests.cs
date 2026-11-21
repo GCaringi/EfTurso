@@ -63,8 +63,11 @@ public class HranaBatchRequestTests
         Assert.Equal(3, results.Count);
         var request = Assert.Single(handler.Requests);
         var requests = request["requests"]!.AsArray();
-        var batch = Assert.Single(requests);
-        Assert.Equal("batch", batch!["type"]!.GetValue<string>());
+        // The batch, then the "close" every pipeline outside a transaction ends with (#14).
+        Assert.Equal(2, requests.Count);
+        var batch = requests[0]!;
+        Assert.Equal("batch", batch["type"]!.GetValue<string>());
+        Assert.Equal("close", requests[1]!["type"]!.GetValue<string>());
 
         var steps = batch["batch"]!["steps"]!.AsArray();
         Assert.Equal(3, steps.Count);
