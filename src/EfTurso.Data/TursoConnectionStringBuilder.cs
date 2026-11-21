@@ -22,6 +22,7 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     internal const string DatabaseKey = "Database";
     internal const string MaxResponseSizeKey = "MaxResponseSize";
     internal const string ConnectionLifetimeKey = "ConnectionLifetime";
+    internal const string ConnectTimeoutKey = "ConnectTimeout";
 
     private const string MaskedToken = "********";
 
@@ -85,6 +86,18 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     {
         get => GetInt(ConnectionLifetimeKey, allowZero: true);
         set => SetValue(ConnectionLifetimeKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// How many seconds opening a connection to the server (DNS, TCP and TLS) may take before the attempt fails with
+    /// a timeout failure (<see cref="System.Net.Http.HttpRequestException"/> or <see cref="TimeoutException"/> inside), which the retrying execution strategy treats as
+    /// transient. <c>0</c> or not set means no limit of its own: the command timeout still ends a stuck attempt.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not a whole number of seconds, zero or more.</exception>
+    public int? ConnectTimeout
+    {
+        get => GetInt(ConnectTimeoutKey, allowZero: true);
+        set => SetValue(ConnectTimeoutKey, value?.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <inheritdoc />
@@ -184,8 +197,13 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
             return ConnectionLifetimeKey;
         }
 
+        if (key.Equals(ConnectTimeoutKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return ConnectTimeoutKey;
+        }
+
         throw new ArgumentException(
-            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize and ConnectionLifetime.",
+            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime and ConnectTimeout.",
             nameof(keyword));
     }
 }

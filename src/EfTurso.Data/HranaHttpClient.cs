@@ -19,7 +19,7 @@ internal sealed class HranaHttpClient : IDisposable
     // One HttpClient per server (and connection lifetime), shared by every connection to it. The token is NOT part of
     // the key: it is set on each request, so rotating tokens neither grows this dictionary nor keeps old secrets in
     // memory.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, TimeSpan Lifetime), HttpClient> _sharedHttpClients = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, TimeSpan Lifetime, TimeSpan ConnectTimeout), HttpClient> _sharedHttpClients = new();
 
     /// <summary>The largest response body the client reads when the connection string sets no <c>MaxResponseSize</c>: 64 MiB.</summary>
     internal const int DefaultMaxResponseSize = 64 * 1024 * 1024;
@@ -68,11 +68,11 @@ internal sealed class HranaHttpClient : IDisposable
     /// <summary>The transaction is over (committed, rolled back or abandoned): requests close their stream again.</summary>
     internal void EndTransactionStream() => _keepStreamOpen = false;
 
-    private static HttpClient GetOrCreateHttpClient(string serverUrl, TimeSpan connectionLifetime)
+    private static HttpClient GetOrCreateHttpClient(string serverUrl, TimeSpan connectionLifetime, TimeSpan connectTimeout)
     {
         var baseUri = ValidateServerUrl(serverUrl);
-        return _sharedHttpClients.GetOrAdd((baseUri.AbsoluteUri, connectionLifetime), k => new HttpClient(
-            new SocketsHttpHandler { PooledConnectionLifetime = k.Lifetime },
+        return _sharedHttpClients.GetOrAdd((baseUri.AbsoluteUri, connectionLifetime, connectTimeout), k => new HttpClient(
+            new SocketsHttpHandler { PooledConnectionLifetime = k.Lifetime, ConnectTimeout = k.ConnectTimeout },
             disposeHandler: true)
         {
             BaseAddress = new Uri(k.Url.TrimEnd('/')),
@@ -116,7 +116,8 @@ internal sealed class HranaHttpClient : IDisposable
     /// <param name="token">The bearer token, sent with every request.</param>
     /// <param name="maxResponseSize">The largest response body to read, in bytes; <see langword="null"/> for <see cref="DefaultMaxResponseSize"/>.</param>
     /// <param name="connectionLifetime">How long a pooled connection lives; <see langword="null"/> for <see cref="DefaultConnectionLifetime"/>, <see cref="TimeSpan.Zero"/> for no limit.</param>
-    public HranaHttpClient(string serverUrl, string? token = null, int? maxResponseSize = null, TimeSpan? connectionLifetime = null)
+    /// <param name="connectTimeout">How long opening a TCP/TLS connection may take; <see langword="null"/> or <see cref="TimeSpan.Zero"/> for no limit of its own (the command timeout still applies).</param>
+    public HranaHttpClient(string serverUrl, string? token = null, int? maxResponseSize = null, TimeSpan? connectionLifetime = null, TimeSpan? connectTimeout = null)
     {
         var lifetime = connectionLifetime ?? DefaultConnectionLifetime;
         if (lifetime < TimeSpan.Zero)
@@ -124,7 +125,13 @@ internal sealed class HranaHttpClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(connectionLifetime), "The connection lifetime must not be negative.");
         }
 
-        _httpClient = GetOrCreateHttpClient(serverUrl, lifetime == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : lifetime);
+        var connect = connectTimeout ?? TimeSpan.Zero;
+        if (connect < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(connectTimeout), "The connect timeout must not be negative.");
+        }
+
+        _httpClient = GetOrCreateHttpClient(serverUrl, lifetime == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : lifetime, connect == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : connect);
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
