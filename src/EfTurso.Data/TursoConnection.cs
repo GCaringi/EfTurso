@@ -183,7 +183,11 @@ public sealed class TursoConnection : DbConnection
                 "The connection string must contain a 'Server' value (e.g. Server=https://<db>-<org>.turso.io).");
         }
 
-        _client = new HranaHttpClient(server, builder.Token);
+        _client = new HranaHttpClient(
+            server,
+            builder.Token,
+            builder.MaxResponseSize,
+            builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
         SetState(ConnectionState.Open);
     }
 
