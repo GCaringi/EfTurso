@@ -9,7 +9,7 @@ namespace EfTurso.Data.Tests;
 /// CloudSmoke so the release gate runs it on Turso Cloud, where the behavior is not known yet.
 /// </summary>
 [Trait("Category", "CloudSmoke")]
-public class CloudConcurrentWriterTests
+public class CloudConcurrentWriterTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static string UniqueTableName => "cloud_writer_probe_" + Guid.NewGuid().ToString("N")[..8];
 
@@ -22,8 +22,9 @@ public class CloudConcurrentWriterTests
     }
 
     // The observed behavior is what #95 needs: it goes to the workflow summary when the test runs on GitHub Actions.
-    private static void Observe(string observation)
+    private void Observe(string observation)
     {
+        output.WriteLine("#95 probe: " + observation);
         var summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
         if (!string.IsNullOrEmpty(summary))
         {
