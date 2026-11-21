@@ -187,7 +187,8 @@ public sealed class TursoConnection : DbConnection
             server,
             builder.Token,
             builder.MaxResponseSize,
-            builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
+            builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
+            builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
         SetState(ConnectionState.Open);
     }
 

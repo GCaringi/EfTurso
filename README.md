@@ -98,6 +98,32 @@ options.UseTurso(connectionString, o => o
     .MigrationsLockWaitTimeout(TimeSpan.FromMinutes(45)));
 ```
 
+### Retries on transient failures
+
+Retries are **off by default**. Turn them on with `UseTurso(..., o => o.EnableRetryOnFailure())`: up to 6 retries with exponential backoff, at most 30 seconds between two attempts. `EnableRetryOnFailure(maxRetryCount)` and `EnableRetryOnFailure(maxRetryCount, maxRetryDelay)` change the limits; leave the call out to disable retries. When the server answers 429 or 503 with a `Retry-After` header, the strategy waits at least that long (never more than the maximum delay).
+
+| Retried (transient) | Never retried |
+| --- | --- |
+| Network failures: DNS, connection refused or reset, TLS (`HttpRequestException`, `SocketException`) | SQL errors: syntax, constraint violations, missing tables (`HranaException` without an HTTP status) |
+| Timeouts (`TimeoutException`, the command timeout, the connect timeout) | Authentication and request errors: HTTP 400, 401, 403, 404 |
+| HTTP 408, 425, 429 and 5xx | Cancellation by your token or `DbCommand.Cancel()` (`OperationCanceledException`) |
+
+Each retry starts on a fresh server stream. EF retries the **whole unit of work**, so a transaction you open yourself has to go inside the strategy, as with any EF provider; the failed attempt's transaction is never committed, so its writes are not kept:
+
+```csharp
+var strategy = db.Database.CreateExecutionStrategy();
+await strategy.ExecuteAsync(async () =>
+{
+    await using var tx = await db.Database.BeginTransactionAsync();
+    // ... reads and writes ...
+    await tx.CommitAsync();
+});
+```
+
+One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
+
+Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
+
 ### Command timeout and cancellation
 
 Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.

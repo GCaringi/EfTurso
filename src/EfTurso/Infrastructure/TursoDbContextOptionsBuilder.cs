@@ -49,8 +49,8 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
     /// throttling 429, server errors 5xx) — the equivalent of SQL Server's <c>EnableRetryOnFailure</c>.
     /// </summary>
     /// <remarks>
-    /// Default values of 6 retry attempts and a 30-second maximum delay are used. Not supported inside
-    /// user-initiated transactions (EF throws when the strategy is combined with an explicit transaction).
+    /// Default values of 6 retry attempts and a 30-second maximum delay are used. A transaction you open yourself
+    /// must run inside <c>Database.CreateExecutionStrategy().Execute(...)</c>: EF throws when it is opened outside it.
     /// </remarks>
     public virtual TursoDbContextOptionsBuilder EnableRetryOnFailure()
         => ExecutionStrategy(c => new TursoRetryingExecutionStrategy(c));
