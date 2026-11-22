@@ -5,7 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-n### Added
+
+### Added
+- A public LINQ / EF Core compatibility page, `docs/COMPATIBILITY.md` (#4): what is supported, partial, unsupported or not available, by area (querying, relationships, grouping and aggregates, bulk operations, saving changes and concurrency, migrations, types, ADO.NET). It is checked against the conformance suite (last full Turso Cloud run: 2243 passed, 0 failed, 9 not executed) and linked from the README.
 
 ## [0.0.7-alpha] - 2026-11-22
 
