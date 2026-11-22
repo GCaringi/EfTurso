@@ -10,7 +10,8 @@ namespace EfTurso.Data;
 /// All the statements go to the server in <b>one request</b> (a Hrana <c>batch</c>): each step runs only if the
 /// previous one succeeded, so the batch stops at the first failure. The statements before it have run, the ones after
 /// it have not, and a <see cref="HranaException" /> names the index of the failed one. A statement that does not
-/// parse makes the server reject the whole batch before running any of it. Like any other command, a batch is not
+/// parse fails the batch too, but whether the statements before it ran depends on the server (a local sqld rejects
+/// the whole batch first, Turso Cloud runs the earlier ones). Like any other command, a batch is not
 /// atomic unless it runs in a transaction. <see cref="Timeout" /> and <see cref="Cancel" /> apply to the batch as a
 /// whole. <see cref="DbBatch.ExecuteReaderAsync(CancellationToken)" /> returns one result set per statement that
 /// returns columns (statements such as <c>INSERT</c> produce none), read with <c>NextResult()</c>.

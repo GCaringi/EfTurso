@@ -314,7 +314,7 @@ internal sealed class HranaHttpClient : IDisposable
     /// <returns>One result per statement, in order, when every statement succeeded.</returns>
     /// <exception cref="HranaException">
     /// A statement failed (the message names its index; <see cref="HranaException.HranaCode"/> is the server code), or
-    /// the whole request was rejected, for example because a statement does not parse: then none of them ran.
+    /// the whole request was rejected, for example because a statement does not parse: then the statements before it may or may not have run (a local sqld rejects everything first, Turso Cloud does not).
     /// </exception>
     public async Task<IReadOnlyList<HranaExecuteResult>> ExecuteChainAsync(
         IReadOnlyList<HranaBatchStatement> statements,

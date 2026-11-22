@@ -350,7 +350,7 @@ public class TursoConnectionContractTests
     }
 
     [TursoFact]
-    public void A_statement_that_does_not_parse_makes_the_server_reject_the_whole_batch()
+    public void A_statement_that_does_not_parse_fails_the_batch()
     {
         var table = "batch_parse_" + Guid.NewGuid().ToString("N")[..8];
         using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
@@ -364,7 +364,9 @@ public class TursoConnectionContractTests
 
             Assert.Throws<HranaException>(() => batch.ExecuteNonQuery());
 
-            Assert.Equal(0, Count(connection, table)); // nothing ran, not even the valid first statement
+            // A local sqld rejects the whole batch before running it (0 rows); Turso Cloud runs the statements before the
+            // bad one (1 row). Either way the batch failed and the statements after the bad one did not run.
+            Assert.InRange(Count(connection, table), 0, 1);
         }
         finally
         {
