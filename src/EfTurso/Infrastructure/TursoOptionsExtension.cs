@@ -23,6 +23,7 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     private DbContextOptionsExtensionInfo? _info;
     private TimeSpan _migrationsLockTimeout = DefaultMigrationsLockTimeout;
     private TimeSpan _migrationsLockWaitTimeout = DefaultMigrationsLockWaitTimeout;
+    private Func<HttpClient>? _httpClientFactory;
 
     /// <summary>
     /// Creates a new set of Turso options with default values.
@@ -39,6 +40,7 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     {
         _migrationsLockTimeout = copyFrom._migrationsLockTimeout;
         _migrationsLockWaitTimeout = copyFrom._migrationsLockWaitTimeout;
+        _httpClientFactory = copyFrom._httpClientFactory;
     }
 
     /// <summary>
@@ -55,6 +57,23 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// </summary>
     public virtual TimeSpan MigrationsLockWaitTimeout
         => _migrationsLockWaitTimeout;
+
+    /// <summary>
+    /// Creates the <see cref="HttpClient"/> the application wants the connections to use, or <see langword="null"/>
+    /// for the client the provider shares per server. Called each time a connection is created; the provider never
+    /// disposes what it returns.
+    /// </summary>
+    public virtual Func<HttpClient>? HttpClientFactory
+        => _httpClientFactory;
+
+    /// <summary>Returns a copy of these options that creates the HTTP client with <paramref name="factory"/>.</summary>
+    /// <param name="factory">The factory, or <see langword="null"/> to use the shared client again.</param>
+    public virtual TursoOptionsExtension WithHttpClientFactory(Func<HttpClient>? factory)
+    {
+        var clone = (TursoOptionsExtension)Clone();
+        clone._httpClientFactory = factory;
+        return clone;
+    }
 
     /// <summary>
     /// Returns a copy of these options with the given migration lock timeout.
@@ -122,6 +141,11 @@ public class TursoOptionsExtension : RelationalOptionsExtension
                 if (Extension.MigrationsLockWaitTimeout != DefaultMigrationsLockWaitTimeout)
                 {
                     fragment += $"MigrationsLockWaitTimeout={Extension.MigrationsLockWaitTimeout} ";
+                }
+
+                if (Extension.HttpClientFactory is not null)
+                {
+                    fragment += "HttpClient=provided ";
                 }
 
                 return fragment;

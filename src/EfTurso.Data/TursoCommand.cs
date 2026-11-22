@@ -9,7 +9,8 @@ namespace EfTurso.Data;
 /// </summary>
 public sealed class TursoCommand : DbCommand
 {
-    private TursoParameterCollection _parameters = new();
+    private readonly TursoParameterCollection _parameters = new();
+    private TursoConnection? _connection;
 
     public TursoCommand()
     {
@@ -32,48 +33,120 @@ public sealed class TursoCommand : DbCommand
         set => _commandText = value;
     }
 
-    public override int CommandTimeout { get; set; }
+    /// <summary>The default <see cref="CommandTimeout" />, in seconds: what the fixed HTTP timeout used to be.</summary>
+    public const int DefaultCommandTimeout = 100;
 
-    public override CommandType CommandType { get; set; }
+    private int _commandTimeout = DefaultCommandTimeout;
+
+    /// <summary>
+    /// How long, in seconds, one execution may take before it is abandoned with a <see cref="TimeoutException" />.
+    /// 0 means no limit, as in the other ADO.NET providers. Defaults to <see cref="DefaultCommandTimeout" />.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public override int CommandTimeout
+    {
+        get => _commandTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _commandTimeout = value;
+        }
+    }
+
+    private TimeSpan Timeout
+        => _commandTimeout == 0 ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_commandTimeout);
+
+    private CommandType _commandType = CommandType.Text;
+
+    /// <summary>
+    /// Only <see cref="System.Data.CommandType.Text" /> is supported: Hrana has no stored procedures and no
+    /// <c>TableDirect</c>, so any other value is rejected instead of being accepted and ignored.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not <see cref="System.Data.CommandType.Text" />.</exception>
+    public override CommandType CommandType
+    {
+        get => _commandType;
+        set
+        {
+            if (value != CommandType.Text)
+            {
+                throw new ArgumentException(
+                    $"CommandType.{value} is not supported by Turso; only CommandType.Text is.", nameof(value));
+            }
+
+            _commandType = value;
+        }
+    }
 
     public override bool DesignTimeVisible { get; set; }
 
     public override UpdateRowSource UpdatedRowSource { get; set; }
 
-    protected override DbConnection? DbConnection { get; set; }
+    /// <summary>The connection of the command. Only a <see cref="TursoConnection" /> can be assigned.</summary>
+    /// <exception cref="ArgumentException">The value is a connection of another provider.</exception>
+    protected override DbConnection? DbConnection
+    {
+        get => _connection;
+        set => _connection = value switch
+        {
+            null => null,
+            TursoConnection connection => connection,
+            _ => throw new ArgumentException(
+                $"A Turso command needs a {nameof(TursoConnection)}, not a {value.GetType().Name}.", nameof(value)),
+        };
+    }
     protected override DbParameterCollection DbParameterCollection => _parameters;
-    // TODO: DbTransaction is never read by ExecuteCore/ExecuteCoreAsync, so a command's assigned
-    // Transaction is not validated/enforced against the connection's active transaction (unlike
-    // SqlClient/Sqlite, which throw when they mismatch). Deferred as a future enhancement.
+    /// <summary>
+    /// The transaction the command runs in. As with SqlClient and Microsoft.Data.Sqlite, a command on a
+    /// connection that has a pending transaction must have that transaction assigned, and a command
+    /// whose transaction is not the connection's current one is rejected when it executes.
+    /// </summary>
     protected override DbTransaction? DbTransaction { get; set; }
 
     public new TursoConnection? Connection
     {
-        get => (TursoConnection?)DbConnection;
-        set => DbConnection = value;
+        get => _connection;
+        set => _connection = value;
     }
 
+    // The cancellation source of the execution in progress, if any. Cancel() fires it from another thread.
+    private CancellationTokenSource? _execution;
+
+    /// <summary>
+    /// Cancels the execution in progress on another thread: it ends with an <see cref="OperationCanceledException" />.
+    /// Does nothing when the command is idle. Hrana over HTTP cannot interrupt a statement the server is already
+    /// running; the client stops waiting for it (the server finishes or aborts it on its own).
+    /// </summary>
     public override void Cancel()
     {
-        // Hrana over HTTP has no statement cancellation
+        try
+        {
+            Volatile.Read(ref _execution)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The execution finished in the meantime: nothing left to cancel.
+        }
     }
 
     public override int ExecuteNonQuery()
     {
         var result = ExecuteCore(wantRows: false);
-        return checked((int)result.AffectedRowCount);
+        return ToInt32(result.AffectedRowCount);
     }
 
     public override object? ExecuteScalar()
-    {
-        var result = ExecuteCore(wantRows: true);
-        if (result.Rows.Count == 0 || result.Columns.Count == 0)
-        {
-            return null;
-        }
-        var value = result.Rows[0][0];
-        return value is DBNull ? null : value;
-    }
+        => FirstValue(ExecuteCore(wantRows: true));
+
+    // ADO.NET contract (SqlClient, Microsoft.Data.Sqlite): null when there is no row, DBNull.Value when the
+    // first column of the first row is NULL.
+    private static object? FirstValue(HranaExecuteResult result)
+        => result.Rows.Count == 0 || result.Columns.Count == 0 ? null : result.Rows[0][0];
+
+    // The affected row count is a 64-bit number on the wire but ExecuteNonQuery returns an int: clamp
+    // instead of throwing OverflowException after the statement already ran.
+    internal static int ToInt32(long affectedRows)
+        => (int)Math.Clamp(affectedRows, 0, int.MaxValue);
 
     public override void Prepare()
     {
@@ -86,82 +159,143 @@ public sealed class TursoCommand : DbCommand
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
         var result = ExecuteCore(wantRows: true);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
         var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows);
+        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
     public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
         var result = await ExecuteCoreAsync(wantRows: false, cancellationToken).ConfigureAwait(false);
-        return checked((int)result.AffectedRowCount);
+        return ToInt32(result.AffectedRowCount);
     }
 
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+        => FirstValue(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false));
+
+    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. The other
+    // behaviors are hints (SingleRow, SequentialAccess) or unsupported (SchemaOnly and KeyInfo still run
+    // the statement and return its rows).
+    private TursoConnection? ConnectionToClose(CommandBehavior behavior)
+        => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
+
+    private void ValidateTransaction(TursoConnection connection)
+        => ValidateTransaction(connection, DbTransaction);
+
+    // Shared with TursoBatch: the transaction a command (or batch) names must be the connection's current one.
+    internal static void ValidateTransaction(TursoConnection connection, DbTransaction? transaction)
     {
-        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        if (result.Rows.Count == 0 || result.Columns.Count == 0)
+        var current = connection.CurrentTransaction;
+        if (ReferenceEquals(transaction, current))
         {
-            return null;
+            return;
         }
-        var value = result.Rows[0][0];
-        return value is DBNull ? null : value;
+
+        if (transaction is null)
+        {
+            throw new InvalidOperationException(
+                "Execute requires the command to have a transaction object when the connection assigned to the "
+                + "command is in a pending local transaction. Set the Transaction property of the command.");
+        }
+
+        throw new InvalidOperationException(
+            transaction is TursoTransaction { IsCompleted: true }
+                ? "The transaction assigned to the command has already been committed or rolled back."
+                : "The transaction assigned to the command is not the current transaction of its connection.");
+    }
+
+    // Everything both execution paths check before sending: an open connection, the right transaction, text and
+    // bindable parameters. Throws before any request is made.
+    private (HranaHttpClient Client, List<NamedArg> NamedArgs) PrepareExecution()
+    {
+        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
+        var client = connection.GetOpenClient();
+        ValidateTransaction(connection);
+
+        if (string.IsNullOrWhiteSpace(CommandText))
+        {
+            throw new InvalidOperationException("CommandText is empty.");
+        }
+
+        return (client, BuildNamedArgs());
     }
 
     private HranaExecuteResult ExecuteCore(bool wantRows)
     {
-        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
-        connection.EnsureOpen();
-        var client = connection.Client!;
+        var (client, namedArgs) = PrepareExecution();
 
-        if (string.IsNullOrWhiteSpace(CommandText))
+        using var execution = new CancellationTokenSource();
+        Volatile.Write(ref _execution, execution);
+        try
         {
-            throw new InvalidOperationException("CommandText is empty.");
+            return client.ExecuteStmt(CommandText, null, namedArgs, wantRows, Timeout, execution.Token);
         }
-
-        var namedArgs = BuildNamedArgs();
-
-        return client.ExecuteStmt(CommandText, null, namedArgs, wantRows);
+        finally
+        {
+            Interlocked.CompareExchange(ref _execution, null, execution);
+        }
     }
 
     private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
     {
-        var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
-        connection.EnsureOpen();
-        var client = connection.Client!;
+        var (client, namedArgs) = PrepareExecution();
 
-        if (string.IsNullOrWhiteSpace(CommandText))
+        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Volatile.Write(ref _execution, execution);
+        try
         {
-            throw new InvalidOperationException("CommandText is empty.");
+            return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, Timeout, execution.Token)
+                .ConfigureAwait(false);
         }
-
-        var namedArgs = BuildNamedArgs();
-
-        return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            Interlocked.CompareExchange(ref _execution, null, execution);
+        }
     }
 
     /// <summary>
     /// Maps ADO.NET parameters to Hrana named args (SQL uses :name, @name or $name bindings).
-    /// Hrana only binds inputs, so any other <see cref="ParameterDirection"/> is rejected instead of being ignored.
+    /// Hrana only binds inputs, so any other <see cref="ParameterDirection"/> is rejected instead of being ignored,
+    /// and so is a parameter without a name: a positional <c>?</c> has no name to bind, and sending it empty used to
+    /// fail on the server with an unrelated error.
     /// </summary>
-    internal List<NamedArg> BuildNamedArgs()
+    internal List<NamedArg> BuildNamedArgs() => BuildNamedArgs(_parameters);
+
+    internal static List<NamedArg> BuildNamedArgs(TursoParameterCollection source)
     {
-        var namedArgs = new List<NamedArg>(_parameters.Count);
-        foreach (var parameter in _parameters)
+        var parameters = source.Items;
+        var namedArgs = new List<NamedArg>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i++)
         {
-            var tursoParameter = (TursoParameter)parameter;
-            if (tursoParameter.Direction != ParameterDirection.Input)
+            var parameter = parameters[i];
+            if (parameter.Direction != ParameterDirection.Input)
             {
                 throw new NotSupportedException(
-                    $"Parameter '{tursoParameter.ParameterName}' has direction {tursoParameter.Direction}; only Input parameters are supported.");
+                    $"Parameter '{parameter.ParameterName}' has direction {parameter.Direction}; only Input parameters are supported.");
             }
-            var name = tursoParameter.ParameterName.TrimStart('@', ':', '$');
-            namedArgs.Add(new NamedArg(name, HranaHttpClient.EncodeValue(tursoParameter.Value)));
+
+            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), HranaHttpClient.EncodeValue(parameter.Value)));
         }
+
         return namedArgs;
+    }
+
+    // Removes the one prefix character (@, : or $) the SQL uses to mark a named parameter. Only one: "@@x" is the
+    // parameter "@x", it must not collapse into "x" and silently bind to another name.
+    internal static string NormalizeName(string parameterName, int index)
+    {
+        var name = parameterName.Length > 0 && parameterName[0] is '@' or ':' or '$'
+            ? parameterName[1..]
+            : parameterName;
+
+        return name.Length > 0
+            ? name
+            : throw new InvalidOperationException(
+                $"The parameter at index {index} has no name{(parameterName.Length > 0 ? $" (only the prefix '{parameterName}')" : string.Empty)}. "
+                + "Turso binds parameters by name (:name, @name or $name); positional '?' parameters are not supported.");
     }
 }

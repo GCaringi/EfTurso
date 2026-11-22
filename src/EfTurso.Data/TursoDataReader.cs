@@ -9,60 +9,168 @@ namespace EfTurso.Data;
 /// </summary>
 public sealed class TursoDataReader : DbDataReader
 {
-    private readonly IReadOnlyList<string> _columns;
-    private readonly IReadOnlyList<string?> _declaredTypes;
-    private readonly IReadOnlyList<IReadOnlyList<object?>> _rows;
+    // The result sets of the batch (one for a plain command); the fields below describe the current one.
+    private readonly IReadOnlyList<ReaderResultSet> _resultSets;
+    private readonly int _recordsAffected;
+    private int _resultSetIndex;
+    private IReadOnlyList<string> _columns;
+    private IReadOnlyList<string?> _declaredTypes;
+    private IReadOnlyList<IReadOnlyList<object?>> _rows;
+    private readonly DbConnection? _connectionToClose;
+    private Dictionary<string, int>? _ordinals;
     private int _position = -1;
-
-    public TursoDataReader()
-    {
-        _columns = Array.Empty<string>();
-        _declaredTypes = Array.Empty<string?>();
-        _rows = Array.Empty<IReadOnlyList<object?>>();
-    }
+    private bool _closed;
 
     internal TursoDataReader(
         IReadOnlyList<string> columns,
         IReadOnlyList<string?>? declaredTypes,
-        IReadOnlyList<IReadOnlyList<object?>> rows)
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        DbConnection? connectionToClose = null)
+        : this([new ReaderResultSet(columns, declaredTypes, rows)], -1, connectionToClose)
     {
-        _columns = columns;
-        _declaredTypes = declaredTypes ?? Array.Empty<string?>();
-        _rows = rows;
     }
+
+    /// <summary>A reader over several result sets (a batch); <c>NextResult()</c> moves from one to the next.</summary>
+    internal TursoDataReader(
+        IReadOnlyList<ReaderResultSet> resultSets,
+        int recordsAffected,
+        DbConnection? connectionToClose = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(resultSets.Count);
+        _resultSets = resultSets;
+        _recordsAffected = recordsAffected;
+        _connectionToClose = connectionToClose;
+        (_columns, _declaredTypes, _rows) = Describe(resultSets[0]);
+    }
+
+    private static (IReadOnlyList<string>, IReadOnlyList<string?>, IReadOnlyList<IReadOnlyList<object?>>) Describe(ReaderResultSet set)
+        => (set.Columns, set.DeclaredTypes ?? Array.Empty<string?>(), set.Rows);
 
     public override int FieldCount => _columns.Count;
 
     public override object this[string name] => this[GetOrdinal(name)];
-    public override object this[int ordinal] => _rows[_position][ordinal] ?? DBNull.Value;
+
+    public override object this[int ordinal]
+    {
+        get
+        {
+            var row = CurrentRow();
+            // DbDataReader documents IndexOutOfRangeException for a bad ordinal.
+#pragma warning disable CA2201
+            return (uint)ordinal < (uint)row.Count
+                ? row[ordinal] ?? DBNull.Value
+                : throw new IndexOutOfRangeException($"The column ordinal {ordinal} is out of range (0 to {row.Count - 1}).");
+#pragma warning restore CA2201
+        }
+    }
 
     public override int Depth => 0;
     public override bool HasRows => _rows.Count > 0;
-    public override bool IsClosed => _position >= _rows.Count;
-    public override int RecordsAffected => -1;
+
+    /// <summary>True once <see cref="Close" /> or <c>Dispose</c> was called, not when the last row was read.</summary>
+    public override bool IsClosed => _closed;
+    public override int RecordsAffected => _recordsAffected;
     public override int VisibleFieldCount => FieldCount;
+
+    /// <summary>
+    /// Closes the reader. If the command ran with <see cref="System.Data.CommandBehavior.CloseConnection" />,
+    /// the connection is closed with it.
+    /// </summary>
+    public override void Close()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _closed = true;
+        _connectionToClose?.Close();
+    }
+
+    // The row the reader is positioned on. Before the first Read(), after the last row and on a closed
+    // reader there is none: ADO.NET readers throw InvalidOperationException then, not
+    // ArgumentOutOfRangeException from an index.
+    private IReadOnlyList<object?> CurrentRow()
+    {
+        if (_closed)
+        {
+            throw new InvalidOperationException("Invalid attempt to read from a closed reader.");
+        }
+
+        if (_position < 0 || _position >= _rows.Count)
+        {
+            throw new InvalidOperationException(
+                _position < 0
+                    ? "No current row: call Read() before reading a value."
+                    : "No current row: Read() already returned false.");
+        }
+
+        return _rows[_position];
+    }
 
     public override bool GetBoolean(int ordinal) => Convert.ToBoolean(this[ordinal], CultureInfo.InvariantCulture);
     public override byte GetByte(int ordinal) => Convert.ToByte(this[ordinal], CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Copies bytes of a BLOB value. With a <see langword="null" /> <paramref name="buffer" /> it returns the
+    /// total length instead.
+    /// </summary>
     public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
-        => throw new NotSupportedException();
+    {
+        var blob = this[ordinal] as byte[]
+            ?? throw new InvalidCastException($"Column '{GetName(ordinal)}' does not hold a BLOB.");
+        return CopyRange(blob, dataOffset, buffer, bufferOffset, length);
+    }
 
     public override char GetChar(int ordinal) => Convert.ToChar(this[ordinal], CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Copies characters of a text value. With a <see langword="null" /> <paramref name="buffer" /> it returns
+    /// the total length instead.
+    /// </summary>
     public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
-        => throw new NotSupportedException();
+        => CopyRange(GetString(ordinal).ToCharArray(), dataOffset, buffer, bufferOffset, length);
+
+    // Shared by GetBytes and GetChars. Reading past the end copies nothing and returns 0.
+    private static long CopyRange<T>(T[] source, long dataOffset, T[]? buffer, int bufferOffset, int length)
+    {
+        if (buffer is null)
+        {
+            return source.Length;
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(dataOffset);
+        ArgumentOutOfRangeException.ThrowIfNegative(bufferOffset);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        if (bufferOffset > buffer.Length || length > buffer.Length - bufferOffset)
+        {
+            throw new ArgumentOutOfRangeException(nameof(length), "The buffer is too small for the requested range.");
+        }
+
+        if (dataOffset >= source.Length)
+        {
+            return 0;
+        }
+
+        var count = (int)Math.Min(length, source.Length - dataOffset);
+        Array.Copy(source, dataOffset, buffer, bufferOffset, count);
+        return count;
+    }
 
     public override string GetDataTypeName(int ordinal)
         => _declaredTypes.Count > ordinal && _declaredTypes[ordinal] is { } declaredType
             ? declaredType
             : GetFieldType(ordinal).Name;
 
-    public override DateTime GetDateTime(int ordinal) => DateTime.Parse(
-        Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
-        DateTimeStyles.RoundtripKind);
+    // A date is TEXT (what this provider writes) or a number: SQLite's own date functions produce a
+    // Julian day (REAL, or INTEGER for whole days). Every date method goes through ToDateTime.
+    public override DateTime GetDateTime(int ordinal)
+        => ToDateTime(this[ordinal], text => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
     public override decimal GetDecimal(int ordinal) => Convert.ToDecimal(this[ordinal], CultureInfo.InvariantCulture);
     public override double GetDouble(int ordinal) => Convert.ToDouble(this[ordinal], CultureInfo.InvariantCulture);
 
-    public override IEnumerator GetEnumerator() => _rows[_position].GetEnumerator();
+    /// <summary>Enumerates the remaining rows (as <see cref="DbDataRecord" />), not the values of one row.</summary>
+    public override IEnumerator GetEnumerator() => new DbEnumerator(this);
 
     public override Type GetFieldType(int ordinal)
     {
@@ -103,20 +211,43 @@ public sealed class TursoDataReader : DbDataReader
 
     public override int GetOrdinal(string name)
     {
-        for (var i = 0; i < _columns.Count; i++)
+        ArgumentNullException.ThrowIfNull(name);
+
+        // Built once on first use; the first column wins when names repeat, like the linear scan it replaces.
+        if (_ordinals is null)
         {
-            if (string.Equals(_columns[i], name, StringComparison.OrdinalIgnoreCase))
+            var ordinals = new Dictionary<string, int>(_columns.Count, StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < _columns.Count; i++)
             {
-                return i;
+                ordinals.TryAdd(_columns[i], i);
             }
+
+            _ordinals = ordinals;
         }
+
+        if (_ordinals.TryGetValue(name, out var ordinal))
+        {
+            return ordinal;
+        }
+
         // DbDataReader.GetOrdinal is documented to throw IndexOutOfRangeException for an unknown column.
 #pragma warning disable CA2201
         throw new IndexOutOfRangeException($"No column named '{name}'.");
 #pragma warning restore CA2201
     }
 
-    public override string GetString(int ordinal) => (string)this[ordinal];
+    /// <summary>
+    /// Reads a text value, or converts a number to its invariant text (as Microsoft.Data.Sqlite does).
+    /// NULL and BLOB values throw <see cref="InvalidCastException" />.
+    /// </summary>
+    public override string GetString(int ordinal)
+        => this[ordinal] switch
+        {
+            string text => text,
+            DBNull => throw new InvalidCastException($"Column '{GetName(ordinal)}' is NULL."),
+            byte[] => throw new InvalidCastException($"Column '{GetName(ordinal)}' holds a BLOB, not text."),
+            var other => Convert.ToString(other, CultureInfo.InvariantCulture)!,
+        };
     public override object GetValue(int ordinal) => this[ordinal];
 
     /// <summary>
@@ -350,40 +481,44 @@ public sealed class TursoDataReader : DbDataReader
     private DateTimeOffset GetDateTimeOffset(int ordinal)
     {
         var value = this[ordinal];
-        return value switch
-        {
-            long ticks => new DateTimeOffset(FromJulianDate(ticks), TimeSpan.Zero),
-            double julian => new DateTimeOffset(FromJulianDate(julian), TimeSpan.Zero),
-            _ => DateTimeOffset.Parse(
+        return value is long or double
+            ? new DateTimeOffset(ToDateTime(value, _ => default), TimeSpan.Zero)
+            : DateTimeOffset.Parse(
                 Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal),
-        };
+                DateTimeStyles.AssumeUniversal);
     }
 
     private DateOnly GetDateOnly(int ordinal)
     {
         var value = this[ordinal];
-        return value switch
-        {
-            long ticks => DateOnly.FromDateTime(FromJulianDate(ticks)),
-            double julian => DateOnly.FromDateTime(FromJulianDate(julian)),
-            _ => DateOnly.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
-        };
+        return value is long or double
+            ? DateOnly.FromDateTime(ToDateTime(value, _ => default))
+            : DateOnly.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
     }
 
     private TimeOnly GetTimeOnly(int ordinal)
         => TimeOnly.Parse(Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
 
+    // A number is a count of days, not ticks.
     private TimeSpan GetTimeSpan(int ordinal)
     {
         var value = this[ordinal];
         return value switch
         {
-            long ticks => TimeSpan.FromDays(ticks),
+            long wholeDays => TimeSpan.FromDays(wholeDays),
             double days => TimeSpan.FromDays(days),
             _ => TimeSpan.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
         };
     }
+
+    // A number is a Julian day; anything else is text for <paramref name="parseText" />.
+    private static DateTime ToDateTime(object value, Func<string, DateTime> parseText)
+        => value switch
+        {
+            long julianDay => FromJulianDate(julianDay),
+            double julianDay => FromJulianDate(julianDay),
+            _ => parseText(Convert.ToString(value, CultureInfo.InvariantCulture)!),
+        };
 
     private byte[] GetBlob(int ordinal)
         => (byte[])this[ordinal];
@@ -421,7 +556,8 @@ public sealed class TursoDataReader : DbDataReader
 
     public override int GetValues(object[] values)
     {
-        var row = _rows[_position];
+        ArgumentNullException.ThrowIfNull(values);
+        var row = CurrentRow();
         var count = Math.Min(values.Length, row.Count);
         for (var i = 0; i < count; i++)
         {
@@ -430,13 +566,47 @@ public sealed class TursoDataReader : DbDataReader
         return count;
     }
 
-    public override bool IsDBNull(int ordinal) => this[ordinal] == DBNull.Value;
+    public override bool IsDBNull(int ordinal) => this[ordinal] is DBNull;
 
-    public override bool NextResult() => false;
+    /// <summary>Moves to the next result set of a batch; a plain command has only one, so it returns false.</summary>
+    public override bool NextResult()
+    {
+        if (_closed)
+        {
+            throw new InvalidOperationException("Invalid attempt to call NextResult when the reader is closed.");
+        }
+
+        if (_resultSetIndex + 1 >= _resultSets.Count)
+        {
+            return false;
+        }
+
+        _resultSetIndex++;
+        (_columns, _declaredTypes, _rows) = Describe(_resultSets[_resultSetIndex]);
+        _ordinals = null;
+        _position = -1;
+        return true;
+    }
 
     public override bool Read()
     {
-        _position++;
+        if (_closed)
+        {
+            throw new InvalidOperationException("Invalid attempt to call Read when the reader is closed.");
+        }
+
+        // Stay one past the end once the rows ran out instead of counting up for ever.
+        if (_position < _rows.Count)
+        {
+            _position++;
+        }
+
         return _position < _rows.Count;
     }
 }
+
+/// <summary>One result set of a reader: the columns, their declared types and the rows.</summary>
+internal readonly record struct ReaderResultSet(
+    IReadOnlyList<string> Columns,
+    IReadOnlyList<string?>? DeclaredTypes,
+    IReadOnlyList<IReadOnlyList<object?>> Rows);

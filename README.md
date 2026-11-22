@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.5-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Alpha:** this is an early alpha release (`0.0.6-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.5-alpha`) is required.
+Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.6-alpha`) is required.
 
 ## Quick Start
 
@@ -88,7 +88,7 @@ The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToke
 
 ### Migration lock
 
-`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs, so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first.
+`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs (measured on Turso Cloud, #95: a write from a second connection waits for an open write transaction, so a heartbeat on a second connection could not renew it; the timeout is the only protection), so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first.
 
 A migrator that cannot get the lock gives up after 15 minutes with a `TimeoutException` (it used to retry for ever). The message says what holds the lock and how to release it by deleting the row of `__EFMigrationsLock`. Change the limit with `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` waits for ever); to outwait a crashed migrator, keep it longer than `MigrationsLockTimeout`:
 
@@ -97,6 +97,77 @@ options.UseTurso(connectionString, o => o
     .MigrationsLockTimeout(TimeSpan.FromMinutes(30))
     .MigrationsLockWaitTimeout(TimeSpan.FromMinutes(45)));
 ```
+
+### Retries on transient failures
+
+Retries are **off by default**. Turn them on with `UseTurso(..., o => o.EnableRetryOnFailure())`: up to 6 retries with exponential backoff, at most 30 seconds between two attempts. `EnableRetryOnFailure(maxRetryCount)` and `EnableRetryOnFailure(maxRetryCount, maxRetryDelay)` change the limits; leave the call out to disable retries. When the server answers 429 or 503 with a `Retry-After` header, the strategy waits at least that long (never more than the maximum delay).
+
+| Retried (transient) | Never retried |
+| --- | --- |
+| Network failures: DNS, connection refused or reset, TLS (`HttpRequestException`, `SocketException`) | SQL errors: syntax, constraint violations, missing tables (`HranaException` without an HTTP status) |
+| Timeouts (`TimeoutException`, the command timeout, the connect timeout) | Authentication and request errors: HTTP 400, 401, 403, 404 |
+| HTTP 408, 425, 429 and 5xx | Cancellation by your token or `DbCommand.Cancel()` (`OperationCanceledException`) |
+
+Each retry starts on a fresh server stream. EF retries the **whole unit of work**, so a transaction you open yourself has to go inside the strategy, as with any EF provider; the failed attempt's transaction is never committed, so its writes are not kept:
+
+```csharp
+var strategy = db.Database.CreateExecutionStrategy();
+await strategy.ExecuteAsync(async () =>
+{
+    await using var tx = await db.Database.BeginTransactionAsync();
+    // ... reads and writes ...
+    await tx.CommitAsync();
+});
+```
+
+One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
+
+Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
+
+### Using your own HttpClient
+
+By default the provider keeps one `HttpClient` per server. To add resilience handlers, logging, metrics, a proxy or custom certificates with the tools you already use, or to put a fake handler under the provider in your own tests, give it an `HttpClient`:
+
+```csharp
+// with IHttpClientFactory (a named or typed client with your handlers)
+services.AddHttpClient("turso").AddStandardResilienceHandler();
+services.AddDbContext<AppDbContext>((sp, o) => o.UseTurso(connectionString,
+    t => t.UseHttpClient(() => sp.GetRequiredService<IHttpClientFactory>().CreateClient("turso"))));
+
+// or a fixed client
+options.UseTurso(connectionString, t => t.UseHttpClient(myHttpClient));
+
+// direct ADO.NET
+var connection = new TursoConnection(connectionString, myHttpClient); // or connection.HttpClient = ... while closed
+```
+
+Rules:
+- The client is **yours**: the provider never disposes it and never changes its handler, base address or `Timeout`. The requests go to the `Server` of the connection string with an absolute URI, so the client needs no `BaseAddress`.
+- Set the client's `Timeout` longer than your command timeouts (`HttpClient` defaults to 100 seconds), or it ends a long command before the provider's own timeout does.
+- Still applied: the token (sent with every request), `MaxResponseSize`, the command timeout, cancellation and the `https` rule (`http` only for loopback).
+- No longer applied: `ConnectionLifetime` and `ConnectTimeout`, because they belong to the handler. Configure them on your `SocketsHttpHandler` (`PooledConnectionLifetime`, `ConnectTimeout`).
+- Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests of a transaction: a handler that resends a request cannot know which statements are safe to repeat.
+
+### Command timeout and cancellation
+
+Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
+
+### Transactions and savepoints
+
+A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
+
+### Using the ADO.NET provider directly
+
+- **`Open()` does not contact the server.** Hrana is plain HTTP, so a wrong URL, a bad token or a network failure only appear when the first command runs. `Open()` only validates the connection string. To check reachability and credentials up front, run `SELECT 1` or read `ServerVersion` (the server's `sqlite_version()`, asked once per open connection).
+- `ConnectionString` cannot change while the connection is open, and `StateChange` is raised on open and close.
+- Transactions are always `Serializable` (that is what SQLite gives); any defined `IsolationLevel` is accepted and reported as such, `Chaos` and undefined values throw.
+- `TursoBatch` (`connection.CreateBatch()`) sends several statements in **one request** and stops at the first failure (the statements before it have run, the ones after it have not; the exception names the failed one). A statement that does not parse fails the batch too, but whether the statements before it ran depends on the server (a local sqld rejects the whole batch first, Turso Cloud runs the earlier ones): use a transaction when that matters. `ExecuteReader` returns one result set per statement that returns columns. It is not atomic outside a transaction, and `Timeout` / `Cancel()` apply to the batch as a whole.
+- Parameters are bound **by name**: `:name`, `@name` or `$name` in the SQL, and the `ParameterName` may carry one of those prefixes (only one is removed). A parameter without a name (a positional `?`) throws an `InvalidOperationException` before anything is sent, and `TursoCommand.Connection` only accepts a `TursoConnection`.
+- `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);`
+
+### Checking the database
+
+`Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet.
 
 ### Decimal precision
 

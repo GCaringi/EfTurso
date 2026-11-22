@@ -72,6 +72,10 @@ A few protocol details worth knowing before touching `EfTurso.Data`:
   depends on state set by another **must** be sent as a single batch (multiple `stmt`
   entries in one `requests` array), via `HranaHttpClient.ExecuteBatchAsync` /
   `TursoConnection.ExecuteBatchAsync`, never as separate ADO.NET commands.
+- Migrations that rebuild a table (`AlterColumn`, dropping a column or a foreign key, ...) go through
+  EF's SQLite generator, which emits `PRAGMA foreign_keys` statements around the copy. The provider sends
+  no `PRAGMA` itself; `TursoTableRebuildMigrationTests` checks the rebuild against a real server, so run it
+  when you change how commands, transactions or streams are sent.
 - A single `stmt` accepts **exactly one SQL statement**, never `;`-separated multi-statement
   text; the server rejects it with `SQL_MANY_STATEMENTS`.
 - Values are wrapped with a type tag (64-bit integers travel as JSON strings to avoid

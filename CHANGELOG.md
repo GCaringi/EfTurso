@@ -6,9 +6,73 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.6-alpha] - 2026-11-22
+
+### Added
+- An application can provide its own `HttpClient` (#121): `UseTurso(..., o => o.UseHttpClient(client))` or `o.UseHttpClient(() => factory.CreateClient("turso"))` for EF Core, and `new TursoConnection(connectionString, client)` or `TursoConnection.HttpClient` (while closed) for ADO.NET. It replaces the client the provider shares per server, so resilience handlers, logging, a proxy or a fake handler in tests apply to the requests. The provider never disposes it and leaves its handler, base address and `Timeout` alone; requests use an absolute URI built from `Server`. The token, `MaxResponseSize`, the command timeout, cancellation and the https rule still apply; `ConnectionLifetime` and `ConnectTimeout` do not (they belong to the handler).
+- `TursoFactory` (`DbProviderFactory`, `TursoFactory.Instance`) and `TursoConnection.DbProviderFactory`, so `DbProviderFactories` and factory-based code can create the provider's connections, commands, parameters, connection string builders and batches (#35).
+- `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection` (#35). All the statements go to the server in **one request** (a Hrana `batch`, each step conditioned on the previous one succeeding), so the batch stops at the first failure and costs one round trip: the statements before the failed one have run, the ones after it have not, and the `HranaException` names the failed statement's index and carries the server code. A statement that does not parse fails the batch too, but whether the statements before it ran depends on the server (a local sqld rejects the whole batch first, Turso Cloud runs the earlier ones): use a transaction when that matters. `Timeout` and `Cancel()` apply to the batch as a whole. `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#113).
+
+### Changed
+- `TursoDatabaseCreator` checks and reports properly (#37):
+  - `Exists()` / `ExistsAsync()` run `SELECT 1` instead of always returning `true`. They return `false` only when the server answers 404 (no such database); a rejected token, an unreachable server or a timeout throw with the real cause, so `EnsureCreated` fails with a clear error instead of going on and failing later. `Database.CanConnect()` / `CanConnectAsync()` catch those and return `false`, so they now mean what they say.
+  - `HasTablesAsync`, `CreateAsync`, `ExistsAsync` and `DeleteAsync` are implemented, so `EnsureCreatedAsync()` no longer falls back to blocking calls (see #16).
+  - The table count is read with `Convert.ToInt64` (a missing value counts as 0) instead of a direct `(long)` cast that threw `InvalidCastException` for an `int` or `DBNull`; the query is a constant and the parameter object is built with named arguments.
+- Command parameters fail clearly on bad input (#32). **Breaking for direct ADO.NET users:**
+  - Only one prefix character (`@`, `:` or `$`) is removed from a `ParameterName`: `@@x` is the parameter `@x`, no longer `x` (it used to collapse and bind to another name).
+  - A parameter without a name, which is what a positional `?` gives, throws an `InvalidOperationException` that names its index, before anything is sent. It used to send an empty name and fail on the server with an unrelated error. Positional parameters remain unsupported.
+  - Assigning a connection of another provider to `TursoCommand.Connection` throws `ArgumentException` at once instead of `InvalidCastException` when the command runs.
+  - The command reads its parameters through a typed list instead of casting every item.
+- Hrana streams are closed on the server (#14). Every statement outside a transaction now ends its pipeline with a `close` request (same round trip), so the server frees the stream at once instead of keeping it until it expires; it used to leave one open per command, which counted against quota. A transaction still keeps its stream open from `BEGIN` to `COMMIT`/`ROLLBACK`, and disposing a connection (or the client) with a stream still open sends a best-effort `close` (2 seconds at most, failures ignored).
+- The shared HTTP client no longer keeps tokens or stale DNS (#27):
+  - One `HttpClient` per server instead of one per `(server, token)`: the bearer token is set on every request, so rotating tokens do not grow the static cache or keep old secrets in memory.
+  - Pooled connections are recycled every 2 minutes (`SocketsHttpHandler.PooledConnectionLifetime`), so a DNS change such as a failover is picked up. New connection string key `ConnectionLifetime` (seconds, `0` = never) changes it.
+  - Responses are read with a size limit, 64 MiB by default, instead of the 2 GB `HttpClient` default: a bigger body fails with a `HranaException` (not transient) instead of being buffered. New connection string key `MaxResponseSize` (bytes) changes it, and `TursoConnectionStringBuilder` has the matching `MaxResponseSize` and `ConnectionLifetime` properties. Error response bodies are limited too.
+- Tests for migrations that rebuild a table with foreign keys (#6). SQLite cannot make some changes in place (such as a column becoming `NOT NULL`), so EF copies the table, with `PRAGMA foreign_keys` off. The new tests check, against a real server, that the rows and the foreign key survive, that foreign keys are on again afterwards, and that a rebuild that fails half way is rolled back. The provider itself sends no `PRAGMA` of its own.
+- Resilience (#5): new connection string key `ConnectTimeout` (seconds, `0` or unset = no limit of its own) and `TursoConnectionStringBuilder.ConnectTimeout` bound how long opening a connection may take; the failure is a timeout, which the retrying strategy retries. The README now has a "Retries on transient failures" section: how to enable and configure the strategy, which errors are retried and which never, how to wrap your own transaction so a retry re-runs it as a whole, and the one remaining risk (a failure that hits the `COMMIT` itself). New tests cover a transaction that fails with a transient error and is re-run, and a permanent error that is not retried.
+- Internal clean-up of the command paths (#31): the checks shared by the sync and async execution of `TursoCommand` live in one helper, and `TursoConnection.GetOpenClient()` returns a non-nullable client (it throws "The connection is not open." as before), which removes the `!` operators in the command, batch and transaction. No behavior change.
+- The retrying execution strategy honors the server's throttling signal and no longer depends on a cast (#40): `HranaException.RetryAfter` carries the `Retry-After` header of a failed response (seconds or date), and `TursoRetryingExecutionStrategy` waits at least that long before the next attempt, never more than the configured maximum retry delay. Between attempts it resets the stream through the new `ITursoRelationalConnection.ResetStream()` (resolved from the context's services) instead of `GetDbConnection() as TursoConnection`, which silently did nothing for a wrapped connection. **Breaking only for custom implementations of `ITursoRelationalConnection`**, which must add `ResetStream()`.
+- `TursoParameterCollection` validates its input (#39). **Breaking for direct ADO.NET users:**
+  - `Add`, `Insert`, `AddRange` and `Remove` reject `null` (`ArgumentNullException`) and a parameter of another provider (`InvalidCastException` with a message that names the expected type); `Contains` and `IndexOf` return `false` / `-1` for a foreign value instead of throwing.
+  - Names are compared like the command binds them: after removing one leading `@`, `:` or `$`, so `@id`, `:id` and `id` are the same parameter (they used to be three different ones in lookups). `Contains(string)`, `IndexOf(string)` and the name indexer use this rule.
+  - Adding a parameter whose name duplicates one already in the collection throws `ArgumentException`. Unnamed parameters are still accepted here; the command rejects them when it runs (#32).
+  - An unknown name in the indexer, `RemoveAt(string)` or an indexer assignment throws `IndexOutOfRangeException` (it was `InvalidOperationException` for a read, a silent no-op for a write and for `RemoveAt`).
+  - `AddRange` is atomic: if any item is invalid or duplicated, nothing is added.
+  - New typed overloads: `Add(TursoParameter)` and `AddWithValue(string, object?)`.
+- `TursoConnection` follows the ADO.NET connection contracts (#35). **Breaking for direct ADO.NET users:**
+  - Setting `ConnectionString` while the connection is open throws `InvalidOperationException`.
+  - `StateChange` is raised when the connection opens and closes (also from `Dispose`).
+  - `ServerVersion` is the server's `sqlite_version()` (asked once per open connection) instead of the constant `libSQL (Hrana)`, and throws `InvalidOperationException` when the connection is closed.
+  - `BeginTransaction` rejects `IsolationLevel.Chaos` and undefined values with `ArgumentException`; every other level is accepted and `TursoTransaction.IsolationLevel` reports `Serializable`, the level SQLite really gives.
+  - `Open()` is documented not to contact the server: connectivity and credential errors appear at the first command.
+- `TursoTransaction` state errors, dispose and savepoints (#36). **Breaking for direct ADO.NET users:**
+  - `Commit()` / `Rollback()` (and the async versions) on a transaction that is already committed or rolled back throw `InvalidOperationException` with a clear message instead of sending the statement and returning an opaque server error.
+  - `Transaction.Connection` is `null` once the transaction is over, as ADO.NET documents.
+  - The rollback issued by `Dispose` / `DisposeAsync` waits at most 5 seconds (it could wait the full 100-second default). It only swallows the failures it can expect (`HranaException`, `HttpRequestException`, `TimeoutException`, `OperationCanceledException`, `InvalidOperationException`), no longer every exception including fatal ones; the reason is kept internally.
+  - Savepoints: `SupportsSavepoints` is true and `Save`, `Rollback(name)`, `Release` (and their async versions) run `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT` on the transaction's stream, with the name quoted as an identifier. EF Core now creates savepoints by itself around `SaveChanges` inside a user transaction, so a failed `SaveChanges` no longer leaves the transaction in an unknown state.
+- `CommandTimeout` and `Cancel()` now work (#18). The shared HTTP client has no fixed 100-second timeout any more: each request has its own, taken from `TursoCommand.CommandTimeout` (default 100 seconds, so nothing changes unless you set it; `0` means no limit, a negative value throws `ArgumentOutOfRangeException`). A command that runs out of time throws a `TimeoutException` (it used to be a `TaskCanceledException`); the retry strategy still treats it as transient. `DbCommand.Cancel()` cancels the execution in progress from another thread with an `OperationCanceledException`, which is never retried, and does nothing on an idle command. A transaction whose request timed out or was cancelled is handled like any other failed request: the stream is dropped and the next statement is refused until `ROLLBACK`.
+- `TursoDataReader` now follows the `DbDataReader` contract (#21). **Breaking for direct ADO.NET users:**
+  - `IsClosed` is true after `Close()` / `Dispose()`, no longer after the last row. `Read()` and value access on a closed reader throw `InvalidOperationException`; with `CommandBehavior.CloseConnection` closing the reader closes the connection (the command used to ignore it).
+  - Reading a value with no current row (before `Read()`, after it returned false) throws `InvalidOperationException` instead of `ArgumentOutOfRangeException`; a bad column ordinal throws `IndexOutOfRangeException`.
+  - `GetEnumerator()` enumerates the rows as `DbDataRecord`, not the values of the current row.
+  - `GetString` converts INTEGER and REAL values with the invariant culture instead of throwing `InvalidCastException` (NULL and BLOB still throw it).
+  - `GetBytes` and `GetChars` are implemented (they threw `NotSupportedException`); with a null buffer they return the length.
+  - `GetDateTime` accepts a Julian day number like the other date methods, through one shared conversion.
+  - `GetOrdinal` uses a case-insensitive dictionary built on first use instead of scanning the columns on every call.
+  - The public parameterless constructor, which built an unusable empty reader, is removed; readers come from `ExecuteReader`.
+  - `SchemaOnly` and `KeyInfo` of `CommandBehavior` are still ignored: the statement runs and returns its rows.
+- `TursoCommand` now follows the ADO.NET contracts that EF Core and consumers rely on (#20). **Breaking for direct ADO.NET users:**
+  - A command on a connection with a pending transaction must have that transaction assigned (`command.Transaction = transaction`), as with SqlClient and Microsoft.Data.Sqlite; otherwise `InvalidOperationException`. A command whose transaction is completed or belongs to another connection is rejected too. EF Core already assigns it.
+  - `BeginTransaction` / `BeginTransactionAsync` while a transaction is pending throw `InvalidOperationException` (SQLite has no nested transactions) instead of failing on the server with an opaque error. The connection forgets its transaction on commit, rollback, dispose and `Close()`.
+  - Setting `CommandType` to anything other than `Text` throws `ArgumentException` (it used to be accepted and ignored), and the default is now `Text` instead of the invalid value 0.
+  - `ExecuteScalar` / `ExecuteScalarAsync` return `DBNull.Value` for a NULL value and `null` only when there is no row (both used to return `null`).
+  - `ExecuteNonQuery` clamps the affected row count to `int.MaxValue` instead of throwing `OverflowException`.
+  - `CommandBehavior` is still ignored; the reader contract is tracked in #21.
+
 ## [0.0.5-alpha] - 2026-11-20
 
 ### Fixed
+- Verified on Turso Cloud (#95, #35): a write from a second connection waits for an open write transaction (it completed 427 ms after the commit), so a migration lock heartbeat on a second connection cannot work; the configurable `MigrationsLockTimeout` stays the only protection, now documented. Also found: on Turso Cloud a batch with a statement that does not parse runs the statements before it (a local sqld rejects the whole batch first). The documentation and the test no longer promise the local behavior.
 - `MigrationsLockTimeout` and `MigrationsLockWaitTimeout` are now part of the EF service provider cache key. Before, two contexts with the same connection string but different lock timeouts shared one cached service provider, so which timeout applied depended on which context was created first (the wait-limit test waited the default 15 minutes instead of its configured 2 seconds in CI) (#102).
 - `==` and `!=` between a decimal arithmetic result and a decimal value (`m.Value % 2 == 1.5m`, `m.Price * m.Quantity == 10m`, `m.A + m.B == m.C`) no longer silently match no rows: the arithmetic is rewritten to `CAST(... AS REAL)`, so it was compared with a TEXT operand, and SQLite never treats REAL and TEXT as equal. The other operand (constant, parameter or column) is now cast to REAL too. The README documents the remaining precision caveat of equality on doubles (#93).
 - Waiting for the migration lock no longer loops for ever: after 15 minutes without getting it, `Migrate()` / `MigrateAsync()` throw a `TimeoutException` that explains what holds the lock and how to release it. The limit is `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` restores the old behavior). The lock SQL is now constant (the stale age is a parameter, identifiers are delimited with the SQL generation helper) and no longer hard-codes line breaks (#42).
@@ -85,7 +149,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...HEAD
+[0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
 [0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
 [0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
 [0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
