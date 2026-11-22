@@ -180,6 +180,13 @@ internal sealed class HranaHttpClient : IDisposable
     /// <summary>The number of shared <see cref="HttpClient"/> instances alive (tests only).</summary>
     internal static int SharedClientCount => _sharedHttpClients.Count;
 
+    /// <summary>The number of shared clients for one server URL, whatever their settings (tests only: unlike the total, it is not changed by tests running in parallel against other servers).</summary>
+    internal static int SharedClientCountFor(string serverUrl)
+    {
+        var url = ValidateServerUrl(serverUrl).AbsoluteUri;
+        return _sharedHttpClients.Keys.Count(k => k.Url == url);
+    }
+
     // Reads at most _maxResponseSize bytes: a faulty or malicious server cannot make the client allocate more.
     private async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
