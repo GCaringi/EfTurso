@@ -1,0 +1,30 @@
+version: 2
+
+updates:
+  # NuGet packages of the source and test projects. Pull requests go to dev, like every other change.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # The provider reuses internal types of Microsoft.EntityFrameworkCore.Sqlite, so the EF Core version is a
+      # range (EfCoreVersion in src/EfTurso/EfTurso.csproj) that is raised by hand, and the weekly
+      # "EF Core latest patch" workflow checks the newest patch. Dependabot must not move it.
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      test-tooling:
+        patterns:
+          - "xunit*"
+          - "Microsoft.NET.Test.Sdk"
+          - "coverlet*"
+
+  # The GitHub Actions used by the workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

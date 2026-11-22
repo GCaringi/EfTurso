@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Public readiness for the first beta (#82): `SECURITY.md` (private vulnerability reporting, what to expect, scope), `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), a `Known limits` and a `Versioning` section in the README, links to both from `CONTRIBUTING.md`, and `.github/dependabot.yml` (NuGet and GitHub Actions, weekly, pull requests to `dev`; the EF Core version range is left to be raised by hand).
 - A public LINQ / EF Core compatibility page, `docs/COMPATIBILITY.md` (#4): what is supported, partial, unsupported or not available, by area (querying, relationships, grouping and aggregates, bulk operations, saving changes and concurrency, migrations, types, ADO.NET). It is checked against the conformance suite (last full Turso Cloud run: 2243 passed, 0 failed, 9 not executed) and linked from the README. It also lists the 9 tests the Turso Cloud run does not execute, each with the `dotnet/efcore` issue that makes it skip.
 
 ## [0.0.7-alpha] - 2026-11-22

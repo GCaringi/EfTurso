@@ -3,6 +3,8 @@
 Thanks for considering a contribution. This document covers the technical scope of the
 project (what it is and isn't trying to do) and the practical workflow for submitting changes.
 
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately, never in a public issue: see [SECURITY.md](SECURITY.md).
+
 ## Contents
 
 - [Project scope](#project-scope)
