@@ -67,11 +67,12 @@ public class HranaStreamCloseTests
     [Fact]
     public async Task Inside_a_transaction_the_stream_stays_open_and_the_baton_is_reused()
     {
-        var (client, handler) = Create(n => Json("{\"baton\":\"b" + n + "\",\"results\":[" + Exec + "]}"));
+        // The first request of a transaction carries its BEGIN, so it has two results.
+        var (client, handler) = Create(n => Json("{\"baton\":\"b" + n + "\",\"results\":[" + (n == 1 ? Exec + "," : "") + Exec + "]}"));
 
         client.BeginTransactionStream();
-        await client.ExecuteStmtAsync("BEGIN");
         await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)");
+        await client.ExecuteStmtAsync("INSERT INTO t VALUES (2)");
 
         Assert.All(handler.Requests, r => Assert.DoesNotContain("close", Types(r)));
         Assert.Null(handler.Requests[0]["baton"]);
@@ -81,12 +82,15 @@ public class HranaStreamCloseTests
     [Fact]
     public async Task After_the_transaction_the_next_request_closes_the_stream_again()
     {
-        var (client, handler) = Create(n => n < 3
-            ? Json("{\"baton\":\"b" + n + "\",\"results\":[" + Exec + "]}")
-            : Json("{\"baton\":null,\"results\":[" + Exec + "," + Closed + "]}"));
+        var (client, handler) = Create(n => n switch
+        {
+            1 => Json("{\"baton\":\"b1\",\"results\":[" + Exec + "," + Exec + "]}"),
+            2 => Json("{\"baton\":\"b2\",\"results\":[" + Exec + "]}"),
+            _ => Json("{\"baton\":null,\"results\":[" + Exec + "," + Closed + "]}"),
+        });
 
         client.BeginTransactionStream();
-        await client.ExecuteStmtAsync("BEGIN");
+        await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)");
         await client.ExecuteStmtAsync("COMMIT");
         client.EndTransactionStream();
         await client.ExecuteStmtAsync("SELECT 1");
@@ -97,9 +101,9 @@ public class HranaStreamCloseTests
     [Fact]
     public async Task Disposing_with_an_open_stream_sends_a_close_with_its_baton()
     {
-        var (client, handler) = Create(_ => Json("{\"baton\":\"open\",\"results\":[" + Exec + "]}"));
+        var (client, handler) = Create(_ => Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}"));
         client.BeginTransactionStream();
-        await client.ExecuteStmtAsync("BEGIN");
+        await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN
 
         client.Dispose();
 
@@ -123,10 +127,10 @@ public class HranaStreamCloseTests
     public async Task A_failing_close_on_dispose_is_swallowed()
     {
         var (client, handler) = Create(n => n == 1
-            ? Json("{\"baton\":\"open\",\"results\":[" + Exec + "]}")
+            ? Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}")
             : throw new HttpRequestException("network down"));
         client.BeginTransactionStream();
-        await client.ExecuteStmtAsync("BEGIN");
+        await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN
 
         client.Dispose();
 
@@ -141,7 +145,7 @@ public class HranaStreamCloseTests
         var http = new HttpClient(handler) { BaseAddress = new Uri("https://db.example") };
         var client = new HranaHttpClient(http);
         client.BeginTransactionStream();
-        await client.ExecuteStmtAsync("BEGIN");
+        await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN
 
         var started = DateTime.UtcNow;
         client.Dispose();
@@ -159,7 +163,7 @@ public class HranaStreamCloseTests
         {
             if (Interlocked.Increment(ref _calls) == 1)
             {
-                return Json("{\"baton\":\"open\",\"results\":[" + Exec + "]}");
+                return Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}");
             }
 
             await Task.WhenAny(gate, Task.Delay(Timeout.Infinite, cancellationToken));
