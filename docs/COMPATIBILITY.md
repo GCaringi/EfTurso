@@ -4,7 +4,7 @@ What works with EfTurso, what does not, and why. Read this before you hit an exc
 
 EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 10.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL.
 
-This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 22 November 2026 (0.0.7-alpha), **2243 passed, 0 failed, 9 not executed** (skipped, see [Bulk operations](#bulk-operations)).
+This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 22 November 2026 (0.0.7-alpha), **2243 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
 ## Legend
 
@@ -57,8 +57,6 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Bulk operations that need APPLY (`Delete_with_cross_apply`, `Update_with_outer_apply_set_constant`, ...) | **Unsupported** | 6 tests pin the APPLY message. |
 | `ExecuteUpdate` over joins that become an `UPDATE ... FROM ... JOIN` (2 tests) | **Not run** | Skipped in this repository because of [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886) (the SQLite engine mishandles that SQL). |
 
-The 9 tests "not executed" in the Turso Cloud run: 4 in `GroupBy` and 3 in bulk updates are skipped by the upstream test bases, and 2 in bulk updates are skipped here (the row above).
-
 ## Saving changes and concurrency
 
 | Area | Status | Notes |
@@ -103,6 +101,21 @@ The 9 tests "not executed" in the Turso Cloud run: 4 in `GroupBy` and 3 in bulk 
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
 | `ChangeDatabase` | Not available | One database per connection string. |
 | Positional `?` parameters | Not available | Use `@name`, `:name` or `$name`. |
+
+## Tests that are not run
+
+The Turso Cloud run of 22 November 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+
+| Test | Skipped because | Skipped by |
+| --- | --- | --- |
+| `GroupBy_aggregate_from_multiple_query_in_same_projection`, `..._3` | [dotnet/efcore#27130](https://github.com/dotnet/efcore/issues/27130): simplifying `Count(*)` with several `GroupBy` can give a wrong result | EF Core test base |
+| `GroupBy_aggregate_left_join_GroupBy_aggregate_left_join` | [dotnet/efcore#27480](https://github.com/dotnet/efcore/issues/27480): `GroupBy` with `DefaultIfEmpty` over a subquery turns its left joins into inner joins | EF Core test base |
+| `GroupBy_with_group_key_being_navigation_with_complex_projection` | [dotnet/efcore#29014](https://github.com/dotnet/efcore/issues/29014): expanding navigations on a grouping key | EF Core test base |
+| `Delete_GroupBy_Where_Select` | [dotnet/efcore#28525](https://github.com/dotnet/efcore/issues/28525): bulk delete on the result of `First` in a projection | EF Core test base |
+| `Delete_GroupBy_Where_Select_2`, `Update_Where_GroupBy_First_set_constant_2` | [dotnet/efcore#26753](https://github.com/dotnet/efcore/issues/26753): property binding on the entity returned by `grouping.First` | EF Core test base |
+| `Update_with_cross_join_left_join_set_constant`, `Update_with_two_inner_joins` | [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886): SQLite generates invalid SQL when the predicate of a left join uses a column of the table being updated | this repository, as the Sqlite provider's own tests do |
+
+The first seven are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
 
 ## Keeping this page in step with the tests
 
