@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -19,7 +20,7 @@ internal sealed class HranaHttpClient : IDisposable
     // One HttpClient per server (and connection lifetime), shared by every connection to it. The token is NOT part of
     // the key: it is set on each request, so rotating tokens neither grows this dictionary nor keeps old secrets in
     // memory.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Url, TimeSpan Lifetime, TimeSpan ConnectTimeout), HttpClient> _sharedHttpClients = new();
+    private static readonly ConcurrentDictionary<(string Url, TimeSpan Lifetime, TimeSpan ConnectTimeout), HttpClient> _sharedHttpClients = new();
 
     /// <summary>The largest response body the client reads when the connection string sets no <c>MaxResponseSize</c>: 64 MiB.</summary>
     internal const int DefaultMaxResponseSize = 64 * 1024 * 1024;
@@ -63,7 +64,8 @@ internal sealed class HranaHttpClient : IDisposable
     // transaction) is lost, so further statements must not silently run outside the transaction.
     // Cleared by the ROLLBACK that ends the transaction.
     private bool _broken;
-    private bool _disposed;
+    // 0 or 1, read and written with Volatile/Interlocked: Dispose can run on another thread than a request.
+    private int _disposed;
 
     // True while a transaction is open: its statements must share one server-side stream, so the stream is kept open
     // between requests. Outside a transaction every pipeline ends with a "close" request, which costs no extra round
@@ -514,7 +516,7 @@ internal sealed class HranaHttpClient : IDisposable
 
     private async Task<string> PostPipelineCoreAsync(JsonArray requests, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -541,7 +543,7 @@ internal sealed class HranaHttpClient : IDisposable
 
     private string PostPipelineCore(JsonArray requests, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         _streamLock.Wait(cancellationToken);
         try
         {
@@ -731,7 +733,7 @@ internal sealed class HranaHttpClient : IDisposable
 
     /// <summary>Parses a response body that must be a JSON object; anything else is a <see cref="HranaException"/>.</summary>
     // Retry-After is either a number of seconds or an HTTP date; a date in the past means "no wait".
-    internal static TimeSpan? ReadRetryAfter(System.Net.Http.Headers.RetryConditionHeaderValue? header)
+    internal static TimeSpan? ReadRetryAfter(RetryConditionHeaderValue? header)
     {
         if (header is null)
         {
@@ -1152,11 +1154,12 @@ internal sealed class HranaHttpClient : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        // Only the first caller closes the stream; later calls and a concurrent Dispose do nothing.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
-        _disposed = true;
+
         CloseStreamBestEffort();
         _baton = null;
 

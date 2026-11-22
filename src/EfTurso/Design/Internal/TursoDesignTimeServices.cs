@@ -18,7 +18,7 @@ namespace EfTurso.Design.Internal;
 /// reused as-is, so the Sqlite annotation/code generation (e.g. <c>Sqlite:Autoincrement</c>
 /// for integer primary keys) is preserved in generated migrations instead of being dropped.
 /// </summary>
-public class TursoDesignTimeServices : IDesignTimeServices
+public sealed class TursoDesignTimeServices : IDesignTimeServices
 {
     /// <inheritdoc />
     public void ConfigureDesignTimeServices(IServiceCollection serviceCollection)

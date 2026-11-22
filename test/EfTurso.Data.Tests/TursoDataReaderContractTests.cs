@@ -2,7 +2,6 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using EfTurso.TestInfrastructure;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 

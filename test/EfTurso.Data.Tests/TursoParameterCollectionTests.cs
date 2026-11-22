@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 
