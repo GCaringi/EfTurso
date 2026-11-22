@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A public LINQ / EF Core compatibility page, `docs/COMPATIBILITY.md` (#4): what is supported, partial, unsupported or not available, by area (querying, relationships, grouping and aggregates, bulk operations, saving changes and concurrency, migrations, types, ADO.NET). It is checked against the conformance suite (last full Turso Cloud run: 2243 passed, 0 failed, 9 not executed) and linked from the README.
+
 ## [0.0.7-alpha] - 2026-11-22
 
 ### Changed
@@ -23,6 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [0.0.6-alpha] - 2026-11-22
 
 ### Added
+- A public LINQ / EF Core compatibility page, `docs/COMPATIBILITY.md` (#4): what is supported, partial, unsupported or not available, by area (querying, relationships, grouping and aggregates, bulk operations, saving changes and concurrency, migrations, types, ADO.NET). It is checked against the conformance suite (last full Turso Cloud run: 2243 passed, 0 failed, 9 not executed) and linked from the README.
 - An application can provide its own `HttpClient` (#121): `UseTurso(..., o => o.UseHttpClient(client))` or `o.UseHttpClient(() => factory.CreateClient("turso"))` for EF Core, and `new TursoConnection(connectionString, client)` or `TursoConnection.HttpClient` (while closed) for ADO.NET. It replaces the client the provider shares per server, so resilience handlers, logging, a proxy or a fake handler in tests apply to the requests. The provider never disposes it and leaves its handler, base address and `Timeout` alone; requests use an absolute URI built from `Server`. The token, `MaxResponseSize`, the command timeout, cancellation and the https rule still apply; `ConnectionLifetime` and `ConnectTimeout` do not (they belong to the handler).
 - `TursoFactory` (`DbProviderFactory`, `TursoFactory.Instance`) and `TursoConnection.DbProviderFactory`, so `DbProviderFactories` and factory-based code can create the provider's connections, commands, parameters, connection string builders and batches (#35).
 - `DbBatch` support: `TursoConnection.CreateBatch()`, `TursoBatch`, `TursoBatchCommand` and `TursoBatchCommandCollection` (#35). All the statements go to the server in **one request** (a Hrana `batch`, each step conditioned on the previous one succeeding), so the batch stops at the first failure and costs one round trip: the statements before the failed one have run, the ones after it have not, and the `HranaException` names the failed statement's index and carries the server code. A statement that does not parse fails the batch too, but whether the statements before it ran depends on the server (a local sqld rejects the whole batch first, Turso Cloud runs the earlier ones): use a transaction when that matters. `Timeout` and `Cancel()` apply to the batch as a whole. `ExecuteReader` returns one result set per statement that returns columns, so `TursoDataReader.NextResult()` now moves between result sets (#113).

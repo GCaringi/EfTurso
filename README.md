@@ -27,13 +27,14 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 - **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
 - **Light.** No native binaries to ship for the connection: everything goes over HTTPS to your Turso database.
 - **Reliable by construction.** LINQ translation, type mapping and migration SQL are inherited from the Sqlite provider, so they are the same battle-tested code paths. Only the connection layer is new.
-- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL.
+- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL. What works and what does not is listed on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
 
 ## Contents
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Requirements](#requirements)
+- [LINQ and EF Core compatibility](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md)
 - [Architecture](#architecture)
 - [Project Structure](#project-structure)
 - [Branch Flow](#branch-flow)
