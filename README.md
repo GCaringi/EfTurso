@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.7-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Pre-release (`0.0.7-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): while the major version is `0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -35,11 +35,11 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 - [Quick Start](#quick-start)
 - [Known limits](#known-limits)
 - [Versioning](#versioning)
+- [Guide](#guide)
 - [Requirements](#requirements)
 - [LINQ and EF Core compatibility](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md)
 - [Architecture](#architecture)
 - [Project Structure](#project-structure)
-- [Branch Flow](#branch-flow)
 - [Resources](#resources)
 - [Contributing](#contributing)
 
@@ -49,45 +49,90 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.7-alpha`) is required.
+Every published version is currently a pre-release, so `--prerelease` (or an explicit `--version 0.0.7-alpha`) is required. See [Versioning](#versioning) for what that means.
+
+You need a Turso database and a token for it. With the [Turso CLI](https://docs.turso.tech/cli/introduction):
+
+```shell
+turso db create my-database
+turso db show my-database --url          # https://my-database-<organization>.turso.io
+turso db tokens create my-database       # the auth token
+```
+
+To try the provider without an account, any `libsql-server` (`sqld`) works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick Start
 
+A complete program: it creates the tables, saves a user with a related row, and reads it back with `Include`. It uses two environment variables for the database URL and the token, so no secret ends up in the code.
+
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using EfTurso;
 
-var optionsBuilder = new DbContextOptionsBuilder<BlogDbContext>();
-optionsBuilder.UseTurso("Server=https://<database>-<organization>.turso.io;Token=<auth-token>");
+// https://<database>-<organization>.turso.io and its auth token.
+var url = Environment.GetEnvironmentVariable("TURSO_URL")!;
+var token = Environment.GetEnvironmentVariable("TURSO_TOKEN")!;
 
-using var db = new BlogDbContext(optionsBuilder.Options);
+var options = new DbContextOptionsBuilder<BlogDbContext>()
+    .UseTurso($"Server={url};Token={token}")
+    .Options;
+
+await using var db = new BlogDbContext(options);
 await db.Database.EnsureCreatedAsync();
 
-var user = await db.Users
-    .Include(u => u.UserDetail)
-    .FirstOrDefaultAsync(u => u.Id == 1);
+db.Users.Add(new User { Name = "Ada", Detail = new UserDetail { Bio = "Wrote the first program." } });
+await db.SaveChangesAsync();
 
-Console.WriteLine(user?.Name ?? "Not found");
+var ada = await db.Users
+    .Include(u => u.Detail)
+    .FirstAsync(u => u.Name == "Ada");
 
-public class BlogDbContext : DbContext
+Console.WriteLine($"{ada.Name}: {ada.Detail?.Bio}");   // Ada: Wrote the first program.
+
+public class User
 {
-    public BlogDbContext(DbContextOptions<BlogDbContext> options) : base(options) { }
-    public DbSet<User> Users => Set<User>();
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public UserDetail? Detail { get; set; }
+}
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<User>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-            entity.HasOne(e => e.UserDetail)
-                  .WithOne(e => e.User)
-                  .HasForeignKey<UserDetail>(e => e.UserId);
-        });
-    }
+public class UserDetail
+{
+    public int Id { get; set; }
+    public string Bio { get; set; } = "";
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+}
+
+public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
 }
 ```
 
-The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value.
+`UseTurso` is in the `Microsoft.EntityFrameworkCore` namespace, so that one `using` is enough. `EnsureCreatedAsync` is fine for a first try; for a real application use [migrations](https://learn.microsoft.com/ef/core/managing-schemas/migrations/) (`dotnet ef migrations add`, then `Database.MigrateAsync()`, see [Migration lock](#migration-lock)). What to expect from queries and what is not translated is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
+
+## Known limits
+
+The limits come from SQLite (EfTurso inherits its query translation) and from talking to a remote server. The full list, by area and checked against the conformance suite, is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). The ones that matter most:
+
+- **No `APPLY`.** A correlated collection or a `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` fails with `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite it with a `Join`, or load in two queries.
+- **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. See [Decimal precision](#decimal-precision).
+- **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
+- **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Keep transactions short.
+- **Prefer the async API.** The synchronous methods send a real synchronous request, but the calling thread is held for the whole round trip to the server.
+- **EF Core 10.0.x only.** The provider uses internals of the Sqlite provider, so it is limited to the range `[10.0.10, 10.1.0)`.
+
+## Versioning
+
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). While the major version is `0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
+
+## Guide
+
+Settings and behavior you will want to know about once the first program runs.
+
+### Connection string
+
+The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)).
 
 ### Migration lock
 
@@ -184,21 +229,6 @@ SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but 
 
 Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (constant, parameter or column) is evaluated on doubles too: the other side is cast to REAL. Because it compares doubles, an exact match can still fail on a result that is not exactly representable (for example `a / 3m == 0.3333333333333333m`); compare with a range (`>=` / `<=`) when you need tolerance.
 
-## Known limits
-
-The limits come from SQLite (EfTurso inherits its query translation) and from talking to a remote server. The full list, by area and checked against the conformance suite, is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). The ones that matter most:
-
-- **No `APPLY`.** A correlated collection or a `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` fails with `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite it with a `Join`, or load in two queries.
-- **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. See [Decimal precision](#decimal-precision).
-- **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
-- **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Keep transactions short.
-- **Prefer the async API.** The synchronous methods send a real synchronous request, but the calling thread is held for the whole round trip to the server.
-- **EF Core 10.0.x only.** The provider uses internals of the Sqlite provider, so it is limited to the range `[10.0.10, 10.1.0)`.
-
-## Versioning
-
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). While the major version is `0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
-
 ## Requirements
 
 - .NET 10
@@ -209,14 +239,7 @@ EfTurso follows [Semantic Versioning](https://semver.org/), and every release so
 
 > **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` is true only for the statuses 408, 425, 429 and 5xx. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
-> **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
->
-> - **Local (default):** unit, provider and conformance tests run against a local `sqld` container (`docker compose up -d --wait`, or `test/run-local-tests.ps1`). No account or token needed. CI runs this tier on every push and pull request.
-> - **Turso Cloud (release gate):** a lite suite (unit and provider tests plus the functional tests tagged `CloudSmoke`, a few minutes) runs against a real Turso Cloud database on pushes to `rc/**` and before every NuGet publish. The full suite against the cloud takes about half an hour; run it on demand (`Cloud tests` workflow, `suite: full`) or with `TURSO_TEST_TARGET=cloud` / `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
->
-> The test projects share one database and must run one after the other (`dotnet test <project>` per project, as `test/run-local-tests.ps1` and the workflows do), not in parallel through the solution file.
->
-> A green local run is necessary but not sufficient: Turso Cloud sits behind an edge/proxy, so it is verified separately before any alpha, beta or release is published.
+> **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](CONTRIBUTING.md#running-the-tests).
 
 ## Architecture
 
@@ -242,14 +265,6 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   EfTurso.FunctionalTests/
 ```
 
-## Branch Flow
-
-- `master`: production/stable, the default branch.
-- `rc/alpha`: release candidate (alpha line).
-- `dev`: integration and development. New work lands here first.
-
-Flow: `dev` → `rc/alpha` → `master`.
-
 ## Resources
 
 - [Turso Documentation](https://docs.turso.tech)
@@ -257,7 +272,7 @@ Flow: `dev` → `rc/alpha` → `master`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope and the contribution workflow. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, use the private channel in [SECURITY.md](SECURITY.md), not a public issue.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope, the branch flow and the contribution workflow. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, use the private channel in [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
