@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The synchronous API (`ExecuteNonQuery`, `ExecuteReader`, `ExecuteScalar`, `Transaction.Commit`, `SaveChanges`, ...) now sends a real synchronous HTTP request (`HttpClient.Send`) instead of running the async code and waiting for it (#16). The calling thread still waits for the answer, but no thread-pool thread is blocked on a hidden async operation, so many concurrent synchronous calls no longer starve the thread pool, and a `SynchronizationContext` cannot deadlock them. The command timeout, cancellation and the response size limit behave as before. With an `HttpClient` you provide (`UseHttpClient`) the synchronous calls keep waiting on the async path, because your handlers may only implement `SendAsync`.
+
 ## [0.0.6-alpha] - 2026-11-22
 
 ### Added
