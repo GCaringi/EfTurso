@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.6-alpha] - 2026-11-22
+
 ### Added
 - An application can provide its own `HttpClient` (#121): `UseTurso(..., o => o.UseHttpClient(client))` or `o.UseHttpClient(() => factory.CreateClient("turso"))` for EF Core, and `new TursoConnection(connectionString, client)` or `TursoConnection.HttpClient` (while closed) for ADO.NET. It replaces the client the provider shares per server, so resilience handlers, logging, a proxy or a fake handler in tests apply to the requests. The provider never disposes it and leaves its handler, base address and `Timeout` alone; requests use an absolute URI built from `Server`. The token, `MaxResponseSize`, the command timeout, cancellation and the https rule still apply; `ConnectionLifetime` and `ConnectTimeout` do not (they belong to the handler).
 - `TursoFactory` (`DbProviderFactory`, `TursoFactory.Instance`) and `TursoConnection.DbProviderFactory`, so `DbProviderFactories` and factory-based code can create the provider's connections, commands, parameters, connection string builders and batches (#35).
@@ -147,7 +149,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...HEAD
+[0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
 [0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
 [0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
 [0.0.3-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.2-alpha...v0.0.3-alpha
