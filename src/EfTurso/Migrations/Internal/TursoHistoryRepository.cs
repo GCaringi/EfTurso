@@ -48,6 +48,11 @@ public class TursoHistoryRepository : SqliteHistoryRepository
     // The longest this migrator waits for the lock before it gives up (measured on the client).
     private readonly TimeSpan _lockWaitTimeout;
 
+    /// <summary>
+    /// Creates the repository. The migration lock timeouts are read from the Turso options of the context
+    /// (<c>MigrationsLockTimeout</c> and <c>MigrationsLockWaitTimeout</c>) and default to 5 and 15 minutes.
+    /// </summary>
+    /// <param name="dependencies">The services the Sqlite history repository needs.</param>
     public TursoHistoryRepository(HistoryRepositoryDependencies dependencies) : base(dependencies)
     {
         var options = dependencies.Options.FindExtension<TursoOptionsExtension>();

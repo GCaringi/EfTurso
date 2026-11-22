@@ -1,8 +1,7 @@
+using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using EfTurso.Data;
-using EfTurso.Infrastructure;
 
 namespace EfTurso.FunctionalTests;
 

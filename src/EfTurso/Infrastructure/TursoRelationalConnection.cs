@@ -23,12 +23,9 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     public TursoRelationalConnection(RelationalConnectionDependencies dependencies)
         : base(dependencies)
     {
-        var relationalOptions = RelationalOptionsExtension.Extract(dependencies.ContextOptions);
-        if (relationalOptions?.Connection is not null
-            && relationalOptions.Connection is not TursoConnection)
+        if (RelationalOptionsExtension.Extract(dependencies.ContextOptions)?.Connection is { } connection)
         {
-            throw new NotSupportedException(
-                $"UseTurso(DbConnection) requires a EfTurso.Data.TursoConnection, but a {relationalOptions.Connection.GetType().Name} was provided.");
+            TursoConnectionGuard.Require(connection);
         }
     }
 

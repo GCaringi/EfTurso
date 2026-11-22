@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.7-alpha] - 2026-11-22
+
+### Changed
+- Transactions send one request less (#43): `BeginTransaction` no longer makes a round trip. The `BEGIN` travels at the head of the first request of the transaction, in the same HTTP call, and a transaction in which no statement runs sends no request at all (not to begin, commit, roll back or dispose it). Consequences: a problem with the server (unreachable, bad token) is reported by the first statement instead of by `BeginTransaction`, and if the request that carries the `BEGIN` fails on the network the next statement sends the `BEGIN` again. If that `BEGIN` is rejected by the server, the exception is thrown and the transaction is marked as lost, like a lost stream; the statement after it has already run outside a transaction, which only happens when the service itself is failing. Measured on Turso Cloud with the new benchmark of the cloud gate: an empty transaction 1.6 round trips → 0, a transaction with one `INSERT` 2.6 → 1.9. The `COMMIT` is not merged with the last statement: its result and its error must reach the caller before the commit is asked for.
+- Code style cleanup (#44), with no change to how queries or commands behave:
+  - `UseTurso(DbConnection)` throws `ArgumentNullException` for a `null` connection (it threw `NullReferenceException`), and the message for a connection that is not a `TursoConnection` is one text in one place, with the grammar fixed ("an EfTurso.Data.TursoConnection"). The three `UseTurso` overloads share one code path.
+  - `TursoDatabaseCreator` and `TursoDesignTimeServices` are `sealed`.
+  - `HranaHttpClient` disposal is thread safe (`Interlocked`), so two threads disposing a client cannot both close the stream.
+  - Internal: named variables in the Julian date conversion (a port of SQLite's `date.c`), `using` instead of inline qualified names, explicit parentheses in `HranaException.IsTransient`, documented `TursoHistoryRepository` constructor, no redundant `RootNamespace`; the usings of the tests are sorted.
+- The synchronous API (`ExecuteNonQuery`, `ExecuteReader`, `ExecuteScalar`, `Transaction.Commit`, `SaveChanges`, ...) now sends a real synchronous HTTP request (`HttpClient.Send`) instead of running the async code and waiting for it (#16). The calling thread still waits for the answer, but no thread-pool thread is blocked on a hidden async operation, so many concurrent synchronous calls no longer starve the thread pool, and a `SynchronizationContext` cannot deadlock them. The command timeout, cancellation and the response size limit behave as before. With an `HttpClient` you provide (`UseHttpClient`) the synchronous calls keep waiting on the async path, because your handlers may only implement `SendAsync`.
+
+### Fixed
+- Internal: the tests of the synchronous path (#16) no longer share the thread pool with the fake server they talk to, which made other tests (such as the `Dispose` timeout of #14) fail from time to time and could stall the suite; tests that count shared HTTP clients now count the ones of their own server URL. No change to the library's behavior.
+
 ## [0.0.6-alpha] - 2026-11-22
 
 ### Added
@@ -149,7 +163,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...HEAD
+[0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
 [0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
 [0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha

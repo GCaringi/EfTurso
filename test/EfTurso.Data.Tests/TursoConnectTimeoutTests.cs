@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 
@@ -35,14 +34,14 @@ public class TursoConnectTimeoutTests
     [Fact]
     public void A_different_connect_timeout_gets_its_own_client()
     {
-        var before = HranaHttpClient.SharedClientCount;
         const string url = "https://connect-timeout.example";
+        var before = HranaHttpClient.SharedClientCountFor(url);
 
         using var a = new HranaHttpClient(url, "t", connectTimeout: TimeSpan.FromSeconds(5));
         using var b = new HranaHttpClient(url, "t", connectTimeout: TimeSpan.FromSeconds(5));
         using var c = new HranaHttpClient(url, "t");
 
-        Assert.Equal(before + 2, HranaHttpClient.SharedClientCount);
+        Assert.Equal(before + 2, HranaHttpClient.SharedClientCountFor(url));
         Assert.Throws<ArgumentOutOfRangeException>(() => new HranaHttpClient(url, "t", connectTimeout: TimeSpan.FromSeconds(-1)));
     }
 

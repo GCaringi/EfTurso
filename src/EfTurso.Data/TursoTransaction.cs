@@ -25,45 +25,23 @@ public sealed class TursoTransaction : DbTransaction
         _connection = connection;
     }
 
+    // Nothing is sent to the server here: the BEGIN goes at the head of the first request of the transaction (see
+    // HranaHttpClient.BeginTransactionStream). That saves a round trip per transaction, and a transaction that never
+    // runs a statement costs none. A problem with the server shows up at the first statement instead of here.
     internal static TursoTransaction Begin(TursoConnection connection)
     {
         var transaction = new TursoTransaction(connection);
-        var client = connection.GetOpenClient();
-        client.BeginTransactionStream();
-        try
-        {
-            transaction.Execute("BEGIN");
-        }
-        catch
-        {
-            client.EndTransactionStream();
-            throw;
-        }
-
-        connection.CurrentTransaction = transaction;
-        return transaction;
-    }
-
-    internal static async Task<TursoTransaction> BeginAsync(TursoConnection connection, CancellationToken cancellationToken)
-    {
-        var transaction = new TursoTransaction(connection);
-        var client = connection.GetOpenClient();
-        client.BeginTransactionStream();
-        try
-        {
-            await transaction.ExecuteAsync("BEGIN", cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            client.EndTransactionStream();
-            throw;
-        }
-
+        connection.GetOpenClient().BeginTransactionStream();
         connection.CurrentTransaction = transaction;
         return transaction;
     }
 
     internal bool IsCompleted => _completed;
+
+    // True while no statement has run in the transaction: its BEGIN is still waiting to travel with the first one (see
+    // Begin), so the server knows nothing of the transaction and committing, rolling back or abandoning it needs no
+    // request.
+    private bool NotStartedOnServer => _connection.TransactionNotStartedOnServer;
 
     /// <summary>
     /// Why the rollback issued by <c>Dispose</c> / <c>DisposeAsync</c> failed, or <see langword="null" />. Dispose
@@ -106,28 +84,44 @@ public sealed class TursoTransaction : DbTransaction
     public override void Commit()
     {
         EnsureActive();
-        Execute("COMMIT");
+        if (!NotStartedOnServer)
+        {
+            Execute("COMMIT");
+        }
+
         Complete();
     }
 
     public override void Rollback()
     {
         EnsureActive();
-        Execute("ROLLBACK");
+        if (!NotStartedOnServer)
+        {
+            Execute("ROLLBACK");
+        }
+
         Complete();
     }
 
     public override async Task CommitAsync(CancellationToken cancellationToken = default)
     {
         EnsureActive();
-        await ExecuteAsync("COMMIT", cancellationToken).ConfigureAwait(false);
+        if (!NotStartedOnServer)
+        {
+            await ExecuteAsync("COMMIT", cancellationToken).ConfigureAwait(false);
+        }
+
         Complete();
     }
 
     public override async Task RollbackAsync(CancellationToken cancellationToken = default)
     {
         EnsureActive();
-        await ExecuteAsync("ROLLBACK", cancellationToken).ConfigureAwait(false);
+        if (!NotStartedOnServer)
+        {
+            await ExecuteAsync("ROLLBACK", cancellationToken).ConfigureAwait(false);
+        }
+
         Complete();
     }
 
@@ -209,7 +203,10 @@ public sealed class TursoTransaction : DbTransaction
             try
             {
                 // Roll back if the transaction was not committed or rolled back
-                Execute("ROLLBACK", DisposeRollbackTimeout);
+                if (!NotStartedOnServer)
+                {
+                    Execute("ROLLBACK", DisposeRollbackTimeout);
+                }
             }
             catch (Exception ex) when (IsExpectedRollbackFailure(ex))
             {
@@ -229,7 +226,10 @@ public sealed class TursoTransaction : DbTransaction
             try
             {
                 // Roll back if the transaction was not committed or rolled back
-                await ExecuteAsync("ROLLBACK", CancellationToken.None, DisposeRollbackTimeout).ConfigureAwait(false);
+                if (!NotStartedOnServer)
+                {
+                    await ExecuteAsync("ROLLBACK", CancellationToken.None, DisposeRollbackTimeout).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (IsExpectedRollbackFailure(ex))
             {

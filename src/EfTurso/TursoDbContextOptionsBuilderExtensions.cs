@@ -26,13 +26,7 @@ public static class TursoDbContextOptionsBuilderExtensions
         this DbContextOptionsBuilder optionsBuilder,
         Action<TursoDbContextOptionsBuilder>? tursoOptionsAction = null)
     {
-        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(GetOrCreateExtension(optionsBuilder));
-
-        ConfigureWarnings(optionsBuilder);
-
-        tursoOptionsAction?.Invoke(new TursoDbContextOptionsBuilder(optionsBuilder));
-
-        return optionsBuilder;
+        return Apply(optionsBuilder, GetOrCreateExtension(optionsBuilder), tursoOptionsAction);
     }
 
     /// <summary>
@@ -50,13 +44,7 @@ public static class TursoDbContextOptionsBuilderExtensions
         Action<TursoDbContextOptionsBuilder>? tursoOptionsAction = null)
     {
         var extension = (TursoOptionsExtension)GetOrCreateExtension(optionsBuilder).WithConnectionString(connectionString);
-        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(extension);
-
-        ConfigureWarnings(optionsBuilder);
-
-        tursoOptionsAction?.Invoke(new TursoDbContextOptionsBuilder(optionsBuilder));
-
-        return optionsBuilder;
+        return Apply(optionsBuilder, extension, tursoOptionsAction);
     }
 
     /// <summary>
@@ -86,20 +74,10 @@ public static class TursoDbContextOptionsBuilderExtensions
         bool contextOwnsConnection,
         Action<TursoDbContextOptionsBuilder>? tursoOptionsAction = null)
     {
-        if (connection is not TursoConnection)
-        {
-            throw new NotSupportedException(
-                $"UseTurso(DbConnection) requires a EfTurso.Data.TursoConnection, but a {connection.GetType().Name} was provided.");
-        }
+        TursoConnectionGuard.Require(connection);
 
         var extension = (TursoOptionsExtension)GetOrCreateExtension(optionsBuilder).WithConnection(connection, contextOwnsConnection);
-        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(extension);
-
-        ConfigureWarnings(optionsBuilder);
-
-        tursoOptionsAction?.Invoke(new TursoDbContextOptionsBuilder(optionsBuilder));
-
-        return optionsBuilder;
+        return Apply(optionsBuilder, extension, tursoOptionsAction);
     }
 
     /// <summary>
@@ -165,7 +143,22 @@ public static class TursoDbContextOptionsBuilderExtensions
     private static TursoOptionsExtension GetOrCreateExtension(DbContextOptionsBuilder options)
         => options.Options.FindExtension<TursoOptionsExtension>() ?? new TursoOptionsExtension();
 
-    private static void ConfigureWarnings(DbContextOptionsBuilder optionsBuilder)
+    private static DbContextOptionsBuilder Apply(
+        DbContextOptionsBuilder optionsBuilder,
+        TursoOptionsExtension extension,
+        Action<TursoDbContextOptionsBuilder>? tursoOptionsAction)
+    {
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(extension);
+
+        UseDefaultWarningConfiguration(optionsBuilder);
+
+        tursoOptionsAction?.Invoke(new TursoDbContextOptionsBuilder(optionsBuilder));
+
+        return optionsBuilder;
+    }
+
+    // Adds the relational provider's default warning configuration (it is not the EF method ConfigureWarnings).
+    private static void UseDefaultWarningConfiguration(DbContextOptionsBuilder optionsBuilder)
     {
         var coreOptionsExtension
             = optionsBuilder.Options.FindExtension<CoreOptionsExtension>()

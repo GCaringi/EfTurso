@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 
@@ -27,27 +26,28 @@ public class HranaHttpClientSharingTests
     [Fact]
     public void Different_tokens_for_the_same_server_share_one_HttpClient()
     {
-        var before = HranaHttpClient.SharedClientCount;
+        const string url = "https://shared-tokens.example";
+        var before = HranaHttpClient.SharedClientCountFor(url);
 
         for (var i = 0; i < 20; i++)
         {
-            using var client = new HranaHttpClient("https://shared-tokens.example", "token-" + i);
+            using var client = new HranaHttpClient(url, "token-" + i);
         }
 
-        Assert.Equal(before + 1, HranaHttpClient.SharedClientCount);
+        Assert.Equal(before + 1, HranaHttpClient.SharedClientCountFor(url));
     }
 
     [Fact]
     public void A_different_connection_lifetime_gets_its_own_client()
     {
-        var before = HranaHttpClient.SharedClientCount;
         const string url = "https://lifetime.example";
+        var before = HranaHttpClient.SharedClientCountFor(url);
 
         using var a = new HranaHttpClient(url, "t", connectionLifetime: TimeSpan.FromSeconds(30));
         using var b = new HranaHttpClient(url, "t", connectionLifetime: TimeSpan.FromSeconds(30));
         using var c = new HranaHttpClient(url, "t", connectionLifetime: TimeSpan.Zero);
 
-        Assert.Equal(before + 2, HranaHttpClient.SharedClientCount);
+        Assert.Equal(before + 2, HranaHttpClient.SharedClientCountFor(url));
     }
 
     [Fact]
