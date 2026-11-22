@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.7-alpha] - 2026-11-22
+
 ### Changed
 - Transactions send one request less (#43): `BeginTransaction` no longer makes a round trip. The `BEGIN` travels at the head of the first request of the transaction, in the same HTTP call, and a transaction in which no statement runs sends no request at all (not to begin, commit, roll back or dispose it). Consequences: a problem with the server (unreachable, bad token) is reported by the first statement instead of by `BeginTransaction`, and if the request that carries the `BEGIN` fails on the network the next statement sends the `BEGIN` again. If that `BEGIN` is rejected by the server, the exception is thrown and the transaction is marked as lost, like a lost stream; the statement after it has already run outside a transaction, which only happens when the service itself is failing. Measured on Turso Cloud with the new benchmark of the cloud gate: an empty transaction 1.6 round trips → 0, a transaction with one `INSERT` 2.6 → 1.9. The `COMMIT` is not merged with the last statement: its result and its error must reach the caller before the commit is asked for.
 - Code style cleanup (#44), with no change to how queries or commands behave:
@@ -161,7 +163,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...HEAD
+[0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
 [0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
 [0.0.4-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.3-alpha...v0.0.4-alpha
