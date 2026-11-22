@@ -43,6 +43,11 @@ internal sealed class HranaHttpClient : IDisposable
     private readonly Uri? _pipelineUri;
 
     private Uri PipelineUri => _pipelineUri ?? new Uri("/v2/pipeline", UriKind.Relative);
+
+    // True for the HttpClient the provider owns (its SocketsHttpHandler supports HttpClient.Send). A client the
+    // application provides may have a handler that only implements SendAsync (HttpMessageHandler.Send then throws
+    // NotSupportedException), so the synchronous calls go through the async path for it.
+    private readonly bool _syncSend;
     private readonly string? _token;
     private readonly int _maxResponseSize;
 
@@ -137,6 +142,7 @@ internal sealed class HranaHttpClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(connectTimeout), "The connect timeout must not be negative.");
         }
 
+        _syncSend = true;
         _httpClient = GetOrCreateHttpClient(serverUrl, lifetime == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : lifetime, connect == TimeSpan.Zero ? Timeout.InfiniteTimeSpan : connect);
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
@@ -199,10 +205,42 @@ internal sealed class HranaHttpClient : IDisposable
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
+    // The synchronous twin of ReadBodyAsync, with the same size limit.
+    private string ReadBody(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.Content.Headers.ContentLength is { } declared && declared > _maxResponseSize)
+        {
+            throw ResponseTooLarge();
+        }
+
+        using var stream = response.Content.ReadAsStream(cancellationToken);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.Length + read > _maxResponseSize)
+            {
+                throw ResponseTooLarge();
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
     private HranaException ResponseTooLarge()
         => new($"The server response is larger than the limit of {_maxResponseSize} bytes (connection string key MaxResponseSize).");
 
-    /// <summary>Executes one statement and returns its parsed result (sync-over-async).</summary>
+    /// <summary>
+    /// Executes one statement and returns its parsed result. With the client the provider owns this is a real
+    /// synchronous request (<see cref="HttpClient.Send(HttpRequestMessage)"/>): the calling thread waits, but no
+    /// thread-pool thread is blocked on a hidden async operation and a synchronization context cannot deadlock it.
+    /// With an <see cref="HttpClient"/> provided by the application it runs the async path and waits for it, because
+    /// the application's handlers may not support synchronous sends.
+    /// </summary>
     public HranaExecuteResult ExecuteStmt(
         string sql,
         IReadOnlyList<JsonNode?>? args = null,
@@ -210,7 +248,30 @@ internal sealed class HranaHttpClient : IDisposable
         bool wantRows = false,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
-        => ExecuteStmtAsync(sql, args, namedArgs, wantRows, timeout, cancellationToken).GetAwaiter().GetResult();
+    {
+        if (!_syncSend)
+        {
+            return ExecuteStmtAsync(sql, args, namedArgs, wantRows, timeout, cancellationToken).GetAwaiter().GetResult();
+        }
+
+        var requests = BuildExecuteRequests(sql, args, namedArgs, wantRows);
+        if (IsRollback(sql) && TryAbsorbRollback(cancellationToken))
+        {
+            return new HranaExecuteResult([], [], [], 0, null);
+        }
+
+        return ParseExecuteResult(PostPipeline(requests, timeout, cancellationToken));
+    }
+
+    private static JsonArray BuildExecuteRequests(
+        string sql,
+        IReadOnlyList<JsonNode?>? args,
+        IReadOnlyList<NamedArg>? namedArgs,
+        bool wantRows)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        return new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = BuildStmt(sql, args, namedArgs, wantRows) });
+    }
 
     /// <summary>Executes one statement asynchronously and returns its parsed result.</summary>
     public async Task<HranaExecuteResult> ExecuteStmtAsync(
@@ -221,9 +282,7 @@ internal sealed class HranaHttpClient : IDisposable
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-
-        var requests = new JsonArray(new JsonObject { ["type"] = "execute", ["stmt"] = BuildStmt(sql, args, namedArgs, wantRows) });
+        var requests = BuildExecuteRequests(sql, args, namedArgs, wantRows);
 
         if (IsRollback(sql) && await TryAbsorbRollbackAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -298,12 +357,25 @@ internal sealed class HranaHttpClient : IDisposable
             ["want_rows"] = wantRows
         };
 
-    /// <summary>Executes the statements in order and stops at the first failure (sync-over-async).</summary>
+    /// <summary>
+    /// Executes the statements in order and stops at the first failure. Synchronous like
+    /// <see cref="ExecuteStmt"/>: a real synchronous request with the client the provider owns.
+    /// </summary>
     public IReadOnlyList<HranaExecuteResult> ExecuteChain(
         IReadOnlyList<HranaBatchStatement> statements,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
-        => ExecuteChainAsync(statements, timeout, cancellationToken).GetAwaiter().GetResult();
+    {
+        if (!_syncSend)
+        {
+            return ExecuteChainAsync(statements, timeout, cancellationToken).GetAwaiter().GetResult();
+        }
+
+        var requests = BuildChainRequests(statements);
+        return requests is null
+            ? Array.Empty<HranaExecuteResult>()
+            : ParseChainResult(PostPipeline(requests, timeout, cancellationToken), statements.Count);
+    }
 
     /// <summary>
     /// Executes the statements in order with ONE Hrana <c>batch</c> request: each step carries the condition "the
@@ -321,6 +393,19 @@ internal sealed class HranaHttpClient : IDisposable
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
+        var requests = BuildChainRequests(statements);
+        if (requests is null)
+        {
+            return Array.Empty<HranaExecuteResult>();
+        }
+
+        var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
+        return ParseChainResult(responseJson, statements.Count);
+    }
+
+    // The one batch request of a chain, or null for no statements.
+    private static JsonArray? BuildChainRequests(IReadOnlyList<HranaBatchStatement> statements)
+    {
         ArgumentNullException.ThrowIfNull(statements);
         foreach (var statement in statements)
         {
@@ -330,7 +415,7 @@ internal sealed class HranaHttpClient : IDisposable
 
         if (statements.Count == 0)
         {
-            return Array.Empty<HranaExecuteResult>();
+            return null;
         }
 
         var steps = new JsonArray();
@@ -347,14 +432,11 @@ internal sealed class HranaHttpClient : IDisposable
             steps.Add(step);
         }
 
-        var requests = new JsonArray(new JsonObject
+        return new JsonArray(new JsonObject
         {
             ["type"] = "batch",
             ["batch"] = new JsonObject { ["steps"] = steps }
         });
-
-        var responseJson = await PostPipelineAsync(requests, timeout, cancellationToken).ConfigureAwait(false);
-        return ParseChainResult(responseJson, statements.Count);
     }
 
     /// <summary>
@@ -365,21 +447,8 @@ internal sealed class HranaHttpClient : IDisposable
     /// </summary>
     private async Task<string> PostPipelineAsync(JsonArray requests, TimeSpan? timeout, CancellationToken cancellationToken)
     {
-        var limit = timeout ?? DefaultTimeout;
-        if (limit != Timeout.InfiniteTimeSpan && limit < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "The timeout must not be negative.");
-        }
-
-        // The timeout covers the whole call, waiting for the stream lock included. It cancels a token linked to
-        // the caller's: if only that linked token fired, the time ran out (TimeoutException, which the retry
-        // strategy treats as transient); if the caller's token fired (user cancellation, command.Cancel()), the
-        // OperationCanceledException goes through untouched and is never retried.
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (limit != Timeout.InfiniteTimeSpan)
-        {
-            linked.CancelAfter(limit);
-        }
+        var limit = ResolveTimeout(timeout);
+        using var linked = LinkTimeout(limit, cancellationToken);
 
         try
         {
@@ -387,9 +456,54 @@ internal sealed class HranaHttpClient : IDisposable
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && linked.IsCancellationRequested)
         {
-            throw new TimeoutException($"The request to the server did not complete within {limit.TotalSeconds:0.###} seconds.", ex);
+            throw TimedOut(limit, ex);
         }
     }
+
+    /// <summary>The synchronous twin of <see cref="PostPipelineAsync"/>: same timeout, lock and error handling.</summary>
+    private string PostPipeline(JsonArray requests, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var limit = ResolveTimeout(timeout);
+        using var linked = LinkTimeout(limit, cancellationToken);
+
+        try
+        {
+            return PostPipelineCore(requests, linked.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && linked.IsCancellationRequested)
+        {
+            throw TimedOut(limit, ex);
+        }
+    }
+
+    private static TimeSpan ResolveTimeout(TimeSpan? timeout)
+    {
+        var limit = timeout ?? DefaultTimeout;
+        if (limit != Timeout.InfiniteTimeSpan && limit < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "The timeout must not be negative.");
+        }
+
+        return limit;
+    }
+
+    // The timeout covers the whole call, waiting for the stream lock included. It cancels a token linked to
+    // the caller's: if only that linked token fired, the time ran out (TimeoutException, which the retry
+    // strategy treats as transient); if the caller's token fired (user cancellation, command.Cancel()), the
+    // OperationCanceledException goes through untouched and is never retried.
+    private static CancellationTokenSource LinkTimeout(TimeSpan limit, CancellationToken cancellationToken)
+    {
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (limit != Timeout.InfiniteTimeSpan)
+        {
+            linked.CancelAfter(limit);
+        }
+
+        return linked;
+    }
+
+    private static TimeoutException TimedOut(TimeSpan limit, OperationCanceledException inner)
+        => new($"The request to the server did not complete within {limit.TotalSeconds:0.###} seconds.", inner);
 
     private async Task<string> PostPipelineCoreAsync(JsonArray requests, CancellationToken cancellationToken)
     {
@@ -397,69 +511,120 @@ internal sealed class HranaHttpClient : IDisposable
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_keepStreamOpen)
-            {
-                requests.Add(new JsonObject { ["type"] = "close" });
-            }
-
-            var request = new JsonObject
-            {
-                ["baton"] = _baton,
-                ["requests"] = requests
-            };
-
-            if (_broken)
-            {
-                throw new InvalidOperationException(
-                    "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
-            }
-
-            string body;
+            var json = BuildRequestBody(requests);
             try
             {
-                using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
-                {
-                    Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
-                };
-                if (!string.IsNullOrEmpty(_token))
-                {
-                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-                }
-
+                using var message = CreateMessage(json);
                 using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new HranaException(
-                        $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}",
-                        (int)response.StatusCode,
-                        body,
-                        ReadRetryAfter(response.Headers.RetryAfter));
-                }
-
-                // The baton can change on every response while a stream stays open, and it becomes
-                // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
-                // one counts as null too, so the next request opens a fresh stream.
-                using var doc = ParseDocument(body);
-                _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
-                    ? baton.GetString()
-                    : null;
+                var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                AcceptResponse(response, body);
+                return body;
             }
             catch
             {
-                // The stream's state is unknown. Outside a transaction a fresh stream is harmless;
-                // inside one, the transaction is gone and must not be continued silently.
-                _broken = _baton is not null;
-                _baton = null;
+                MarkStreamUnknown();
                 throw;
             }
-            return body;
         }
         finally
         {
             _streamLock.Release();
         }
+    }
+
+    private string PostPipelineCore(JsonArray requests, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _streamLock.Wait(cancellationToken);
+        try
+        {
+            var json = BuildRequestBody(requests);
+            try
+            {
+                using var message = CreateMessage(json);
+                using var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                var body = ReadBody(response, cancellationToken);
+                AcceptResponse(response, body);
+                return body;
+            }
+            catch
+            {
+                MarkStreamUnknown();
+                throw;
+            }
+        }
+        finally
+        {
+            _streamLock.Release();
+        }
+    }
+
+    // The next three run while holding _streamLock, and are shared by the async and the sync path.
+
+    // The request JSON: the close request when no transaction needs the stream, and the current baton.
+    private string BuildRequestBody(JsonArray requests)
+    {
+        if (!_keepStreamOpen)
+        {
+            requests.Add(new JsonObject { ["type"] = "close" });
+        }
+
+        var request = new JsonObject
+        {
+            ["baton"] = _baton,
+            ["requests"] = requests
+        };
+
+        if (_broken)
+        {
+            throw new InvalidOperationException(
+                "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
+        }
+
+        return request.ToJsonString();
+    }
+
+    private HttpRequestMessage CreateMessage(string json)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        if (!string.IsNullOrEmpty(_token))
+        {
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        return message;
+    }
+
+    // Checks the status and keeps the baton of the response.
+    private void AcceptResponse(HttpResponseMessage response, string body)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HranaException(
+                $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}",
+                (int)response.StatusCode,
+                body,
+                ReadRetryAfter(response.Headers.RetryAfter));
+        }
+
+        // The baton can change on every response while a stream stays open, and it becomes
+        // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
+        // one counts as null too, so the next request opens a fresh stream.
+        using var doc = ParseDocument(body);
+        _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
+            ? baton.GetString()
+            : null;
+    }
+
+    // The stream's state is unknown. Outside a transaction a fresh stream is harmless;
+    // inside one, the transaction is gone and must not be continued silently.
+    private void MarkStreamUnknown()
+    {
+        _broken = _baton is not null;
+        _baton = null;
     }
 
     private static bool IsRollback(string sql)
@@ -472,6 +637,21 @@ internal sealed class HranaHttpClient : IDisposable
     private async Task<bool> TryAbsorbRollbackAsync(CancellationToken cancellationToken)
     {
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var wasBroken = _broken;
+            _broken = false;
+            return wasBroken;
+        }
+        finally
+        {
+            _streamLock.Release();
+        }
+    }
+
+    private bool TryAbsorbRollback(CancellationToken cancellationToken)
+    {
+        _streamLock.Wait(cancellationToken);
         try
         {
             var wasBroken = _broken;

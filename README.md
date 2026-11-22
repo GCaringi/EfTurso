@@ -152,6 +152,10 @@ Rules:
 
 Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
 
+### Synchronous and asynchronous calls
+
+Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web and other server code: a request to Turso is a network round trip, and an async call frees the thread while it waits. The synchronous methods work and send a real synchronous HTTP request, so they do not block a thread-pool thread on a hidden async operation or deadlock under a `SynchronizationContext`, but the calling thread is still held for the whole round trip. If you give the provider your own `HttpClient`, the synchronous methods wait on the async path instead, because your handlers may not support synchronous sends.
+
 ### Transactions and savepoints
 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
