@@ -28,7 +28,7 @@ public sealed class TursoSyncPathTests : IDisposable
         _url = $"http://127.0.0.1:{port}";
         _listener.Prefixes.Add(_url + "/");
         _listener.Start();
-        _ = Task.Run(Serve);
+        new Thread(Serve) { IsBackground = true }.Start();
     }
 
     private static int FreePort()
@@ -40,25 +40,27 @@ public sealed class TursoSyncPathTests : IDisposable
         return port;
     }
 
-    private async Task Serve()
+    // The server runs on its own threads, never on the thread pool: the tests block many pool threads on purpose
+    // (synchronous calls), and a server waiting for a pool thread would starve with them.
+    private void Serve()
     {
         while (!_stop.IsCancellationRequested)
         {
             HttpListenerContext context;
             try
             {
-                context = await _listener.GetContextAsync();
+                context = _listener.GetContext();
             }
             catch (Exception)
             {
                 return;
             }
 
-            _ = Task.Run(() => Answer(context));
+            new Thread(() => Answer(context)) { IsBackground = true }.Start();
         }
     }
 
-    private async Task Answer(HttpListenerContext context)
+    private void Answer(HttpListenerContext context)
     {
         var now = Interlocked.Increment(ref _concurrent);
         int seen;
@@ -72,18 +74,18 @@ public sealed class TursoSyncPathTests : IDisposable
             _lastAuthorization = context.Request.Headers["Authorization"];
             using (var reader = new StreamReader(context.Request.InputStream))
             {
-                await reader.ReadToEndAsync();
+                reader.ReadToEnd();
             }
 
             if (_delay > TimeSpan.Zero)
             {
-                await Task.Delay(_delay);
+                Thread.Sleep(_delay);
             }
 
             var bytes = Encoding.UTF8.GetBytes(OneResult);
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = bytes.Length;
-            await context.Response.OutputStream.WriteAsync(bytes);
+            context.Response.OutputStream.Write(bytes);
             context.Response.Close();
         }
         catch (Exception)
@@ -139,15 +141,31 @@ public sealed class TursoSyncPathTests : IDisposable
         const int threads = 16;
         const int perThread = 4;
 
+        // Dedicated threads, not the thread pool (see Serve): this is what a busy synchronous application looks like.
         var results = new long[threads * perThread];
-        Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, t =>
+        var failures = new List<Exception>();
+        var workers = Enumerable.Range(0, threads).Select(t => new Thread(() =>
         {
-            using var connection = Open();
-            for (var i = 0; i < perThread; i++)
+            try
             {
-                results[t * perThread + i] = (long)Scalar(connection)!;
+                using var connection = Open();
+                for (var i = 0; i < perThread; i++)
+                {
+                    results[t * perThread + i] = (long)Scalar(connection)!;
+                }
             }
-        });
+            catch (Exception ex)
+            {
+                lock (failures)
+                {
+                    failures.Add(ex);
+                }
+            }
+        }) { IsBackground = true }).ToList();
+        workers.ForEach(w => w.Start());
+        Assert.All(workers, w => Assert.True(w.Join(TimeSpan.FromSeconds(60)), "A synchronous command never returned."));
+
+        Assert.Empty(failures);
 
         Assert.All(results, r => Assert.Equal(1L, r));
         Assert.Equal(threads * perThread, _requests);
@@ -201,11 +219,11 @@ public sealed class TursoSyncPathTests : IDisposable
         command.CommandText = "SELECT 1";
         var started = DateTime.UtcNow;
 
-        _ = Task.Run(async () =>
+        new Thread(() =>
         {
-            await Task.Delay(300);
+            Thread.Sleep(300);
             command.Cancel();
-        });
+        }) { IsBackground = true }.Start();
 
         Assert.ThrowsAny<OperationCanceledException>(() => command.ExecuteScalar());
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(4));
