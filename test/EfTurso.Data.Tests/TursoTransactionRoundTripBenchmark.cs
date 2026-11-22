@@ -70,11 +70,23 @@ public class TursoTransactionRoundTripBenchmark(ITestOutputHelper output)
 
             empty.Stop();
 
+
+            // One round trip as it is right now: a plain statement is one request. Network latency changes from run to
+            // run, so the transactions are also given in round trips, which is what the change is about.
+            var rtts = Stopwatch.StartNew();
+            for (var i = 0; i < Transactions; i++)
+            {
+                Count(connection, table);
+            }
+
+            rtts.Stop();
+            var roundTrip = rtts.Elapsed.TotalMilliseconds / Transactions;
             Assert.Equal(1 + Transactions * StatementsPerTransaction, Count(connection, table));
 
-            Report($"{Transactions} transactions of {StatementsPerTransaction} INSERTs (BEGIN ... COMMIT): "
-                + $"{writes.Elapsed.TotalMilliseconds / Transactions:F0} ms each, {writes.Elapsed.TotalMilliseconds:F0} ms in all; "
-                + $"{Transactions} empty transactions: {empty.Elapsed.TotalMilliseconds / Transactions:F0} ms each.");
+            Report($"one round trip (SELECT COUNT): {roundTrip:F0} ms; "
+                + $"{Transactions} transactions of {StatementsPerTransaction} INSERTs (BEGIN ... COMMIT): "
+                + $"{writes.Elapsed.TotalMilliseconds / Transactions:F0} ms each = {writes.Elapsed.TotalMilliseconds / Transactions / roundTrip:F1} round trips; "
+                + $"{Transactions} empty transactions: {empty.Elapsed.TotalMilliseconds / Transactions:F0} ms each = {empty.Elapsed.TotalMilliseconds / Transactions / roundTrip:F1} round trips.");
         }
         finally
         {
