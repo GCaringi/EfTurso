@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Code style cleanup (#44), with no change to how queries or commands behave:
+  - `UseTurso(DbConnection)` throws `ArgumentNullException` for a `null` connection (it threw `NullReferenceException`), and the message for a connection that is not a `TursoConnection` is one text in one place, with the grammar fixed ("an EfTurso.Data.TursoConnection"). The three `UseTurso` overloads share one code path.
+  - `TursoDatabaseCreator` and `TursoDesignTimeServices` are `sealed`.
+  - `HranaHttpClient` disposal is thread safe (`Interlocked`), so two threads disposing a client cannot both close the stream.
+  - Internal: named variables in the Julian date conversion (a port of SQLite's `date.c`), `using` instead of inline qualified names, explicit parentheses in `HranaException.IsTransient`, documented `TursoHistoryRepository` constructor, no redundant `RootNamespace`; the usings of the tests are sorted.
 - The synchronous API (`ExecuteNonQuery`, `ExecuteReader`, `ExecuteScalar`, `Transaction.Commit`, `SaveChanges`, ...) now sends a real synchronous HTTP request (`HttpClient.Send`) instead of running the async code and waiting for it (#16). The calling thread still waits for the answer, but no thread-pool thread is blocked on a hidden async operation, so many concurrent synchronous calls no longer starve the thread pool, and a `SynchronizationContext` cannot deadlock them. The command timeout, cancellation and the response size limit behave as before. With an `HttpClient` you provide (`UseHttpClient`) the synchronous calls keep waiting on the async path, because your handlers may only implement `SendAsync`.
 
 ### Fixed
