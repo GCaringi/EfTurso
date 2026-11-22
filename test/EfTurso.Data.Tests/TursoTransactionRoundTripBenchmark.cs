@@ -13,8 +13,9 @@ namespace EfTurso.Data.Tests;
 [Trait("Category", "CloudSmoke")]
 public class TursoTransactionRoundTripBenchmark(ITestOutputHelper output)
 {
-    private const int Transactions = 15;
+    private const int Transactions = 20;
     private const int StatementsPerTransaction = 3;
+    private const int SingleStatementTransactions = 30;
 
     private static void Run(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
     {
@@ -70,22 +71,34 @@ public class TursoTransactionRoundTripBenchmark(ITestOutputHelper output)
 
             empty.Stop();
 
+            // The shortest useful transaction: BEGIN, one INSERT, COMMIT. This is where the saved round trip shows most.
+            var single = Stopwatch.StartNew();
+            for (var t = 0; t < SingleStatementTransactions; t++)
+            {
+                using var transaction = connection.BeginTransaction();
+                Run(connection, $"INSERT INTO {table} (v) VALUES ('one{t}')", transaction);
+                transaction.Commit();
+            }
 
-            // One round trip as it is right now: a plain statement is one request. Network latency changes from run to
-            // run, so the transactions are also given in round trips, which is what the change is about.
+            single.Stop();
+
+            // One round trip as it is right now: a statement outside a transaction is one request, and a write like the ones
+            // of the transactions. Network latency changes from run to run, so the transactions are also given in round
+            // trips, which is what the change is about.
             var rtts = Stopwatch.StartNew();
             for (var i = 0; i < Transactions; i++)
             {
-                Count(connection, table);
+                Run(connection, $"INSERT INTO {table} (v) VALUES ('rtt{i}')");
             }
 
             rtts.Stop();
             var roundTrip = rtts.Elapsed.TotalMilliseconds / Transactions;
-            Assert.Equal(1 + Transactions * StatementsPerTransaction, Count(connection, table));
+            Assert.Equal(1 + Transactions * StatementsPerTransaction + SingleStatementTransactions + Transactions, Count(connection, table));
 
-            Report($"one round trip (SELECT COUNT): {roundTrip:F0} ms; "
+            Report($"one round trip (an INSERT outside a transaction): {roundTrip:F0} ms; "
                 + $"{Transactions} transactions of {StatementsPerTransaction} INSERTs (BEGIN ... COMMIT): "
                 + $"{writes.Elapsed.TotalMilliseconds / Transactions:F0} ms each = {writes.Elapsed.TotalMilliseconds / Transactions / roundTrip:F1} round trips; "
+                + $"{SingleStatementTransactions} transactions of 1 INSERT: {single.Elapsed.TotalMilliseconds / SingleStatementTransactions:F0} ms each = {single.Elapsed.TotalMilliseconds / SingleStatementTransactions / roundTrip:F1} round trips; "
                 + $"{Transactions} empty transactions: {empty.Elapsed.TotalMilliseconds / Transactions:F0} ms each = {empty.Elapsed.TotalMilliseconds / Transactions / roundTrip:F1} round trips.");
         }
         finally
