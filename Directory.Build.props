@@ -8,7 +8,7 @@
   -->
 
   <PropertyGroup>
-    <Version>0.0.5-alpha</Version>
+    <Version>0.0.6-alpha</Version>
     <Authors>GCaringi</Authors>
     <PackageProjectUrl>https://github.com/GCaringi/EfTurso</PackageProjectUrl>
     <PackageIcon>icon_final_512.png</PackageIcon>

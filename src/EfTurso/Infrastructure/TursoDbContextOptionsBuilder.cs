@@ -19,6 +19,35 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
     }
 
     /// <summary>
+    /// Sends the requests through an <see cref="HttpClient"/> of the application instead of the one the provider
+    /// shares per server, for resilience handlers, logging, a proxy or a fake handler in tests.
+    /// </summary>
+    /// <remarks>
+    /// The client is never disposed by the provider, and its handler, base address and <see cref="HttpClient.Timeout"/>
+    /// are not changed: keep that timeout longer than your command timeouts. The connection string keys
+    /// <c>ConnectionLifetime</c> and <c>ConnectTimeout</c> do not apply (the handler decides); the token,
+    /// <c>MaxResponseSize</c>, <c>CommandTimeout</c> and cancellation do. All the contexts using these options share the
+    /// one client.
+    /// </remarks>
+    /// <param name="httpClient">The client.</param>
+    public virtual TursoDbContextOptionsBuilder UseHttpClient(HttpClient httpClient)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        return WithOption(e => e.WithHttpClientFactory(() => httpClient));
+    }
+
+    /// <summary>
+    /// Like <see cref="UseHttpClient(HttpClient)"/>, with a factory called each time a connection is created, for
+    /// example <c>() =&gt; httpClientFactory.CreateClient("turso")</c> with <c>IHttpClientFactory</c>.
+    /// </summary>
+    /// <param name="factory">Returns the client to use; the provider does not dispose it.</param>
+    public virtual TursoDbContextOptionsBuilder UseHttpClient(Func<HttpClient> factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return WithOption(e => e.WithHttpClientFactory(factory));
+    }
+
+    /// <summary>
     /// Sets how long the migration lock may go without being renewed before another migrator treats it
     /// as abandoned (the migrator crashed) and takes it over. The default is 5 minutes.
     /// </summary>
@@ -49,8 +78,8 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
     /// throttling 429, server errors 5xx) — the equivalent of SQL Server's <c>EnableRetryOnFailure</c>.
     /// </summary>
     /// <remarks>
-    /// Default values of 6 retry attempts and a 30-second maximum delay are used. Not supported inside
-    /// user-initiated transactions (EF throws when the strategy is combined with an explicit transaction).
+    /// Default values of 6 retry attempts and a 30-second maximum delay are used. A transaction you open yourself
+    /// must run inside <c>Database.CreateExecutionStrategy().Execute(...)</c>: EF throws when it is opened outside it.
     /// </remarks>
     public virtual TursoDbContextOptionsBuilder EnableRetryOnFailure()
         => ExecutionStrategy(c => new TursoRetryingExecutionStrategy(c));

@@ -33,6 +33,21 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     }
 
     /// <inheritdoc />
+    public virtual void ResetStream()
+        => (DbConnection as TursoConnection)?.ResetStream();
+
+    /// <inheritdoc />
     protected override DbConnection CreateDbConnection()
-        => new TursoConnection(GetValidatedConnectionString());
+    {
+        var factory = RelationalOptionsExtension.Extract(Dependencies.ContextOptions) is TursoOptionsExtension { HttpClientFactory: { } create }
+            ? create
+            : null;
+        var connection = new TursoConnection(GetValidatedConnectionString());
+        if (factory is not null)
+        {
+            connection.HttpClient = factory();
+        }
+
+        return connection;
+    }
 }

@@ -20,6 +20,9 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     internal const string ServerKey = "Server";
     internal const string TokenKey = "Token";
     internal const string DatabaseKey = "Database";
+    internal const string MaxResponseSizeKey = "MaxResponseSize";
+    internal const string ConnectionLifetimeKey = "ConnectionLifetime";
+    internal const string ConnectTimeoutKey = "ConnectTimeout";
 
     private const string MaskedToken = "********";
 
@@ -62,6 +65,41 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         set => SetValue(DatabaseKey, value);
     }
 
+    /// <summary>
+    /// The largest response body the client reads, in bytes (default 64 MiB). A bigger response fails with a
+    /// <see cref="HranaException"/> instead of being buffered, so a faulty server cannot exhaust memory. Raise it if a
+    /// query legitimately returns more.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not a positive whole number.</exception>
+    public int? MaxResponseSize
+    {
+        get => GetInt(MaxResponseSizeKey, allowZero: false);
+        set => SetValue(MaxResponseSizeKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// How many seconds a pooled HTTP connection is reused before it is closed and the host name is resolved again
+    /// (default 120), so DNS changes such as a failover are picked up. <c>0</c> keeps connections for ever.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not a whole number of seconds, zero or more.</exception>
+    public int? ConnectionLifetime
+    {
+        get => GetInt(ConnectionLifetimeKey, allowZero: true);
+        set => SetValue(ConnectionLifetimeKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// How many seconds opening a connection to the server (DNS, TCP and TLS) may take before the attempt fails with
+    /// a timeout failure (<see cref="System.Net.Http.HttpRequestException"/> or <see cref="TimeoutException"/> inside), which the retrying execution strategy treats as
+    /// transient. <c>0</c> or not set means no limit of its own: the command timeout still ends a stuck attempt.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not a whole number of seconds, zero or more.</exception>
+    public int? ConnectTimeout
+    {
+        get => GetInt(ConnectTimeoutKey, allowZero: true);
+        set => SetValue(ConnectTimeoutKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <inheritdoc />
     [AllowNull]
     public override object this[string keyword]
@@ -100,6 +138,21 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         return masked.ConnectionString;
     }
 
+    private int? GetInt(string key, bool allowZero)
+    {
+        var text = GetValue(key);
+        if (text is null)
+        {
+            return null;
+        }
+
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && (value > 0 || (allowZero && value == 0))
+            ? value
+            : throw new ArgumentException(
+                $"'{key}' must be a whole number {(allowZero ? "of zero or more" : "greater than zero")}, not '{text}'.",
+                key);
+    }
+
     private string? GetValue(string key)
         => base.TryGetValue(key, out var v) ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
 
@@ -134,8 +187,23 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
             return DatabaseKey;
         }
 
+        if (key.Equals(MaxResponseSizeKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return MaxResponseSizeKey;
+        }
+
+        if (key.Equals(ConnectionLifetimeKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return ConnectionLifetimeKey;
+        }
+
+        if (key.Equals(ConnectTimeoutKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return ConnectTimeoutKey;
+        }
+
         throw new ArgumentException(
-            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken) and Database.",
+            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime and ConnectTimeout.",
             nameof(keyword));
     }
 }
