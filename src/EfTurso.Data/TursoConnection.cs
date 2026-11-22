@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace EfTurso.Data;
 
@@ -123,7 +124,7 @@ public sealed class TursoConnection : DbConnection
             {
                 using var command = CreateCommand();
                 command.CommandText = "SELECT sqlite_version()";
-                _serverVersion = Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+                _serverVersion = Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? string.Empty;
             }
 
             return _serverVersion;

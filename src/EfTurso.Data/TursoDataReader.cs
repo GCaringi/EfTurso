@@ -525,28 +525,30 @@ public sealed class TursoDataReader : DbDataReader
 
     private static DateTime FromJulianDate(double julianDate)
     {
-        // Same algorithm as Microsoft.Data.Sqlite (from SQLite's date.c).
-        var iJD = (long)(julianDate * 86400000.0 + 0.5);
-        var Z = (int)((iJD + 43200000) / 86400000);
-        var A = (int)((Z - 1867216.25) / 36524.25);
-        A = Z + 1 + A - (A / 4);
-        var B = A + 1524;
-        var C = (int)((B - 122.1) / 365.25);
-        var D = (36525 * (C & 32767)) / 100;
-        var E = (int)((B - D) / 30.6001);
-        var X1 = (int)(30.6001 * E);
-        var day = B - D - X1;
-        var month = E < 14 ? E - 1 : E - 13;
-        var year = month > 2 ? C - 4716 : C - 4715;
+        // Same algorithm as Microsoft.Data.Sqlite (from SQLite's date.c). The names below replace the one-letter
+        // ones of date.c: iJD = julianMs, Z = dayNumber, A = centuryStep, B = shifted, C = yearStep, D = leapDays,
+        // E = monthStep, X1 = monthDays.
+        var julianMs = (long)(julianDate * 86400000.0 + 0.5);
+        var dayNumber = (int)((julianMs + 43200000) / 86400000);
+        var centuryStep = (int)((dayNumber - 1867216.25) / 36524.25);
+        centuryStep = dayNumber + 1 + centuryStep - (centuryStep / 4);
+        var shifted = centuryStep + 1524;
+        var yearStep = (int)((shifted - 122.1) / 365.25);
+        var leapDays = (36525 * (yearStep & 32767)) / 100;
+        var monthStep = (int)((shifted - leapDays) / 30.6001);
+        var monthDays = (int)(30.6001 * monthStep);
+        var day = shifted - leapDays - monthDays;
+        var month = monthStep < 14 ? monthStep - 1 : monthStep - 13;
+        var year = month > 2 ? yearStep - 4716 : yearStep - 4715;
 
-        var s = (int)((iJD + 43200000) % 86400000);
-        var fracSecond = s / 1000.0;
-        s = (int)fracSecond;
-        fracSecond -= s;
-        var hour = s / 3600;
-        s -= hour * 3600;
-        var minute = s / 60;
-        fracSecond += s - minute * 60;
+        var secondOfDay = (int)((julianMs + 43200000) % 86400000);
+        var fracSecond = secondOfDay / 1000.0;
+        secondOfDay = (int)fracSecond;
+        fracSecond -= secondOfDay;
+        var hour = secondOfDay / 3600;
+        secondOfDay -= hour * 3600;
+        var minute = secondOfDay / 60;
+        fracSecond += secondOfDay - minute * 60;
 
         var second = (int)fracSecond;
         var millisecond = (int)Math.Round((fracSecond - second) * 1000.0);

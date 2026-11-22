@@ -4,7 +4,6 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>EfTurso</RootNamespace>
     <Description>Entity Framework Core 10 provider for Turso/libSQL. Leverages the Hrana protocol via EfTurso.Data and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
     <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
     <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
