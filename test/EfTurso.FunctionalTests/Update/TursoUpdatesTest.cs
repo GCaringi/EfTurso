@@ -1,7 +1,6 @@
+using EfTurso.FunctionalTests.TestUtilities;
 using Microsoft.EntityFrameworkCore.TestModels.UpdatesModel;
 using Microsoft.EntityFrameworkCore.TestUtilities;
-using EfTurso.FunctionalTests.TestUtilities;
-using Xunit;
 
 namespace Microsoft.EntityFrameworkCore.Update;
 

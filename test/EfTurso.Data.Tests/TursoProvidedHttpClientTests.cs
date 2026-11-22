@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 
@@ -74,14 +73,15 @@ public class TursoProvidedHttpClientTests
     [Fact]
     public void The_client_cannot_change_while_the_connection_is_open_and_does_not_use_the_shared_cache()
     {
-        var before = HranaHttpClient.SharedClientCount;
+        const string url = "https://provided-cache.example";
+        var before = HranaHttpClient.SharedClientCountFor(url);
         using var http = new HttpClient(new FakeHandler(Ok));
-        using var connection = new TursoConnection("Server=https://provided-cache.example");
+        using var connection = new TursoConnection("Server=" + url);
         connection.HttpClient = http;
         connection.Open();
 
         Assert.Throws<InvalidOperationException>(() => connection.HttpClient = null);
-        Assert.Equal(before, HranaHttpClient.SharedClientCount);
+        Assert.Equal(before, HranaHttpClient.SharedClientCountFor(url));
     }
 
     [Fact]

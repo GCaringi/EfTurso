@@ -1,6 +1,5 @@
 using System.Data.Common;
 using EfTurso.TestInfrastructure;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 

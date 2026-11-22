@@ -82,5 +82,5 @@ public sealed class HranaException : DbException
     /// SQL errors reported by the server (<see cref="HranaCode"/>), authentication errors and malformed
     /// requests are permanent.
     /// </summary>
-    public override bool IsTransient => StatusCode is 408 or 425 or 429 or >= 500 and <= 599;
+    public override bool IsTransient => StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
 }

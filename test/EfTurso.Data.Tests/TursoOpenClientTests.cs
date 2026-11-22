@@ -1,5 +1,3 @@
-using Xunit;
-
 namespace EfTurso.Data.Tests;
 
 /// <summary>Command, batch and transaction get their client through <c>GetOpenClient()</c> and fail the same way on a closed connection (#31).</summary>

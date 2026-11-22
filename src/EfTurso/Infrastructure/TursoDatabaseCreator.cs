@@ -12,7 +12,7 @@ namespace EfTurso.Infrastructure;
 /// <c>EnsureCreated</c> therefore only creates the model's tables (and the migrations history
 /// table) when the remote database does not have any tables yet.
 /// </summary>
-public class TursoDatabaseCreator : RelationalDatabaseCreator
+public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
 {
     // sqlite_% entries (sqlite_sequence, sqlite_stat1, ...) are system tables that always exist on Turso
     // Cloud, so they must not count as "user tables" or EnsureCreated would skip schema creation. Same

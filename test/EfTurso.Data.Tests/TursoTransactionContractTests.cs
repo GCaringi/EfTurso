@@ -3,16 +3,17 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using EfTurso.TestInfrastructure;
-using Xunit;
 
 namespace EfTurso.Data.Tests;
 
 /// <summary>State errors, dispose behavior and savepoints of <see cref="TursoTransaction" /> (#36).</summary>
 public class TursoTransactionContractTests
 {
-    private const string Ok = """{"baton":"b1","results":[{"type":"ok","response":{"type":"execute","result":{"cols":[],"rows":[],"affected_row_count":0,"last_insert_rowid":null}}}]}""";
+    // Two results: the first request of a transaction carries its BEGIN in front of the statement.
+    private const string One = """{"type":"ok","response":{"type":"execute","result":{"cols":[],"rows":[],"affected_row_count":0,"last_insert_rowid":null}}}""";
+    private const string Ok = "{\"baton\":\"b1\",\"results\":[" + One + "," + One + "]}";
 
-    /// <summary>Answers the first request (BEGIN) and then never answers again.</summary>
+    /// <summary>Answers the first request (the BEGIN and the first statement) and then never answers again.</summary>
     private sealed class AnswersOnlyBeginServer : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -200,6 +201,7 @@ public class TursoTransactionContractTests
         using var connection = new TursoConnection(server.ConnectionString);
         connection.Open();
         var transaction = (TursoTransaction)connection.BeginTransaction();
+        RunInTransaction(connection, transaction);
 
         var watch = Stopwatch.StartNew();
         transaction.Dispose();
@@ -216,12 +218,23 @@ public class TursoTransactionContractTests
         using var connection = new TursoConnection(server.ConnectionString);
         connection.Open();
         var transaction = (TursoTransaction)await connection.BeginTransactionAsync();
+        RunInTransaction(connection, transaction);
 
         var watch = Stopwatch.StartNew();
         await transaction.DisposeAsync();
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"DisposeAsync took {watch.Elapsed}");
         Assert.IsType<TimeoutException>(transaction.DisposeRollbackFailure);
+    }
+
+    // The BEGIN of a transaction goes out with its first statement, so the transaction needs one before the server has
+    // anything to roll back.
+    private static void RunInTransaction(TursoConnection connection, TursoTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO t VALUES (1)";
+        command.ExecuteNonQuery();
     }
 
     // ---- savepoints

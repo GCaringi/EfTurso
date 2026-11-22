@@ -1,7 +1,6 @@
-using Microsoft.EntityFrameworkCore;
-using EfTurso.Data;
-using EfTurso.TestInfrastructure;
 using EfTurso.FunctionalTests.TestUtilities;
+using EfTurso.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace EfTurso.FunctionalTests;
 

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace EfTurso.Data;
 
@@ -123,7 +124,7 @@ public sealed class TursoConnection : DbConnection
             {
                 using var command = CreateCommand();
                 command.CommandText = "SELECT sqlite_version()";
-                _serverVersion = Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+                _serverVersion = Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? string.Empty;
             }
 
             return _serverVersion;
@@ -232,6 +233,9 @@ public sealed class TursoConnection : DbConnection
     /// <summary>Tells the client its transaction is over, if the connection still has one.</summary>
     internal void EndTransactionStreamIfOpen() => _client?.EndTransactionStream();
 
+    /// <summary>Whether the pending transaction has not reached the server yet, because no statement ran in it.</summary>
+    internal bool TransactionNotStartedOnServer => _client?.BeginPending ?? false;
+
     /// <summary>Throws if the connection is not open.</summary>
     internal void EnsureOpen()
     {
@@ -277,13 +281,16 @@ public sealed class TursoConnection : DbConnection
         return TursoTransaction.Begin(this);
     }
 
-    protected override async ValueTask<DbTransaction> BeginDbTransactionAsync(
+    protected override ValueTask<DbTransaction> BeginDbTransactionAsync(
         IsolationLevel isolationLevel, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureOpen();
         ValidateIsolationLevel(isolationLevel);
         ThrowIfTransactionPending();
-        return await TursoTransaction.BeginAsync(this, cancellationToken).ConfigureAwait(false);
+
+        // Beginning a transaction sends nothing (see TursoTransaction.Begin), so there is nothing to await.
+        return ValueTask.FromResult<DbTransaction>(TursoTransaction.Begin(this));
     }
 
     protected override DbCommand CreateDbCommand()

@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.6-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Alpha:** this is an early alpha release (`0.0.7-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.6-alpha`) is required.
+Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.7-alpha`) is required.
 
 ## Quick Start
 
@@ -152,9 +152,15 @@ Rules:
 
 Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
 
+### Synchronous and asynchronous calls
+
+Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web and other server code: a request to Turso is a network round trip, and an async call frees the thread while it waits. The synchronous methods work and send a real synchronous HTTP request, so they do not block a thread-pool thread on a hidden async operation or deadlock under a `SynchronizationContext`, but the calling thread is still held for the whole round trip. If you give the provider your own `HttpClient`, the synchronous methods wait on the async path instead, because your handlers may not support synchronous sends.
+
 ### Transactions and savepoints
 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
+
+`BeginTransaction` sends nothing: the `BEGIN` goes to the server at the head of the first request of the transaction, in the same HTTP call, which saves one round trip per transaction. A transaction in which no statement runs costs no request at all, neither to begin nor to commit, roll back or dispose. The consequence is that a problem with the server (unreachable, wrong token) is reported by the first statement and not by `BeginTransaction`. On Turso Cloud a transaction with one `INSERT` took about 1.9 round trips instead of 2.6 (measured by the `#43 benchmark` of the cloud gate). The `COMMIT` still needs its own request: when it is sent the provider cannot know that it follows the last statement, and holding the last statement back to send the two together would delay its result and its error.
 
 ### Using the ADO.NET provider directly
 
