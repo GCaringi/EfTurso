@@ -152,6 +152,8 @@ On Windows, `test/run-local-tests.ps1` does all three steps and always tears the
 re-runs). If no server answers at `http://localhost:8080` (override with `TURSO_LOCAL_URL`), the
 integration and conformance tests are *skipped* with a message telling you to start it.
 
+**The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
+
 **Turso Cloud (release gate):**
 
 ```shell
