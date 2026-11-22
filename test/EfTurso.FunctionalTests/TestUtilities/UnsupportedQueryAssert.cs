@@ -1,5 +1,3 @@
-using Xunit;
-
 namespace EfTurso.FunctionalTests.TestUtilities;
 
 /// <summary>

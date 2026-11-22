@@ -1,7 +1,6 @@
-using Microsoft.EntityFrameworkCore.TestUtilities;
 using EfTurso.FunctionalTests.TestUtilities;
+using Microsoft.EntityFrameworkCore.TestUtilities;
 using Xunit.Abstractions;
-using Xunit;
 
 namespace Microsoft.EntityFrameworkCore.Query;
 

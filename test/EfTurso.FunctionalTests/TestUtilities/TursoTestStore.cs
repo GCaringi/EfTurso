@@ -1,10 +1,9 @@
 using System.Data;
+using EfTurso.Data;
+using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.TestUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using EfTurso.Data;
-using EfTurso.TestInfrastructure;
-using Xunit;
 
 namespace EfTurso.FunctionalTests.TestUtilities;
 
@@ -42,10 +41,18 @@ public class TursoTestStore : RelationalTestStore
 
     public static void EnsureEnvLoaded()
     {
-        if (_envLoaded) return;
+        if (_envLoaded)
+        {
+            return;
+        }
+
         lock (_envLock)
         {
-            if (_envLoaded) return;
+            if (_envLoaded)
+            {
+                return;
+            }
+
             _envLoaded = true;
 
             // The .env file only holds Turso Cloud credentials; the local sqld needs none.
@@ -72,7 +79,10 @@ public class TursoTestStore : RelationalTestStore
                         {
                             var trimmed = line.Trim();
                             if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#") || !trimmed.Contains('='))
+                            {
                                 continue;
+                            }
+
                             var parts = trimmed.Split('=', 2);
                             var key = parts[0].Trim();
                             var val = parts[1].Trim().Trim('"', '\'');
