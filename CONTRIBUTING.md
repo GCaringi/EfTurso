@@ -15,6 +15,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a 
 - [Setting up a dev environment](#setting-up-a-dev-environment)
 - [Running the tests](#running-the-tests)
 - [Submitting a change](#submitting-a-change)
+- [Release notes](#release-notes)
 - [AI-assisted contributions](#ai-assisted-contributions)
 - [Non-goals](#non-goals)
 
@@ -192,6 +193,26 @@ release; for a protocol change, run it yourself or ask a maintainer to.
    `.editorconfig`), so a new warning fails the build. Fix it, or suppress it narrowly with a comment
    that says why.
 7. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
+
+## Release notes
+
+The notes of a GitHub Release are the `CHANGELOG.md` section of that version, not a list of pull
+request titles. In the pull request that prepares a release (maintainers):
+
+1. Rename `[Unreleased]` to `## [<version>] - <date>` and open a new, empty `[Unreleased]` above it.
+2. At the bottom of the file, add the `[<version>]: .../compare/v<previous>...v<version>` link and
+   point `[Unreleased]` at `v<version>...HEAD`.
+3. Mark each top-level entry that breaks something with `**Breaking ...:**` and give its issue
+   number: the notes then open with a **Breaking changes** call-out.
+4. Preview the notes: `bash .github/scripts/release-notes.sh <version>`.
+
+The `Release` workflow runs the same script on the tag and stops before the cloud gate and before
+publishing when the section or its link is missing. To correct the notes of a published release:
+
+```shell
+bash .github/scripts/release-notes.sh <version> > notes.md
+gh release edit v<version> --notes-file notes.md
+```
 
 ## AI-assisted contributions
 
