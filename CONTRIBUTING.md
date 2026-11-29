@@ -196,8 +196,9 @@ release; for a protocol change, run it yourself or ask a maintainer to.
 
 ## Release notes
 
-The notes of a GitHub Release are the `CHANGELOG.md` section of that version, not a list of pull
-request titles. In the pull request that prepares a release (maintainers):
+The notes of a GitHub Release are the `CHANGELOG.md` section of that version, followed by the list
+of pull requests and the compare link that GitHub generates. In the pull request that prepares a
+release (maintainers):
 
 1. Rename `[Unreleased]` to `## [<version>] - <date>` and open a new, empty `[Unreleased]` above it.
 2. At the bottom of the file, add the `[<version>]: .../compare/v<previous>...v<version>` link and
@@ -207,10 +208,12 @@ request titles. In the pull request that prepares a release (maintainers):
 4. Preview the notes: `bash .github/scripts/release-notes.sh <version>`.
 
 The `Release` workflow runs the same script on the tag and stops before the cloud gate and before
-publishing when the section or its link is missing. To correct the notes of a published release:
+publishing when the section is missing or empty. To correct the notes of a published release (the
+second command adds the generated list again):
 
 ```shell
 bash .github/scripts/release-notes.sh <version> > notes.md
+gh api "repos/{owner}/{repo}/releases/generate-notes" -f tag_name=v<version> --jq .body >> notes.md
 gh release edit v<version> --notes-file notes.md
 ```
 

@@ -7,7 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- The notes of a GitHub Release are the `CHANGELOG.md` section of the version, with a Breaking changes call-out, the NuGet links and the compare link, instead of a list of pull request titles (#109). `.github/scripts/release-notes.sh` builds them, and the `Release` workflow stops before the cloud gate and before publishing when the tag has no section.
+- The notes of a GitHub Release start with the `CHANGELOG.md` section of the version, with a Breaking changes call-out and the NuGet links, above the generated list of pull requests and compare link (#109). `.github/scripts/release-notes.sh` builds the first part, and the `Release` workflow stops before the cloud gate and before publishing when the tag has no section.
 
 ### Added
 - The README is rewritten for someone who finds the project for the first time (#82): the Quick Start is now a complete program that compiles and runs (it was missing its entity classes), how to get a Turso database and token, the pre-release and Semantic Versioning status in the banner with a link to the compatibility page, "Known limits" and "Versioning" before the reference material, which moves under a new "Guide" heading. The test tiers and the branch flow are left to `CONTRIBUTING.md`.
