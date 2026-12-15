@@ -5,7 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);NU1605</NoWarn>
+    <!-- xUnit3003 asks [TursoFact] and [TursoTheory] to pass on the source location, which only xunit v3 has: they are
+         shared with the test projects that are still on xunit v2. -->
+    <NoWarn>$(NoWarn);NU1605;xUnit3003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
