@@ -8,9 +8,20 @@ permissions:
   contents: read
 
 jobs:
+  # Fails in seconds, before the cloud gate, when CHANGELOG.md has no section for the tag.
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract the CHANGELOG section
+        run: bash .github/scripts/release-notes.sh "$GITHUB_REF_NAME"
+
   # Release gate: the suite must pass on Turso Cloud before anything is published.
   cloud-tests:
     name: Cloud tests
+    needs: release-notes
     uses: ./.github/workflows/cloud-tests.yml
     secrets: inherit
 
@@ -31,6 +42,10 @@ jobs:
 
       - name: Version from tag
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      # Written before anything is published, outside artifacts/ so it is not attached to the release.
+      - name: Release notes
+        run: bash .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Build (Release)
         run: dotnet build EfTurso.slnx -c Release -p:Version=$VERSION
@@ -65,4 +80,4 @@ jobs:
         run: |
           flags=""
           case "$VERSION" in *-*) flags="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" artifacts/* --generate-notes $flags
+          gh release create "$GITHUB_REF_NAME" artifacts/* --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes $flags
