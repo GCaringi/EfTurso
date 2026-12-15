@@ -62,6 +62,11 @@ jobs:
       - name: EF Core provider unit tests (retry strategy, no cloud)
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
 
+      - name: Pack and check that EfTurso depends on its exact version of EfTurso.Data
+        run: |
+          dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -o artifacts
+          dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -o artifacts
+          bash .github/scripts/check-package-dependency.sh artifacts
 
   test-sqld:
     name: Full suite (local sqld)

@@ -44,4 +44,19 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
   </ItemGroup>
 
+  <!--
+    The package depends on the exact version of EfTurso.Data it was built with: it uses internal members of it, which
+    can change in any version, and the two packages are always published together (#170). `dotnet pack` writes the
+    version of a ProjectReference as an open-ended minimum and has no setting for a range, so the version is rewritten
+    between the NuGet target that collects it and the one that writes the nuspec. That target is private to NuGet: if
+    an SDK renames it, this one silently stops running, and .github/scripts/check-package-dependency.sh fails in CI.
+  -->
+  <Target Name="PinEfTursoDataVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'EfTurso.Data'">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+
 </Project>
