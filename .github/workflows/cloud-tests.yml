@@ -52,7 +52,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       # Without credentials every cloud test would skip and the job would still be green.
       - name: Check credentials

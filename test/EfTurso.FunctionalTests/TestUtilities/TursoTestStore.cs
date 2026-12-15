@@ -130,7 +130,7 @@ public class TursoTestStore : RelationalTestStore
         if (!TargetAvailable)
         {
             // Normally unreachable: the class-level TursoCloudConditionAttribute skips all
-            // [ConditionalTheory]/[ConditionalFact] tests when the target is not available.
+            // [Theory]/[Fact] tests when the target is not available.
             throw new InvalidOperationException(TursoTestTarget.SkipReason);
         }
 
@@ -161,11 +161,17 @@ public class TursoTestStore : RelationalTestStore
             : Task.FromResult<TestStore>(this);
 
     /// <summary>
-    /// Drops every user table so the next <c>EnsureCreated</c> starts from an empty schema.
-    /// Mirrors the cleanup used by the hand-written cloud tests.
+    /// Drops every user table and, unless told otherwise, creates the ones of the model again, empty.
     /// </summary>
-    public override Task CleanAsync(DbContext context)
-        => DropAllTablesAsync();
+    public override async Task CleanAsync(DbContext context, bool createTables = true)
+    {
+        await DropAllTablesAsync();
+
+        if (createTables && TargetAvailable)
+        {
+            await context.Database.EnsureCreatedResilientlyAsync();
+        }
+    }
 
     /// <summary>
     /// Initializes the shared cloud database for a fixture: drop all user tables, recreate the

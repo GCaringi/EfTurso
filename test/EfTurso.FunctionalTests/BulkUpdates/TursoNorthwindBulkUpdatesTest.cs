@@ -1,6 +1,5 @@
 using EfTurso.FunctionalTests.TestUtilities;
 using Microsoft.EntityFrameworkCore.TestUtilities;
-using Xunit.Abstractions;
 
 namespace Microsoft.EntityFrameworkCore.BulkUpdates;
 
@@ -49,11 +48,11 @@ public class TursoNorthwindBulkUpdatesTest(
     // runs the same engine and the same Sqlite UPDATE SQL generator, so these are skipped exactly
     // like NorthwindBulkUpdatesSqliteTest does (Update_with_two_inner_joins hits the target-table
     // self-join: "no such column: o.OrderID" from the engine).
-    [ConditionalTheory(Skip = "Issue#28886"), MemberData(nameof(IsAsyncData))]
+    [Theory(Skip = "Issue#28886"), MemberData(nameof(IsAsyncData))]
     public override Task Update_with_cross_join_left_join_set_constant(bool async)
         => base.Update_with_cross_join_left_join_set_constant(async);
 
-    [ConditionalTheory(Skip = "Issue#28886"), MemberData(nameof(IsAsyncData))]
+    [Theory(Skip = "Issue#28886"), MemberData(nameof(IsAsyncData))]
     public override Task Update_with_two_inner_joins(bool async)
         => base.Update_with_two_inner_joins(async);
 

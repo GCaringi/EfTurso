@@ -17,6 +17,6 @@ namespace Microsoft.EntityFrameworkCore.Update;
 public class TursoNonSharedModelUpdatesTest(NonSharedFixture fixture)
     : NonSharedModelUpdatesTestBase(fixture)
 {
-    protected override ITestStoreFactory TestStoreFactory
+    protected override ITestStoreFactory NonSharedTestStoreFactory
         => TursoTestStoreFactory.Instance;
 }
