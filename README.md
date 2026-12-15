@@ -126,6 +126,8 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). While the major version is `0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
 
+From the first beta on, the major version follows EF Core: `10.x` is for .NET 10 and EF Core 10, `11.x` will be for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
+
 ## Guide
 
 Settings and behavior you will want to know about once the first program runs.

@@ -11,6 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - A transaction whose stream is closed by the server no longer goes on outside the transaction (#160). A response without a baton means that the stream, and its transaction, are gone; the next statement was sent on a new stream in autocommit mode, with no error, and a rollback could not undo it. The provider now throws a `HranaException` and sends nothing more until the transaction is rolled back or disposed.
 
 ### Changed
+- From the first beta on, the major version of the packages follows EF Core: `10.x` for .NET 10 and EF Core 10, `11.x` for .NET 11 and EF Core 11, developed on separate branches (#164). `global.json` keeps this line on the .NET 10 SDK.
 - `EfTurso` depends on the exact version of `EfTurso.Data` it was built with, instead of that version or any newer one (#170). It uses internal members of `EfTurso.Data`, so another version could fail at runtime. A project that also references `EfTurso.Data` directly has to update the two packages together: NuGet reports a newer `EfTurso.Data` with the warning `NU1608`.
 - The notes of a GitHub Release start with the `CHANGELOG.md` section of the version, with a Breaking changes call-out and the NuGet links, above the generated list of pull requests and compare link (#109). `.github/scripts/release-notes.sh` builds the first part, and the `Release` workflow stops before the cloud gate and before publishing when the tag has no section.
 
