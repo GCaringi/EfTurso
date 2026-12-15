@@ -166,7 +166,15 @@ public sealed class TursoDataReader : DbDataReader
     // Julian day (REAL, or INTEGER for whole days). Every date method goes through ToDateTime.
     public override DateTime GetDateTime(int ordinal)
         => ToDateTime(this[ordinal], text => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
-    public override decimal GetDecimal(int ordinal) => Convert.ToDecimal(this[ordinal], CultureInfo.InvariantCulture);
+
+    // A decimal column is TEXT; a decimal computed by the query (SUM, arithmetic, ...) is REAL.
+    public override decimal GetDecimal(int ordinal)
+        => this[ordinal] switch
+        {
+            double real => RealToDecimal.Convert15(real),
+            var value => Convert.ToDecimal(value, CultureInfo.InvariantCulture),
+        };
+
     public override double GetDouble(int ordinal) => Convert.ToDouble(this[ordinal], CultureInfo.InvariantCulture);
 
     /// <summary>Enumerates the remaining rows (as <see cref="DbDataRecord" />), not the values of one row.</summary>

@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Decimals computed by a query (`Sum`, `Average`, `Min`, `Max`, arithmetic) no longer get extra digits when the application runs on .NET 11 (#163). The server returns them as doubles, and .NET 11 stopped rounding to 15 significant digits when it converts a `double` to `decimal`, so `1.23` would be read as `1.229999999999999982236431606`. `GetDecimal` and `GetFieldValue<decimal>` now do that rounding themselves where the runtime does not. Nothing changes on .NET 10, and `decimal` columns, stored as TEXT, were never affected.
+
 ### Added
 - The README is rewritten for someone who finds the project for the first time (#82): the Quick Start is now a complete program that compiles and runs (it was missing its entity classes), how to get a Turso database and token, the pre-release and Semantic Versioning status in the banner with a link to the compatibility page, "Known limits" and "Versioning" before the reference material, which moves under a new "Guide" heading. The test tiers and the branch flow are left to `CONTRIBUTING.md`.
 - Public readiness for the first beta (#82): `SECURITY.md` (private vulnerability reporting, what to expect, scope), `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), a `Known limits` and a `Versioning` section in the README, links to both from `CONTRIBUTING.md`, and `.github/dependabot.yml` (NuGet and GitHub Actions, weekly, pull requests to `dev`; the EF Core version range is left to be raised by hand).
