@@ -2,9 +2,9 @@
 
 What works with EfTurso, what does not, and why. Read this before you hit an exception.
 
-EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 10.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL.
+EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL.
 
-This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 22 November 2026 (0.0.7-alpha), **2243 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
+This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against a real server. Last full run on a local `sqld`: 16 December 2026 (.NET 11 line, `11.0.0-alpha.1`), **2350 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)). The .NET 11 line has not had a full run on Turso Cloud yet.
 
 ## Legend
 
@@ -22,12 +22,12 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| `Where`, `OrderBy`, `Skip`/`Take`, `Distinct`, `Contains`, string, math and date functions | Supported | 408 `Where` conformance tests, 372 `Select` tests. |
+| `Where`, `OrderBy`, `Skip`/`Take`, `Distinct`, `Contains`, string, math and date functions | Supported | 424 `Where` conformance tests, 390 `Select` tests. |
 | Projections, anonymous types, `Select` into DTOs | Supported | |
 | Joins, `GroupJoin`, `SelectMany` over a navigation | Supported | |
 | Set operations (`Union`, `Concat`, `Intersect`, `Except`) | Supported | Not inside a collection projection, see below. |
 | Raw SQL (`FromSql`, `ExecuteSql`) | Supported | Named parameters (`@name`, `:name`, `$name`) only; positional `?` is rejected. |
-| Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 35 conformance tests pin this. |
+| Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 36 conformance tests pin this. |
 | Collection projection after `Distinct` or `GroupBy` without the identifying columns | **Unsupported** | `Unable to translate a collection subquery in a projection since either parent or the subquery doesn't project necessary information...` Project the key of the outer entity too. |
 | Member access on a constructor call that has to be evaluated on the client | **Unsupported** | `The LINQ expression '...' could not be translated.` Call `AsEnumerable()` before the member access. |
 | `Reverse()` inside a projection subquery or `SelectMany` with `Take` | **Unsupported** | Needs APPLY. |
@@ -45,7 +45,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| `GroupBy` with `Count`, `Sum`, `Average`, `Min`, `Max` over `int`, `long`, `double` | Supported | 508 conformance tests. |
+| `GroupBy` with `Count`, `Sum`, `Average`, `Min`, `Max` over `int`, `long`, `double` | Supported | 560 conformance tests. |
 | The same aggregates over `decimal` | **Partial** | Evaluated as doubles (`CAST(x AS REAL)`), about 15 significant digits. See [Types](#types). |
 | `GroupBy` followed by a correlated subquery or a collection (11 shapes) | **Unsupported** | APPLY. |
 
@@ -53,7 +53,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| `ExecuteUpdate`, `ExecuteDelete` | Supported | 178 conformance tests. |
+| `ExecuteUpdate`, `ExecuteDelete` | Supported | 185 conformance tests. |
 | Bulk operations that need APPLY (`Delete_with_cross_apply`, `Update_with_outer_apply_set_constant`, ...) | **Unsupported** | 6 tests pin the APPLY message. |
 | `ExecuteUpdate` over joins that become an `UPDATE ... FROM ... JOIN` (2 tests) | **Not run** | Skipped in this repository because of [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886) (the SQLite engine mishandles that SQL). |
 
@@ -61,7 +61,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| `SaveChanges` / `SaveChangesAsync`, inserts, updates, deletes, generated keys | Supported | Uses `RETURNING`. 40 update conformance tests. |
+| `SaveChanges` / `SaveChangesAsync`, inserts, updates, deletes, generated keys | Supported | Uses `RETURNING`. 62 update conformance tests. |
 | Transactions | Supported | Always `Serializable`, whatever level you ask for (`Chaos` is rejected). The `BEGIN` travels with the first statement, so an empty transaction costs no request. |
 | Savepoints | Supported | EF Core uses them to make `SaveChanges` recoverable inside your own transaction. |
 | Nested or parallel transactions on one connection | Not available | SQLite has none; the provider rejects the second `BeginTransaction`. |
@@ -104,7 +104,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 ## Tests that are not run
 
-The Turso Cloud run of 22 November 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The run of 16 December 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |

@@ -128,9 +128,28 @@ it, don't reimplement it. Needing to duplicate/rewrite one of
 Flow: `dev` → `rc/alpha` → `master`. Open pull requests against `dev` (never directly against
 `rc/alpha` or `master`; maintainers handle promotion).
 
+### One line per .NET version
+
+Each supported .NET version has its own branches and its own version of the two packages, so that work
+for one cannot affect the other (#164). The major version of the packages follows EF Core.
+
+| Line | Development | Candidate | Stable | Packages |
+| --- | --- | --- | --- | --- |
+| .NET 10, EF Core 10 | `dev` | `rc/alpha` | `master` | 10.x |
+| .NET 11, EF Core 11 | `dev-net11` | `rc/net11` | `stable-net11` | 11.x |
+
+Changes only move forward, `dev` → `dev-net11`, never back:
+
+- A fix or feature for both lines goes to `dev` first. A maintainer then merges `dev` into `dev-net11`,
+  after each change rather than in bulk.
+- Work that only concerns .NET 11 or EF Core 11 branches off `dev-net11`, and its pull request targets it.
+
+`global.json` selects the SDK of the line, also when a newer one is installed: a newer SDK brings another
+compiler and other analyzer rules.
+
 ## Setting up a dev environment
 
-- .NET 10 SDK
+- .NET 10 SDK (.NET 11 SDK on `dev-net11`); both can be installed side by side
 - `dotnet-ef` 10.x: `dotnet tool install --global dotnet-ef`
 - [Docker](https://www.docker.com/) (Docker Desktop on Windows/macOS): the tests run against a
   local `sqld` container, no Turso account needed.
@@ -179,7 +198,7 @@ release; for a protocol change, run it yourself or ask a maintainer to.
 
 ## Submitting a change
 
-1. Branch off `dev`.
+1. Branch off `dev` (or `dev-net11`, see [One line per .NET version](#one-line-per-net-version)).
 2. Keep the change scoped, prefer several small PRs over one large one.
 3. Add or update tests for the behavior you're changing; if you're adding LINQ/EF construct
    support, add a test that exercises it (it runs against the local `sqld` by default).

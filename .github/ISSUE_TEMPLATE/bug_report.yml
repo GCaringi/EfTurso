@@ -11,7 +11,7 @@ body:
     attributes:
       label: Versions
       description: EfTurso, EF Core and .NET versions.
-      placeholder: "EfTurso 0.0.1-alpha, EF Core 10.0.10, .NET 10.0"
+      placeholder: "EfTurso 11.0.0-alpha.1, EF Core 11.0.1, .NET 11.0"
     validations:
       required: true
   - type: textarea

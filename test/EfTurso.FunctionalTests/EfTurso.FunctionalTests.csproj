@@ -1,23 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);NU1605;NU1903</NoWarn>
+    <!-- xUnit3003 asks [TursoFact] and [TursoTheory] to pass on the source location, which only xunit v3 has: they are
+         shared with the test projects that are still on xunit v2. -->
+    <NoWarn>$(NoWarn);NU1605;xUnit3003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
 
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- xunit v3, required by the EF Core 11 specification tests. "mtp-off" keeps it on VSTest, so that `dotnet test`
+         takes the same options (trx logger, category filter) as for the other test projects. -->
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Specification.Tests" Version="10.0.10" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Specification.Tests" Version="11.0.1" />
     <!-- Fase 5: relational spec-test bases (RelationalTestStore, NorthwindQueryRelationalFixture,
          NorthwindWhereQueryRelationalTestBase, TestSqlLoggerFactory...) for the conformance suite. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational.Specification.Tests" Version="10.0.10" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational.Specification.Tests" Version="11.0.1" />
     <!-- Design-time only -->
   </ItemGroup>
 

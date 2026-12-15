@@ -1,13 +1,13 @@
 name: Docs check
 
-# A pull request into dev that changes src/ must keep the user-facing docs in step:
+# A pull request into dev-net11 that changes src/ must keep the user-facing docs in step:
 #   - CHANGELOG.md gets a line under [Unreleased];
 #   - README.md is updated, or the PR description ticks "README not affected".
-# Release and sync PRs (into rc/alpha or master) are not checked.
+# Release and sync PRs (into rc/net11 or stable-net11) are not checked.
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev-net11]
     types: [opened, synchronize, reopened, edited]
 
 permissions:

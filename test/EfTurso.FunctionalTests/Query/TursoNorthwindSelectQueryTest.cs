@@ -1,6 +1,5 @@
 using EfTurso.FunctionalTests.TestUtilities;
 using Microsoft.EntityFrameworkCore.TestUtilities;
-using Xunit.Abstractions;
 
 namespace Microsoft.EntityFrameworkCore.Query;
 
@@ -95,6 +94,9 @@ public class TursoNorthwindSelectQueryTest : NorthwindSelectQueryRelationalTestB
 
     public override Task Take_on_correlated_collection_in_first(bool async)
         => UnsupportedQueryAssert.ApplyNotSupported(() => base.Take_on_correlated_collection_in_first(async));
+
+    public override Task SelectMany_over_inline_array_projecting_range_variable_and_outer(bool async)
+        => UnsupportedQueryAssert.ApplyNotSupported(() => base.SelectMany_over_inline_array_projecting_range_variable_and_outer(async));
 
     public override Task Take_on_top_level_and_on_collection_projection_with_outer_apply(bool async)
         => UnsupportedQueryAssert.ApplyNotSupported(() => base.Take_on_top_level_and_on_collection_projection_with_outer_apply(async));

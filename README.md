@@ -120,11 +120,13 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 - **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
 - **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Keep transactions short.
 - **Prefer the async API.** The synchronous methods send a real synchronous request, but the calling thread is held for the whole round trip to the server.
-- **EF Core 10.0.x only.** The provider uses internals of the Sqlite provider, so it is limited to the range `[10.0.10, 10.1.0)`.
+- **EF Core 11.0.x only.** The provider uses internals of the Sqlite provider, so it is limited to the range `[11.0.1, 11.1.0)`. For EF Core 10 use the `10.x` packages (see [Versioning](#versioning)).
 
 ## Versioning
 
 EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). While the major version is `0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
+
+From the first beta on, the major version follows EF Core: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11 (this page; not published yet). The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 
 ## Guide
 
@@ -233,8 +235,8 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 ## Requirements
 
-- .NET 10
-- Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
+- .NET 11
+- Entity Framework Core 11 (`11.0.x`). This is the only EF Core major version supported by the `11.x` packages; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[11.0.1, 11.1.0)`.
 - `EfTurso` and `EfTurso.Data` at the same version. Installing `EfTurso` brings the right `EfTurso.Data`; if your project also references `EfTurso.Data` directly, update the two together. NuGet refuses an older `EfTurso.Data` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 

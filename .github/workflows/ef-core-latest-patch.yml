@@ -1,9 +1,9 @@
 name: EF Core latest patch
 
 # The provider reuses internal types of Microsoft.EntityFrameworkCore.Sqlite, which EF Core may change
-# in any patch. EfTurso.csproj pins the range [10.0.10, 10.1.0); this job builds and tests against the
-# newest 10.0.x patch every week so that an upstream break shows up here and not in a consumer (#22).
-# Only the unit and provider tests run: the conformance suite pins the specification tests to 10.0.10.
+# in any patch. EfTurso.csproj pins the range [11.0.1, 11.1.0); this job builds and tests against the
+# newest 11.0.x patch every week so that an upstream break shows up here and not in a consumer (#22).
+# Only the unit and provider tests run: the conformance suite pins the specification tests to 11.0.1.
 
 on:
   schedule:
@@ -15,20 +15,20 @@ permissions:
 
 jobs:
   latest-patch:
-    name: Build + provider tests on the latest 10.0.x
+    name: Build + provider tests on the latest 11.0.x
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
-      - name: Restore (latest EF Core 10.0 patch)
-        run: dotnet restore test/EfTurso.Tests/EfTurso.Tests.csproj -p:EfCoreVersion=10.0.*
+      - name: Restore (latest EF Core 11.0 patch)
+        run: dotnet restore test/EfTurso.Tests/EfTurso.Tests.csproj -p:EfCoreVersion=11.0.*
 
       - name: Build (Release)
-        run: dotnet build test/EfTurso.Tests/EfTurso.Tests.csproj --no-restore -c Release -p:EfCoreVersion=10.0.*
+        run: dotnet build test/EfTurso.Tests/EfTurso.Tests.csproj --no-restore -c Release -p:EfCoreVersion=11.0.*
 
       - name: Provider tests, including the service parity test
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
