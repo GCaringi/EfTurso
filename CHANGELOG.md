@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Decimals computed by a query (`Sum`, `Average`, `Min`, `Max`, arithmetic) no longer get extra digits when the application runs on .NET 11 (#163). The server returns them as doubles, and .NET 11 stopped rounding to 15 significant digits when it converts a `double` to `decimal`, so `1.23` would be read as `1.229999999999999982236431606`. `GetDecimal` and `GetFieldValue<decimal>` now do that rounding themselves where the runtime does not. Nothing changes on .NET 10, and `decimal` columns, stored as TEXT, were never affected.
+- A transaction whose stream is closed by the server no longer goes on outside the transaction (#160). A response without a baton means that the stream, and its transaction, are gone; the next statement was sent on a new stream in autocommit mode, with no error, and a rollback could not undo it. The provider now throws a `HranaException` and sends nothing more until the transaction is rolled back or disposed.
+
 ### Changed
 - The notes of a GitHub Release start with the `CHANGELOG.md` section of the version, with a Breaking changes call-out and the NuGet links, above the generated list of pull requests and compare link (#109). `.github/scripts/release-notes.sh` builds the first part, and the `Release` workflow stops before the cloud gate and before publishing when the tag has no section.
 

@@ -60,8 +60,9 @@ internal sealed class HranaHttpClient : IDisposable
     private readonly SemaphoreSlim _streamLock = new(1, 1);
     private string? _baton;
 
-    // Set when a request fails while a transaction stream is open: the server-side stream (and its
-    // transaction) is lost, so further statements must not silently run outside the transaction.
+    // Set when a request fails while a transaction stream is open, or when the server closes that stream: the
+    // server-side stream (and its transaction) is lost, so further statements must not silently run outside the
+    // transaction.
     // Cleared by the ROLLBACK that ends the transaction.
     private bool _broken;
     // 0 or 1, read and written with Volatile/Interlocked: Dispose can run on another thread than a request.
@@ -548,8 +549,8 @@ internal sealed class HranaHttpClient : IDisposable
                 using var message = CreateMessage(json);
                 using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                 var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-                AcceptResponse(response, body, skip);
-                return new PipelineResponse(body, skip);
+                var streamLost = AcceptResponse(response, body, skip, requests);
+                return new PipelineResponse(body, skip, streamLost);
             }
             catch
             {
@@ -575,8 +576,8 @@ internal sealed class HranaHttpClient : IDisposable
                 using var message = CreateMessage(json);
                 using var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 var body = ReadBody(response, cancellationToken);
-                AcceptResponse(response, body, skip);
-                return new PipelineResponse(body, skip);
+                var streamLost = AcceptResponse(response, body, skip, requests);
+                return new PipelineResponse(body, skip, streamLost);
             }
             catch
             {
@@ -594,9 +595,10 @@ internal sealed class HranaHttpClient : IDisposable
 
     /// <summary>
     /// The body of a pipeline answer and how many leading results belong to requests the client added itself (the
-    /// deferred <c>BEGIN</c>) and not to the ones the caller sent.
+    /// deferred <c>BEGIN</c>) and not to the ones the caller sent. <c>StreamLost</c> says that the server closed the
+    /// stream of an open transaction: see <see cref="ThrowIfStreamLost"/>.
     /// </summary>
-    private readonly record struct PipelineResponse(string Body, int Skip);
+    private readonly record struct PipelineResponse(string Body, int Skip, bool StreamLost);
 
     // The request JSON: the BEGIN of a transaction that has not started on the server yet at the head, the close
     // request when no transaction needs the stream, and the current baton. `skip` is how many results at the head
@@ -645,8 +647,8 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     // Checks the status, keeps the baton of the response and, when the request began the transaction, checks that the
-    // BEGIN worked.
-    private void AcceptResponse(HttpResponseMessage response, string body, int skip)
+    // BEGIN worked. Returns whether the server closed the stream of a transaction that is still open.
+    private bool AcceptResponse(HttpResponseMessage response, string body, int skip, JsonArray requests)
     {
         if (!response.IsSuccessStatusCode)
         {
@@ -665,11 +667,38 @@ internal sealed class HranaHttpClient : IDisposable
             ? baton.GetString()
             : null;
 
+        // No baton inside a transaction: the server closed the stream and discarded the transaction. The next request
+        // would open a new stream, in autocommit mode, so the client refuses to send it (#160).
+        var streamLost = _keepStreamOpen && _baton is null && !TransactionEnded(requests, doc.RootElement);
+        _broken |= streamLost;
+
         if (skip > 0)
         {
             // The BEGIN reached the server whether it worked or not.
             _beginPending = false;
             CheckDeferredBegin(doc.RootElement);
+        }
+
+        return streamLost;
+    }
+
+    // Whether the request was a COMMIT or a ROLLBACK that worked: the stream has no transaction to lose any more. One
+    // that failed did not end the transaction, so without a stream that transaction is lost like any other.
+    private static bool TransactionEnded(JsonArray requests, JsonElement root)
+        => requests[^1]?["stmt"]?["sql"]?.GetValue<string>() is { } sql
+            && (IsRollback(sql) || IsCommit(sql))
+            && root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array
+            && results.GetArrayLength() > 0
+            && !ParseResultEntry(results[results.GetArrayLength() - 1]).IsError;
+
+    // Called after the results have been parsed, so that an error of the server (a constraint, a transaction timeout)
+    // is reported instead of its consequence. When there is none, the statements worked but their transaction is gone.
+    private static void ThrowIfStreamLost(PipelineResponse response)
+    {
+        if (response.StreamLost)
+        {
+            throw new HranaException(
+                "The server closed the stream of the open transaction, so the transaction is lost: roll back and run it again.");
         }
     }
 
@@ -694,12 +723,15 @@ internal sealed class HranaHttpClient : IDisposable
     // inside one, the transaction is gone and must not be continued silently.
     private void MarkStreamUnknown()
     {
-        _broken = _baton is not null;
+        _broken |= _baton is not null;
         _baton = null;
     }
 
     private static bool IsRollback(string sql)
         => sql.AsSpan().Trim().Equals("ROLLBACK", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCommit(string sql)
+        => sql.AsSpan().Trim().Equals("COMMIT", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A ROLLBACK on a broken client has nothing left to undo (the server discards a lost stream and
@@ -868,6 +900,7 @@ internal sealed class HranaHttpClient : IDisposable
             throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
         }
 
+        ThrowIfStreamLost(response);
         return outcome.Result;
     }
 
@@ -881,6 +914,12 @@ internal sealed class HranaHttpClient : IDisposable
         {
             outcomes.Add(ParseResultEntry(results[response.Skip + i]));
         }
+
+        if (!outcomes.Exists(o => o.IsError))
+        {
+            ThrowIfStreamLost(response);
+        }
+
         return outcomes;
     }
 
@@ -1067,6 +1106,7 @@ internal sealed class HranaHttpClient : IDisposable
             results.Add(ParseStatementResult(result));
         }
 
+        ThrowIfStreamLost(pipeline);
         return results;
     }
 
