@@ -235,6 +235,7 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 - .NET 10
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
+- `EfTurso` and `EfTurso.Data` at the same version. Installing `EfTurso` brings the right `EfTurso.Data`; if your project also references `EfTurso.Data` directly, update the two together. NuGet refuses an older `EfTurso.Data` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
