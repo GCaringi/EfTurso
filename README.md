@@ -170,6 +170,20 @@ await strategy.ExecuteAsync(async () =>
 });
 ```
 
+**Seeding and retries.** `Migrate()`, `EnsureCreated()` and their async versions run the `UseSeeding` / `UseAsyncSeeding` delegates inside the retry strategy, so after a transient failure the delegate runs again on the same context, which still tracks the entities of the failed attempt. That attempt can then fail with `DbUpdateException` or write a row twice, even if it checks first whether the row is there. Start the delegate with `context.ChangeTracker.Clear()`:
+
+```csharp
+options.UseSeeding((context, _) =>
+{
+    context.ChangeTracker.Clear();
+    if (!context.Set<Blog>().Any(b => b.Name == "default"))
+    {
+        context.Add(new Blog { Name = "default" });
+        context.SaveChanges();
+    }
+});
+```
+
 One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
 
 Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
