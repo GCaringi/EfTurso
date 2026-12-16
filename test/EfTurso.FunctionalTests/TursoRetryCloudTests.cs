@@ -64,4 +64,48 @@ public class TursoRetryCloudTests
             await TursoTestStore.DropAllTablesAsync(ConnectionString);
         }
     }
+
+    /// <summary>
+    /// Turso Cloud rolls back a transaction that is idle for more than 10 seconds (#162). It answers the next request
+    /// with SQLITE_BUSY at first and with a 404 ("stream not found") later on; the strategy has to run the transaction
+    /// again in both cases, and nothing of the first attempt may be left.
+    /// </summary>
+    [TursoCloudTheory]
+    [InlineData(12)]
+    [InlineData(25)]
+    public async Task A_transaction_rolled_back_for_inactivity_runs_again(int idleSeconds)
+    {
+        var table = "idle_transaction_" + Guid.NewGuid().ToString("N")[..8];
+        await using var db = CreateContext();
+
+        Task<int> ExecuteAsync(string sql) => db.Database.ExecuteSqlRawAsync(sql);
+
+        await ExecuteAsync("CREATE TABLE " + table + " (attempt INTEGER NOT NULL)");
+        try
+        {
+            var attempts = 0;
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                attempts++;
+                var insert = "INSERT INTO " + table + " VALUES (" + attempts + ")";
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                await ExecuteAsync(insert);
+                if (attempts == 1)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(idleSeconds));
+                }
+
+                await ExecuteAsync(insert);
+                await transaction.CommitAsync();
+            });
+
+            Assert.Equal(2, attempts);
+            var rows = await db.Database.SqlQueryRaw<long>("SELECT attempt AS Value FROM " + table).ToListAsync();
+            Assert.Equal([2L, 2L], rows);
+        }
+        finally
+        {
+            await ExecuteAsync("DROP TABLE IF EXISTS " + table);
+        }
+    }
 }

@@ -36,10 +36,10 @@ public static class TursoTransientExceptionDetector
             OperationCanceledException => false,
             TimeoutException => true,
 
-            // HTTP-level failures: only specific statuses are transient.
+            // HTTP-level failures with specific statuses, and a transaction the server rolled back for inactivity.
             HranaException hranaException => hranaException.IsTransient,
 
-            // Hrana pipeline / SQL errors ("Hrana error: ...") are permanent.
+            // Anything else is permanent.
             _ => false,
         };
 }

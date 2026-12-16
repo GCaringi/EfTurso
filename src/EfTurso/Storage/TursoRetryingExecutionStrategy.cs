@@ -10,7 +10,8 @@ namespace EfTurso.Storage;
 
 /// <summary>
 /// An <see cref="IExecutionStrategy"/> implementation for retrying failed executions on transient
-/// Turso Cloud failures: network errors, HTTP timeouts, throttling (429) and server errors (5xx).
+/// Turso Cloud failures: network errors, HTTP timeouts, throttling (429), server errors (5xx) and transactions
+/// the server rolled back because they were idle for too long.
 ///
 /// Enabled via <c>UseTurso(o =&gt; o.EnableRetryOnFailure())</c> — the equivalent of SQL Server's
 /// <c>EnableRetryOnFailure</c> for Turso.
