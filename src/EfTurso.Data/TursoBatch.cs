@@ -121,11 +121,11 @@ public sealed class TursoBatch : DbBatch
 
     /// <inheritdoc />
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
-        => ToReader(Run(wantRows: true), behavior);
+        => ToReader(Run(wantRows: true), _connection, behavior);
 
     /// <inheritdoc />
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
-        => ToReader(await RunAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
+        => ToReader(await RunAsync(wantRows: true, cancellationToken).ConfigureAwait(false), _connection, behavior);
 
     private IReadOnlyList<HranaExecuteResult> Run(bool wantRows)
     {
@@ -227,7 +227,9 @@ public sealed class TursoBatch : DbBatch
         return null;
     }
 
-    private TursoDataReader ToReader(IReadOnlyList<HranaExecuteResult> results, CommandBehavior behavior)
+    // One result set per statement that returns columns. Shared with a TursoCommand that carries several statements.
+    internal static TursoDataReader ToReader(
+        IReadOnlyList<HranaExecuteResult> results, TursoConnection? connection, CommandBehavior behavior)
     {
         var sets = results
             .Where(r => r.Columns.Count > 0)
@@ -239,7 +241,7 @@ public sealed class TursoBatch : DbBatch
         }
 
         var affected = results.Sum(r => r.AffectedRowCount);
-        var connectionToClose = (behavior & CommandBehavior.CloseConnection) != 0 ? _connection : null;
+        var connectionToClose = (behavior & CommandBehavior.CloseConnection) != 0 ? connection : null;
         return new TursoDataReader(sets, TursoCommand.ToInt32(affected), connectionToClose);
     }
 }

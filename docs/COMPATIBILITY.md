@@ -61,7 +61,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| `SaveChanges` / `SaveChangesAsync`, inserts, updates, deletes, generated keys | Supported | Uses `RETURNING`. 40 update conformance tests. |
+| `SaveChanges` / `SaveChangesAsync`, inserts, updates, deletes, generated keys | Supported | Uses `RETURNING`, or `INSERT` and `SELECT` for a table with `UseSqlReturningClause(false)`. Up to 500 rows per request (README, "Saving many rows"). 40 update conformance tests. |
 | Transactions | Supported | Always `Serializable`, whatever level you ask for (`Chaos` is rejected). The `BEGIN` travels with the first statement, so an empty transaction costs no request. |
 | Length of a transaction | **Partial** | Turso Cloud rolls back a transaction that sends no request for more than 10 seconds; the retry strategy runs it again. The documented limit of 5 seconds for a whole transaction was not enforced when measured (README, "Transactions and savepoints"). |
 | Savepoints | Supported | EF Core uses them to make `SaveChanges` recoverable inside your own transaction. |
