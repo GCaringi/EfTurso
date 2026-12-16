@@ -159,9 +159,9 @@ public sealed class TursoConnection : DbConnection
     /// <summary>
     /// Executes several statements as a single Hrana pipeline call, i.e. on one underlying libSQL
     /// session — see <see cref="HranaHttpClient.ExecuteBatchAsync"/>. Use this instead of several
-    /// separate <see cref="DbCommand"/> executions whenever later statements depend on session state
-    /// set by earlier ones (e.g. <c>PRAGMA foreign_keys</c>, an open <c>BEGIN</c>): on Turso Cloud
-    /// that state is not guaranteed to survive a round trip back to the client and out again.
+    /// separate <see cref="DbCommand"/> executions when later statements depend on session state set by
+    /// earlier ones (e.g. <c>PRAGMA foreign_keys</c>) outside a transaction: there every execution gets a
+    /// new session.
     /// </summary>
     internal Task<IReadOnlyList<HranaStatementOutcome>> ExecuteBatchAsync(
         IReadOnlyList<HranaBatchStatement> statements,

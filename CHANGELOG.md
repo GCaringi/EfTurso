@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Tests
+- Cloud tests prove that a transaction stays one transaction across separate requests, also after statements that return rows, and that a rollback undoes every `SaveChanges` of a user transaction (#148). The code comments that said the baton was unreliable on Turso Cloud are corrected.
+
 ### Fixed
 - Decimals computed by a query (`Sum`, `Average`, `Min`, `Max`, arithmetic) no longer get extra digits when the application runs on .NET 11 (#163). The server returns them as doubles, and .NET 11 stopped rounding to 15 significant digits when it converts a `double` to `decimal`, so `1.23` would be read as `1.229999999999999982236431606`. `GetDecimal` and `GetFieldValue<decimal>` now do that rounding themselves where the runtime does not. Nothing changes on .NET 10, and `decimal` columns, stored as TEXT, were never affected.
 - A transaction whose stream is closed by the server no longer goes on outside the transaction (#160). A response without a baton means that the stream, and its transaction, are gone; the next statement was sent on a new stream in autocommit mode, with no error, and a rollback could not undo it. The provider now throws a `HranaException` and sends nothing more until the transaction is rolled back or disposed.

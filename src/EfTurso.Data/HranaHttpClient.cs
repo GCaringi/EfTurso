@@ -327,13 +327,11 @@ internal sealed class HranaHttpClient : IDisposable
 
     /// <summary>
     /// Executes several statements as a single <c>/v2/pipeline</c> HTTP call, i.e. on the same
-    /// underlying libSQL session. This is the only way to guarantee that session state set by one
-    /// statement (<c>PRAGMA foreign_keys = OFF</c>, an open <c>BEGIN</c>, ...) is visible to the
-    /// next: on Turso Cloud, reusing the response <c>baton</c> across <em>separate</em> HTTP calls
-    /// does not reliably preserve that state (observed: a statement that returns rows can cause the
-    /// next call's session to silently start fresh even though a baton was supplied)).
-    /// Statements that must share session state belong in
-    /// one <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls.
+    /// underlying libSQL session and in one round trip. Outside a transaction every call closes its stream, so
+    /// statements that depend on session state (<c>PRAGMA foreign_keys = OFF</c>, ...) belong in one
+    /// <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls. During a
+    /// transaction the stream stays open and the response <c>baton</c> ties the separate calls together,
+    /// statements that return rows included (verified on Turso Cloud, #148).
     ///
     /// Unlike <see cref="ExecuteStmtAsync"/>, a failing statement does not stop the batch or throw —
     /// Hrana keeps executing the remaining requests in the pipeline regardless of earlier errors, so
