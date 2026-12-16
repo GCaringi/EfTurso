@@ -156,13 +156,14 @@ public class TursoModificationCommandBatch : AffectedCountModificationCommandBat
         };
     }
 
-    // The JSON writer escapes every character outside ASCII as \uXXXX.
+    // In UTF-8 a character outside ASCII takes up to 3 bytes. The JSON writer escapes each half of a surrogate pair as
+    // \uXXXX.
     private static long EstimateText(string text)
     {
         long size = 0;
         foreach (var c in text)
         {
-            size += c < 0x80 ? 1 : 6;
+            size += c < 0x80 ? 1 : char.IsSurrogate(c) ? 6 : 3;
         }
 
         return size;
