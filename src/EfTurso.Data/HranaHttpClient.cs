@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -654,7 +655,12 @@ internal sealed class HranaHttpClient : IDisposable
                 $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}",
                 (int)response.StatusCode,
                 body,
-                ReadRetryAfter(response.Headers.RetryAfter));
+                ReadRetryAfter(response.Headers.RetryAfter))
+            {
+                // _baton is still the one that was sent: a 404 to it means that the server no longer knows the stream
+                // of the open transaction. Without a baton it means that there is no such database.
+                TransactionRolledBack = response.StatusCode == HttpStatusCode.NotFound && _keepStreamOpen && _baton is not null,
+            };
         }
 
         // The baton can change on every response while a stream stays open, and it becomes
@@ -688,6 +694,15 @@ internal sealed class HranaHttpClient : IDisposable
             && root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array
             && results.GetArrayLength() > 0
             && !ParseResultEntry(results[results.GetArrayLength() - 1]).IsError;
+
+    // The exception for an error of a statement. SQLITE_BUSY together with a closed stream is how Turso Cloud reports
+    // that it rolled back a transaction left idle for too long (#162). Neither of the two is enough alone: a busy
+    // statement on a live stream leaves the transaction open, and Skip > 0 means that it began with this request.
+    private static HranaException StatementError(string message, string? code, PipelineResponse response)
+        => new(message, code)
+        {
+            TransactionRolledBack = response is { StreamLost: true, Skip: 0 } && code == "SQLITE_BUSY",
+        };
 
     // Called after the results have been parsed, so that an error of the server (a constraint, a transaction timeout)
     // is reported instead of its consequence. When there is none, the statements worked but their transaction is gone.
@@ -895,7 +910,7 @@ internal sealed class HranaHttpClient : IDisposable
         var outcome = ParseResultEntry(results[response.Skip]);
         if (outcome.IsError)
         {
-            throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
+            throw StatementError($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode, response);
         }
 
         ThrowIfStreamLost(response);
@@ -1059,7 +1074,7 @@ internal sealed class HranaHttpClient : IDisposable
             var (rejection, rejectionCode) = entry.TryGetProperty("error", out var rejectionError)
                 ? ReadError(rejectionError)
                 : ("unknown pipeline error", null);
-            throw new HranaException($"Hrana error: {rejection}", rejectionCode);
+            throw StatementError($"Hrana error: {rejection}", rejectionCode, pipeline);
         }
 
         if (entryType != "ok"
@@ -1092,7 +1107,7 @@ internal sealed class HranaHttpClient : IDisposable
             if (error.ValueKind != JsonValueKind.Null)
             {
                 var (message, code) = ReadError(error);
-                throw new HranaException($"Hrana error in statement {i}: {message}", code);
+                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline);
             }
 
             var result = stepResults[i];
