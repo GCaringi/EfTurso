@@ -95,3 +95,21 @@ internal sealed class TursoTheoryAttribute : TheoryAttribute
         }
     }
 }
+
+/// <summary>
+/// Same as <see cref="TursoTheoryAttribute"/> for behavior that only Turso Cloud has: skipped on a local <c>sqld</c>.
+/// </summary>
+internal sealed class TursoCloudTheoryAttribute : TheoryAttribute
+{
+    public TursoCloudTheoryAttribute()
+    {
+        if (!TursoTestTarget.IsCloud)
+        {
+            Skip = "Turso Cloud only (TURSO_TEST_TARGET=cloud): a local sqld answers differently.";
+        }
+        else if (!TursoTestTarget.IsAvailable)
+        {
+            Skip = TursoTestTarget.SkipReason;
+        }
+    }
+}
