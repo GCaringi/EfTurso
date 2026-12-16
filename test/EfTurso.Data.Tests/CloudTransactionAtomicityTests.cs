@@ -1,0 +1,104 @@
+using System.Diagnostics;
+using System.Globalization;
+using EfTurso.TestInfrastructure;
+
+namespace EfTurso.Data.Tests;
+
+/// <summary>Runs alone: another writer waiting for the lock could make the server end a long transaction.</summary>
+[CollectionDefinition("TransactionAtomicity", DisableParallelization = true)]
+public sealed class TransactionAtomicityCollection
+{
+}
+
+/// <summary>
+/// A transaction spans several HTTP requests tied together by the baton (#148). These tests prove that a statement
+/// which returns rows does not make a later request run outside the transaction: nothing may be visible to another
+/// connection while it is open, and nothing may persist after the rollback. Tagged CloudSmoke because the doubt is
+/// about Turso Cloud.
+/// </summary>
+[Collection("TransactionAtomicity")]
+[Trait("Category", "CloudSmoke")]
+public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    private const string Seed = "1:seed";
+
+    private static string UniqueTableName => "cloud_atomicity_" + Guid.NewGuid().ToString("N")[..8];
+
+    private static async Task<object?> ScalarAsync(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync();
+    }
+
+    // Every row of the table as "id:value", so one comparison shows inserts and updates that leaked.
+    private static async Task<string> SnapshotAsync(TursoConnection connection, string table, System.Data.Common.DbTransaction? transaction = null)
+        => Convert.ToString(
+            await ScalarAsync(connection, $"SELECT group_concat(id || ':' || v, ',') FROM (SELECT id, v FROM {table} ORDER BY id)", transaction),
+            CultureInfo.InvariantCulture)!;
+
+    private static async Task RunAsync(Func<TursoConnection, TursoConnection, string, Task> test)
+    {
+        var table = UniqueTableName;
+        await using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        await using var observer = new TursoConnection(TursoTestTarget.ConnectionString);
+        await connection.OpenAsync();
+        await observer.OpenAsync();
+        try
+        {
+            await ScalarAsync(connection, $"CREATE TABLE {table} (id INTEGER PRIMARY KEY, v TEXT NOT NULL)");
+            await ScalarAsync(connection, $"INSERT INTO {table} (id, v) VALUES (1, 'seed')");
+            await test(connection, observer, table);
+        }
+        finally
+        {
+            await ScalarAsync(observer, $"DROP TABLE IF EXISTS {table}");
+        }
+    }
+
+    [TursoFact]
+    public Task Writes_after_row_returning_statements_stay_in_the_transaction()
+        => RunAsync(async (connection, observer, table) =>
+        {
+            await using (var transaction = await connection.BeginTransactionAsync())
+            {
+                // The first request carries the deferred BEGIN and returns rows.
+                Assert.Equal(Seed, await SnapshotAsync(connection, table, transaction));
+                await ScalarAsync(connection, $"INSERT INTO {table} (id, v) VALUES (2, 'insert')", transaction);
+                Assert.Equal(3L, await ScalarAsync(connection, $"INSERT INTO {table} (v) VALUES ('returning') RETURNING id", transaction));
+                await ScalarAsync(connection, $"UPDATE {table} SET v = 'updated' WHERE id = 1", transaction);
+
+                Assert.Equal("1:updated,2:insert,3:returning", await SnapshotAsync(connection, table, transaction));
+                Assert.Equal(Seed, await SnapshotAsync(observer, table));
+
+                await transaction.RollbackAsync();
+            }
+
+            Assert.Equal(Seed, await SnapshotAsync(observer, table));
+        });
+
+    [TursoFact]
+    public Task A_transaction_of_many_requests_stays_one_transaction()
+        => RunAsync(async (connection, observer, table) =>
+        {
+            const int Rounds = 20;
+            var elapsed = Stopwatch.StartNew();
+            await using (var transaction = await connection.BeginTransactionAsync())
+            {
+                for (var round = 0; round < Rounds; round++)
+                {
+                    await ScalarAsync(connection, $"INSERT INTO {table} (v) VALUES ('plain')", transaction);
+                    await ScalarAsync(connection, $"INSERT INTO {table} (v) VALUES ('returning') RETURNING id", transaction);
+                    Assert.Equal(1L + (2 * (round + 1)), await ScalarAsync(connection, $"SELECT COUNT(*) FROM {table}", transaction));
+                }
+
+                output.WriteLine($"#148: {Rounds * 3} requests in one transaction, {elapsed.ElapsedMilliseconds} ms.");
+                Assert.Equal(Seed, await SnapshotAsync(observer, table));
+
+                await transaction.RollbackAsync();
+            }
+
+            Assert.Equal(Seed, await SnapshotAsync(observer, table));
+        });
+}
