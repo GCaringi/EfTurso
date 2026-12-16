@@ -7,12 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Documentation
+- README and compatibility page: the limits of Turso Cloud on a transaction, as documented by Turso and as measured (#162). A transaction that sends no request for more than 10 seconds is rolled back; the limit of 5 seconds for a whole transaction was not enforced, not even with another writer waiting.
 - README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on. On EF Core 11 this covers `EnsureCreated` as well as `Migrate`.
 
 ### Tests
 - Cloud tests prove that a transaction stays one transaction across separate requests, also after statements that return rows, and that a rollback undoes every `SaveChanges` of a user transaction (#148). The code comments that said the baton was unreliable on Turso Cloud are corrected.
 
 ### Fixed
+- A transaction that Turso Cloud rolled back because it was idle for more than 10 seconds is now a transient failure (#162): `HranaException.IsTransient` is `true` and `EnableRetryOnFailure` runs the transaction again from the start. It used to fail at the first attempt, although the server asks to retry. This applies only to a transaction that was open, whose stream the server answers with `SQLITE_BUSY` and closes, or with HTTP 404; the same code or status in any other case is still permanent.
 - Decimals computed by a query (`Sum`, `Average`, `Min`, `Max`, arithmetic) no longer get extra digits when the application runs on .NET 11 (#163). The server returns them as doubles, and .NET 11 stopped rounding to 15 significant digits when it converts a `double` to `decimal`, so `1.23` would be read as `1.229999999999999982236431606`. `GetDecimal` and `GetFieldValue<decimal>` now do that rounding themselves where the runtime does not. Nothing changes on .NET 10, and `decimal` columns, stored as TEXT, were never affected.
 - A transaction whose stream is closed by the server no longer goes on outside the transaction (#160). A response without a baton means that the stream, and its transaction, are gone; the next statement was sent on a new stream in autocommit mode, with no error, and a rollback could not undo it. The provider now throws a `HranaException` and sends nothing more until the transaction is rolled back or disposed.
 
