@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Documentation
+- README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on, and how to use `EnsureCreated` with seeding and retries on EF Core 10.
+
 ### Tests
 - Cloud tests prove that a transaction stays one transaction across separate requests, also after statements that return rows, and that a rollback undoes every `SaveChanges` of a user transaction (#148). The code comments that said the baton was unreliable on Turso Cloud are corrected.
 
