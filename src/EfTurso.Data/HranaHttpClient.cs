@@ -698,9 +698,11 @@ internal sealed class HranaHttpClient : IDisposable
     // The exception for an error of a statement. SQLITE_BUSY together with a closed stream is how Turso Cloud reports
     // that it rolled back a transaction left idle for too long (#162). Neither of the two is enough alone: a busy
     // statement on a live stream leaves the transaction open, and Skip > 0 means that it began with this request.
-    private static HranaException StatementError(string message, string? code, PipelineResponse response)
+    private static HranaException StatementError(
+        string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null)
         => new(message, code)
         {
+            FailedStatement = failedStatement,
             TransactionRolledBack = response is { StreamLost: true, Skip: 0 } && code == "SQLITE_BUSY",
         };
 
@@ -1107,7 +1109,7 @@ internal sealed class HranaHttpClient : IDisposable
             if (error.ValueKind != JsonValueKind.Null)
             {
                 var (message, code) = ReadError(error);
-                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline);
+                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline, (i, stepCount));
             }
 
             var result = stepResults[i];
