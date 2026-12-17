@@ -23,6 +23,7 @@ public sealed class TursoSyncPathTests : IDisposable
     private string _answer = OneResult;
 
     private string? _lastAuthorization;
+    private string? _lastPath;
 
     public TursoSyncPathTests()
     {
@@ -74,6 +75,7 @@ public sealed class TursoSyncPathTests : IDisposable
         {
             Interlocked.Increment(ref _requests);
             _lastAuthorization = context.Request.Headers["Authorization"];
+            _lastPath = context.Request.Url?.AbsolutePath;
             using (var reader = new StreamReader(context.Request.InputStream))
             {
                 reader.ReadToEnd();
@@ -239,6 +241,28 @@ public sealed class TursoSyncPathTests : IDisposable
         var ex = Assert.Throws<HranaException>(() => Scalar(connection));
 
         Assert.Contains("MaxResponseSize", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_synchronous_path_follows_the_base_url_of_the_stream()
+    {
+        // The answers to BEGIN + INSERT + get_autocommit, then to the COMMIT (#144).
+        const string exec = "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[],\"rows\":[],\"affected_row_count\":1,\"last_insert_rowid\":null}}}";
+        const string inTransaction = "{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":false}}";
+        _answer = "{\"baton\":\"b1\",\"base_url\":\"" + _url + "/replica\",\"results\":[" + exec + "," + exec + "," + inTransaction + "]}";
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = (TursoTransaction)transaction;
+        command.CommandText = "INSERT INTO t VALUES (1)";
+        command.ExecuteNonQuery();
+        Assert.Equal("/v3/pipeline", _lastPath);
+
+        _answer = "{\"baton\":null,\"results\":[" + exec + "]}";
+        transaction.Commit();
+
+        Assert.Equal("/replica/v3/pipeline", _lastPath);
+        Assert.Equal("Bearer secret", _lastAuthorization);
     }
 
     [Fact]
