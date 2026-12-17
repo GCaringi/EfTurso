@@ -12,6 +12,9 @@ public class TursoDeferredBeginTests
 
     private const string Closed = "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}";
 
+    // The answer to the get_autocommit that ends every request of a transaction (#149): the transaction is open.
+    private const string InTransaction = "{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":false}}";
+
     private const string Failed =
         "{\"type\":\"error\",\"error\":{\"message\":\"cannot start a transaction\",\"code\":\"SQLITE_BUSY\"}}";
 
@@ -50,6 +53,9 @@ public class TursoDeferredBeginTests
                         var ok = string.Join(",", Enumerable.Repeat("{\"cols\":[],\"rows\":[],\"affected_row_count\":1,\"last_insert_rowid\":null}", steps));
                         var none = string.Join(",", Enumerable.Repeat("null", steps));
                         results.Add("{\"type\":\"ok\",\"response\":{\"type\":\"batch\",\"result\":{\"step_results\":[" + ok + "],\"step_errors\":[" + none + "]}}}");
+                        break;
+                    case "get_autocommit":
+                        results.Add(InTransaction);
                         break;
                     case "close":
                         results.Add(Closed);
@@ -95,7 +101,7 @@ public class TursoDeferredBeginTests
         Insert(connection, transaction);
 
         var request = Assert.Single(server.Requests);
-        Assert.Equal(["BEGIN", "INSERT INTO t VALUES (1)"], Sql(request)); // and no close: the stream stays open
+        Assert.Equal(["BEGIN", "INSERT INTO t VALUES (1)", "get_autocommit"], Sql(request)); // and no close: the stream stays open
         Assert.Null(request["baton"]);
     }
 
@@ -111,7 +117,7 @@ public class TursoDeferredBeginTests
         transaction.Commit();
 
         Assert.Equal(3, server.Requests.Count);
-        Assert.Equal(["INSERT INTO t VALUES (1)"], Sql(server.Requests[1]));
+        Assert.Equal(["INSERT INTO t VALUES (1)", "get_autocommit"], Sql(server.Requests[1]));
         Assert.Equal("b1", server.Requests[1]["baton"]!.GetValue<string>());
         Assert.Equal(["COMMIT"], Sql(server.Requests[2]));
     }
@@ -157,7 +163,7 @@ public class TursoDeferredBeginTests
 
         Assert.Equal(2, batch.ExecuteNonQuery());
 
-        Assert.Equal(["BEGIN", "batch"], Sql(Assert.Single(server.Requests)));
+        Assert.Equal(["BEGIN", "batch", "get_autocommit"], Sql(Assert.Single(server.Requests)));
     }
 
     [Fact]
@@ -172,7 +178,7 @@ public class TursoDeferredBeginTests
         Insert(connection, transaction); // the first request never reached a stream: it starts the transaction again
 
         Assert.Equal(2, server.Requests.Count);
-        Assert.Equal(["BEGIN", "INSERT INTO t VALUES (1)"], Sql(server.Requests[1]));
+        Assert.Equal(["BEGIN", "INSERT INTO t VALUES (1)", "get_autocommit"], Sql(server.Requests[1]));
     }
 
     [Fact]

@@ -59,7 +59,7 @@ turso db show my-database --url          # https://my-database-<organization>.tu
 turso db tokens create my-database       # the auth token
 ```
 
-To try the provider without an account, any `libsql-server` (`sqld`) works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick Start
 
@@ -237,6 +237,8 @@ Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
 
 If the server closes the stream while the transaction is open, the transaction is lost. The statement that finds out throws a `HranaException`, and the following ones, `Commit` included, throw an `InvalidOperationException` instead of running outside the transaction. Roll back or dispose the transaction (no request is sent), then run it again from the start. `TursoRetryingExecutionStrategy` does not retry this error, except when the server says that the transaction was idle for too long (below).
+
+The provider also asks the server, at the end of every request of a transaction, whether the transaction is still open. The question travels in the same HTTP call, so it costs no round trip. If the transaction is gone although the stream is alive, the provider stops in the same way. This happens, for example, when an `INSERT OR ROLLBACK` finds a conflict: SQLite rolls back the whole transaction, not only the statement, and you get the error of the conflict. If no statement failed, the `HranaException` says that the server no longer has the transaction open. The check comes after the statements, so those of that request may have been saved outside the transaction: check the data before you run them again. Do not end a transaction with SQL text such as `END` or `COMMIT TRANSACTION`: use `Commit` and `Rollback`.
 
 **Limits of Turso Cloud on a transaction.** The [Turso reference](https://docs.turso.tech/sdk/http/reference) gives two. This is what they do in practice, measured on one Turso Cloud database in December 2026 (#162):
 

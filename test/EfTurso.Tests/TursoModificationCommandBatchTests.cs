@@ -58,6 +58,7 @@ public class TursoModificationCommandBatchTests
                 {
                     "execute" => Execute(entry["stmt"]!, sent),
                     "batch" => Batch(entry["batch"]!["steps"]!.AsArray(), sent),
+                    "get_autocommit" => "{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":false}}",
                     _ => "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}",
                 });
             }

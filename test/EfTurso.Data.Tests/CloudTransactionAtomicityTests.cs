@@ -79,6 +79,28 @@ public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper
         });
 
     [TursoFact]
+    public Task A_statement_that_rolls_the_transaction_back_stops_it()
+        => RunAsync(async (connection, observer, table) =>
+        {
+            await using (var transaction = await connection.BeginTransactionAsync())
+            {
+                await ScalarAsync(connection, $"INSERT INTO {table} (id, v) VALUES (2, 'undone')", transaction);
+
+                // The conflict makes SQLite roll the whole transaction back, but the stream stays open: without the
+                // get_autocommit check (#149) the next statement would be saved outside the transaction.
+                await Assert.ThrowsAsync<HranaException>(
+                    () => ScalarAsync(connection, $"INSERT OR ROLLBACK INTO {table} (id, v) VALUES (1, 'conflict')", transaction));
+                await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => ScalarAsync(connection, $"INSERT INTO {table} (id, v) VALUES (3, 'outside')", transaction));
+
+                await transaction.RollbackAsync();
+            }
+
+            Assert.Equal(Seed, await SnapshotAsync(observer, table));
+            Assert.Equal(Seed, await SnapshotAsync(connection, table)); // the connection works again
+        });
+
+    [TursoFact]
     public Task A_transaction_of_many_requests_stays_one_transaction()
         => RunAsync(async (connection, observer, table) =>
         {

@@ -9,9 +9,10 @@ namespace EfTurso.Data.Tests;
 /// <summary>State errors, dispose behavior and savepoints of <see cref="TursoTransaction" /> (#36).</summary>
 public class TursoTransactionContractTests
 {
-    // Two results: the first request of a transaction carries its BEGIN in front of the statement.
+    // Three results: the first request of a transaction carries its BEGIN in front of the statement and get_autocommit after it.
     private const string One = """{"type":"ok","response":{"type":"execute","result":{"cols":[],"rows":[],"affected_row_count":0,"last_insert_rowid":null}}}""";
-    private const string Ok = "{\"baton\":\"b1\",\"results\":[" + One + "," + One + "]}";
+    private const string InTransaction = """{"type":"ok","response":{"type":"get_autocommit","is_autocommit":false}}""";
+    private const string Ok = "{\"baton\":\"b1\",\"results\":[" + One + "," + One + "," + InTransaction + "]}";
 
     /// <summary>Answers the first request (the BEGIN and the first statement) and then never answers again.</summary>
     private sealed class AnswersOnlyBeginServer : IDisposable

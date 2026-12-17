@@ -41,11 +41,11 @@ pp() {
   python -m json.tool 2>/dev/null || cat
 }
 
-# POST a raw Hrana v2 pipeline body to /v2/pipeline and echo the raw response.
+# POST a raw Hrana v3 pipeline body to /v3/pipeline and echo the raw response.
 # Usage: pipeline '<request-json>'
 pipeline() {
   local body="$1"
-  curl -sS -X POST "${BASE_URL}/v2/pipeline" \
+  curl -sS -X POST "${BASE_URL}/v3/pipeline" \
     -H 'Content-Type: application/json' \
     ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} \
     -d "$body"
