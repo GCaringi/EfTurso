@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [11.0.1-alpha] - 2026-12-17
+
+The same changes as 10.0.1-alpha, with no change made only for this line. The details are in [10.0.1-alpha](https://github.com/GCaringi/EfTurso/releases/tag/v10.0.1-alpha).
+
+### Changed
+- Requests go to the Hrana 3 endpoint, `/v3/pipeline`, instead of `/v2/pipeline`, with no fallback (#161).
+
+### Fixed
+- A transaction that the server no longer has open is detected at once (#149). The statements after an `INSERT OR ROLLBACK` that found a conflict were saved outside the transaction without any error.
+- The requests of a transaction go to the address the server asks for with `base_url` (#144).
+
+## [10.0.1-alpha] - 2026-12-17
+
+### Changed
+- Requests go to the Hrana 3 endpoint, `/v3/pipeline`, instead of `/v2/pipeline` (#161). Requests and answers have the same shape, so applications see no difference. There is no fallback: a server that only has `/v2/pipeline`, such as the sync server built into the Turso CLI, answers with HTTP 404. `sqld` serves both.
+
+### Tests
+- The migration lock tests no longer leave a wait for the lock running after they end. It could take the lock from the next test, which then failed from time to time.
+
+### Fixed
+- The requests of a transaction go to the address the server asks for (#144). A Hrana server can answer with a `base_url`, for example to keep a transaction on one instance behind a load balancer; it was ignored, so the next request could reach an instance that did not know the transaction. The address is used until the stream is closed and must follow the rules of `Server`: `https`, or `http` for a loopback host if the connection uses `http` too. Otherwise the transaction stops with a `HranaException` and nothing is sent there. A local `sqld` with `SQLD_HTTP_SELF_URL` set to an `http` address that is not loopback, which used to work, is refused for this reason.
+- A transaction that the server no longer has open is detected at once, also when its stream is still alive (#149). It happens when a statement makes SQLite roll back the whole transaction, such as an `INSERT OR ROLLBACK` that finds a conflict: the statements after it ran in autocommit mode and were saved, with no error, and a rollback could not undo them. Every request of a transaction now ends with a Hrana `get_autocommit`, in the same HTTP call, so there is no extra round trip. If the server does not confirm that the transaction is open, the provider reports the error of the statement, or a `HranaException` when no statement failed, and sends nothing more until the transaction is rolled back or disposed. A transaction ended with SQL text other than `COMMIT` or `ROLLBACK` (`END`, `COMMIT TRANSACTION`) is reported as lost too: use `Commit` and `Rollback`.
+
+### Documentation
+- README: the install command names the version instead of using `--prerelease` (#164). That option takes the highest version, so once the `11.x` packages are published it fails on .NET 10 with `NU1202`.
+
 ## [11.0.0-alpha.1] - 2026-12-17
 
 The first version for .NET 11 and EF Core 11. It also contains everything in [10.0.0-alpha.1](https://github.com/GCaringi/EfTurso/releases/tag/v10.0.0-alpha.1).
@@ -203,8 +229,10 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v11.0.0-alpha.1...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v11.0.1-alpha...HEAD
+[11.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v11.0.0-alpha.1...v11.0.1-alpha
 [11.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v11.0.0-alpha.1
+[10.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v10.0.1-alpha
 [10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha

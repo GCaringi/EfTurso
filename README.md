@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Pre-release (`11.0.0-alpha.1`), for .NET 11 and EF Core 11:** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until `11.0.0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
+> **Pre-release (`11.0.1-alpha`), for .NET 11 and EF Core 11:** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `11.x` version, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package EfTurso --version 11.0.0-alpha.1
+dotnet add package EfTurso --version 11.0.1-alpha
 ```
 
 Use a `10.x` version with .NET 10 and an `11.x` version with .NET 11. Every published version is currently a pre-release, so the version has to be written out. Do not use `--prerelease`: it takes the highest version, and on .NET 10 an `11.x` package fails to install with `NU1202`. See [Versioning](#versioning).
@@ -59,7 +59,7 @@ turso db show my-database --url          # https://my-database-<organization>.tu
 turso db tokens create my-database       # the auth token
 ```
 
-To try the provider without an account, any `libsql-server` (`sqld`) works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick Start
 
@@ -124,7 +124,7 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 ## Versioning
 
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `11.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until the first stable `11.x` version, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
 
 The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11 (this page). The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 
@@ -237,6 +237,10 @@ Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
 
 If the server closes the stream while the transaction is open, the transaction is lost. The statement that finds out throws a `HranaException`, and the following ones, `Commit` included, throw an `InvalidOperationException` instead of running outside the transaction. Roll back or dispose the transaction (no request is sent), then run it again from the start. `TursoRetryingExecutionStrategy` does not retry this error, except when the server says that the transaction was idle for too long (below).
+
+The provider also asks the server, at the end of every request of a transaction, whether the transaction is still open. The question travels in the same HTTP call, so it costs no round trip. If the transaction is gone although the stream is alive, the provider stops in the same way. This happens, for example, when an `INSERT OR ROLLBACK` finds a conflict: SQLite rolls back the whole transaction, not only the statement, and you get the error of the conflict. If no statement failed, the `HranaException` says that the server no longer has the transaction open. The check comes after the statements, so those of that request may have been saved outside the transaction: check the data before you run them again. Do not end a transaction with SQL text such as `END` or `COMMIT TRANSACTION`: use `Commit` and `Rollback`.
+
+A server can ask for the next requests of a transaction to go to another address (the `base_url` of Hrana), for example to keep it on one instance behind a load balancer. The provider follows it until the stream is closed, and sends the token there too, with the same rules as for `Server`: `https` only, plain `http` only for loopback hosts and only if the connection uses `http` as well. An address that breaks them stops the transaction with a `HranaException`.
 
 **Limits of Turso Cloud on a transaction.** The [Turso reference](https://docs.turso.tech/sdk/http/reference) gives two. This is what they do in practice, measured on one Turso Cloud database in December 2026 (#162):
 

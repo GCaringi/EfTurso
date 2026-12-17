@@ -3,7 +3,7 @@
 # 02 — Turso Cloud read-only smoke test (zero writes)
 #
 # Verifies HTTP connectivity + auth against a Turso Cloud
-# database over Hrana /v2/pipeline. Requires TURSO_URL and
+# database over Hrana /v3/pipeline. Requires TURSO_URL and
 # TURSO_TOKEN in test/protocol/.env (or the environment).
 #
 # EXPECT:
@@ -24,7 +24,7 @@ if [ -z "${TURSO_URL:-}" ] || [ -z "${TURSO_TOKEN:-}" ]; then
   exit 1
 fi
 
-echo "Target: ${TURSO_URL}/v2/pipeline (Turso Cloud)"
+echo "Target: ${TURSO_URL}/v3/pipeline (Turso Cloud)"
 
 # POST a pipeline body and print label + HTTP status + pretty-printed body.
 request() {
@@ -32,7 +32,7 @@ request() {
   local body="$2"
   local out status
   out=$(mktemp)
-  status=$(curl -sS -o "$out" -w '%{http_code}' -X POST "${TURSO_URL}/v2/pipeline" \
+  status=$(curl -sS -o "$out" -w '%{http_code}' -X POST "${TURSO_URL}/v3/pipeline" \
     -H 'Content-Type: application/json' \
     ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} \
     -d "$body")

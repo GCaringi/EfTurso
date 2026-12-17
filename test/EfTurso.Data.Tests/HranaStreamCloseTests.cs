@@ -12,6 +12,9 @@ public class HranaStreamCloseTests
 
     private const string Closed = "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}";
 
+    // The answer to the get_autocommit that ends every request of a transaction (#149): the transaction is open.
+    private const string InTransaction = "{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":false}}";
+
     private sealed class RecordingHandler(Func<int, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public List<JsonNode> Requests { get; } = [];
@@ -68,7 +71,7 @@ public class HranaStreamCloseTests
     public async Task Inside_a_transaction_the_stream_stays_open_and_the_baton_is_reused()
     {
         // The first request of a transaction carries its BEGIN, so it has two results.
-        var (client, handler) = Create(n => Json("{\"baton\":\"b" + n + "\",\"results\":[" + (n == 1 ? Exec + "," : "") + Exec + "]}"));
+        var (client, handler) = Create(n => Json("{\"baton\":\"b" + n + "\",\"results\":[" + (n == 1 ? Exec + "," : "") + Exec + "," + InTransaction + "]}"));
 
         client.BeginTransactionStream();
         await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)");
@@ -84,7 +87,7 @@ public class HranaStreamCloseTests
     {
         var (client, handler) = Create(n => n switch
         {
-            1 => Json("{\"baton\":\"b1\",\"results\":[" + Exec + "," + Exec + "]}"),
+            1 => Json("{\"baton\":\"b1\",\"results\":[" + Exec + "," + Exec + "," + InTransaction + "]}"),
             2 => Json("{\"baton\":\"b2\",\"results\":[" + Exec + "]}"),
             _ => Json("{\"baton\":null,\"results\":[" + Exec + "," + Closed + "]}"),
         });
@@ -101,7 +104,7 @@ public class HranaStreamCloseTests
     [Fact]
     public async Task Disposing_with_an_open_stream_sends_a_close_with_its_baton()
     {
-        var (client, handler) = Create(_ => Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}"));
+        var (client, handler) = Create(_ => Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "," + InTransaction + "]}"));
         client.BeginTransactionStream();
         await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN
 
@@ -127,7 +130,7 @@ public class HranaStreamCloseTests
     public async Task A_failing_close_on_dispose_is_swallowed()
     {
         var (client, handler) = Create(n => n == 1
-            ? Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}")
+            ? Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "," + InTransaction + "]}")
             : throw new HttpRequestException("network down"));
         client.BeginTransactionStream();
         await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN
@@ -163,7 +166,7 @@ public class HranaStreamCloseTests
         {
             if (Interlocked.Increment(ref _calls) == 1)
             {
-                return Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "]}");
+                return Json("{\"baton\":\"open\",\"results\":[" + Exec + "," + Exec + "," + InTransaction + "]}");
             }
 
             await Task.WhenAny(gate, Task.Delay(Timeout.Infinite, cancellationToken));
