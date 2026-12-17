@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Pre-release (`0.0.7-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): while the major version is `0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
+> **Pre-release (`10.0.0-alpha.1`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until `11.0.0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -49,7 +49,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently a pre-release, so `--prerelease` (or an explicit `--version 0.0.7-alpha`) is required. See [Versioning](#versioning) for what that means.
+Every published version is currently a pre-release, so `--prerelease` (or an explicit `--version 10.0.0-alpha.1`) is required. See [Versioning](#versioning) for what that means.
 
 You need a Turso database and a token for it. With the [Turso CLI](https://docs.turso.tech/cli/introduction):
 
@@ -124,9 +124,9 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 ## Versioning
 
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). While the major version is `0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `11.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
 
-From the first beta on, the major version follows EF Core: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11 (this page; not published yet). The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
+The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11 (this page; not published yet). The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 
 ## Guide
 

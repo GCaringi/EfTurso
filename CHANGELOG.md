@@ -6,9 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+The .NET 11 line. It also contains everything in 10.0.0-alpha.1, below.
+
+### Documentation
+- README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on. On EF Core 11 this covers `EnsureCreated` as well as `Migrate`.
+
+### Changed
+- **Breaking (11.x): .NET 11 and EF Core 11 are required** (#164). `EfTurso` and `EfTurso.Data` 11.x target `net11.0`, and `EfTurso` depends on EF Core `[11.0.1, 11.1.0)`. Applications on .NET 10 stay on the 10.x packages, which continue to be developed. The explicit dependency on `SQLitePCLRaw.lib.e_sqlite3` is gone: EF Core 11 brings a native SQLite without the vulnerability it was there for.
+
+## [10.0.0-alpha.1] - 2026-12-17
+
 ### Documentation
 - README and compatibility page: the limits of Turso Cloud on a transaction, as documented by Turso and as measured (#162). A transaction that sends no request for more than 10 seconds is rolled back; the limit of 5 seconds for a whole transaction was not enforced, not even with another writer waiting.
-- README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on. On EF Core 11 this covers `EnsureCreated` as well as `Migrate`.
+- README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on, and how to use `EnsureCreated` with seeding and retries on EF Core 10.
 
 ### Tests
 - Cloud tests prove that a transaction stays one transaction across separate requests, also after statements that return rows, and that a rollback undoes every `SaveChanges` of a user transaction (#148). The code comments that said the baton was unreliable on Turso Cloud are corrected.
@@ -21,11 +31,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 - A transaction whose stream is closed by the server no longer goes on outside the transaction (#160). A response without a baton means that the stream, and its transaction, are gone; the next statement was sent on a new stream in autocommit mode, with no error, and a rollback could not undo it. The provider now throws a `HranaException` and sends nothing more until the transaction is rolled back or disposed.
 
 ### Changed
-- **Breaking (11.x): .NET 11 and EF Core 11 are required** (#164). `EfTurso` and `EfTurso.Data` 11.x target `net11.0`, and `EfTurso` depends on EF Core `[11.0.1, 11.1.0)`. Applications on .NET 10 stay on the 10.x packages, which continue to be developed. The explicit dependency on `SQLitePCLRaw.lib.e_sqlite3` is gone: EF Core 11 brings a native SQLite without the vulnerability it was there for.
 - `SaveChanges` sends up to 500 rows in one request instead of one request per row (#143). On Turso Cloud 1,000 inserts take about 0.25 seconds instead of 40. `UseTurso(..., o => o.MaxBatchSize(n))`, which had no effect until now, changes the number of rows, and `MaxBatchSize(1)` gives back one request per row. A request is also closed when its values reach 4 MiB. Consequences:
   - Logs and command interceptors see one command for the whole request.
   - All its rows run before EF Core checks for concurrency conflicts, so a constraint violated by a later row is reported instead of the conflict of an earlier one. With `AutoTransactionBehavior.Never` the rows after a conflict stay saved.
-- From the first beta on, the major version of the packages follows EF Core: `10.x` for .NET 10 and EF Core 10, `11.x` for .NET 11 and EF Core 11, developed on separate branches (#164). `global.json` keeps this line on the .NET 10 SDK.
+- From this version on, which comes after 0.0.7-alpha, the major version of the packages follows EF Core: `10.x` for .NET 10 and EF Core 10, `11.x` for .NET 11 and EF Core 11, developed on separate branches (#164). `global.json` keeps this line on the .NET 10 SDK.
 - `EfTurso` depends on the exact version of `EfTurso.Data` it was built with, instead of that version or any newer one (#170). It uses internal members of `EfTurso.Data`, so another version could fail at runtime. A project that also references `EfTurso.Data` directly has to update the two packages together: NuGet reports a newer `EfTurso.Data` with the warning `NU1608`.
 - The notes of a GitHub Release start with the `CHANGELOG.md` section of the version, with a Breaking changes call-out and the NuGet links, above the generated list of pull requests and compare link (#109). `.github/scripts/release-notes.sh` builds the first part, and the `Release` workflow stops before the cloud gate and before publishing when the tag has no section.
 
@@ -191,7 +200,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...HEAD
+[10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
 [0.0.5-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.4-alpha...v0.0.5-alpha
