@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Pre-release (`10.0.0-alpha.1`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until `10.0.0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
+> **Pre-release (`10.0.1-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `10.x` version, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -46,7 +46,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package EfTurso --version 10.0.0-alpha.1
+dotnet add package EfTurso --version 10.0.1-alpha
 ```
 
 Use a `10.x` version with .NET 10 and an `11.x` version with .NET 11. Every published version is currently a pre-release, so the version has to be written out. Do not use `--prerelease`: it takes the highest version, and on .NET 10 an `11.x` package fails to install with `NU1202`. See [Versioning](#versioning).
@@ -124,7 +124,7 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 ## Versioning
 
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `10.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until the first stable `10.x` version, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
 
 The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 

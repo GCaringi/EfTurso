@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [10.0.1-alpha] - 2026-12-17
+
 ### Changed
 - Requests go to the Hrana 3 endpoint, `/v3/pipeline`, instead of `/v2/pipeline` (#161). Requests and answers have the same shape, so applications see no difference. There is no fallback: a server that only has `/v2/pipeline`, such as the sync server built into the Turso CLI, answers with HTTP 404. `sqld` serves both.
 
@@ -205,7 +207,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...HEAD
+[10.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v10.0.1-alpha
 [10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
