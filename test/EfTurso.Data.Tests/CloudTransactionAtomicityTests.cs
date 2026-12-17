@@ -38,6 +38,21 @@ public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper
             await ScalarAsync(connection, $"SELECT group_concat(id || ':' || v, ',') FROM (SELECT id, v FROM {table} ORDER BY id)", transaction),
             CultureInfo.InvariantCulture)!;
 
+    /// <summary>Records the address of each request and the base_url of its answer.</summary>
+    private sealed class BaseUrlRecorder() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        public List<(Uri Address, string? Baton, string? BaseUrl)> Exchanges { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            await response.Content.LoadIntoBufferAsync(cancellationToken);
+            var answer = System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken))!;
+            Exchanges.Add((request.RequestUri!, answer["baton"]?.GetValue<string>(), answer["base_url"]?.GetValue<string>()));
+            return response;
+        }
+    }
+
     private static async Task RunAsync(Func<TursoConnection, TursoConnection, string, Task> test)
     {
         var table = UniqueTableName;
@@ -99,6 +114,37 @@ public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper
             Assert.Equal(Seed, await SnapshotAsync(observer, table));
             Assert.Equal(Seed, await SnapshotAsync(connection, table)); // the connection works again
         });
+
+    [TursoFact]
+    public async Task The_requests_of_a_transaction_go_where_the_server_asks()
+    {
+        using var recorder = new BaseUrlRecorder();
+        using var http = new HttpClient(recorder);
+        await using var connection = new TursoConnection(TursoTestTarget.ConnectionString, http);
+        await connection.OpenAsync();
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.Equal(1L, await ScalarAsync(connection, "SELECT 1", transaction));
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        // Whether the server uses base_url depends on how it is deployed (#144). The host is not printed.
+        var moved = recorder.Exchanges.Where(e => e.BaseUrl is not null).ToList();
+        output.WriteLine($"#144: {moved.Count} of {recorder.Exchanges.Count} answers had a base_url, "
+            + $"{moved.Count(e => new Uri(e.BaseUrl!).Host != recorder.Exchanges[0].Address.Host)} of them on another host.");
+
+        Assert.Equal(4, recorder.Exchanges.Count);
+        var expected = recorder.Exchanges[0].Address;
+        foreach (var exchange in recorder.Exchanges)
+        {
+            Assert.Equal(expected, exchange.Address);
+            expected = exchange.BaseUrl is null ? expected : new Uri(exchange.BaseUrl.TrimEnd('/') + "/v3/pipeline");
+        }
+    }
 
     [TursoFact]
     public Task A_transaction_of_many_requests_stays_one_transaction()

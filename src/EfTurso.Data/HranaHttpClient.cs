@@ -51,6 +51,12 @@ internal sealed class HranaHttpClient : IDisposable
 
     private Uri PipelineUri => _pipelineUri ?? new Uri("/v3/pipeline", UriKind.Relative);
 
+    // Where the server asked to send the next requests of the open stream (the base_url of a response, #144), or null
+    // for the configured server. It belongs to the stream of _baton: a new stream starts from the configured server.
+    private Uri? _streamUri;
+
+    private Uri StreamUri => _baton is null ? PipelineUri : _streamUri ?? PipelineUri;
+
     // True for the HttpClient the provider owns (its SocketsHttpHandler supports HttpClient.Send). A client the
     // application provides may have a handler that only implements SendAsync (HttpMessageHandler.Send then throws
     // NotSupportedException), so the synchronous calls go through the async path for it.
@@ -129,6 +135,10 @@ internal sealed class HranaHttpClient : IDisposable
     /// <c>sqld</c>). Malformed URLs and URLs carrying user info are rejected too.
     /// </summary>
     private static Uri ValidateServerUrl(string serverUrl)
+        => CheckServerUrl(serverUrl, out var uri) is { } problem ? throw new ArgumentException(problem, nameof(serverUrl)) : uri;
+
+    // The rules of ValidateServerUrl: what is wrong with the URL, or null when it can be used.
+    private static string? CheckServerUrl(string? serverUrl, out Uri uri)
     {
         var url = serverUrl ?? string.Empty;
         if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
@@ -136,22 +146,22 @@ internal sealed class HranaHttpClient : IDisposable
             url = "https://" + url["libsql://".Length..];
         }
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri!))
         {
-            throw new ArgumentException("The server URL is not a valid absolute URL.", nameof(serverUrl));
+            return "The server URL is not a valid absolute URL.";
         }
+
         if (!string.IsNullOrEmpty(uri.UserInfo))
         {
-            throw new ArgumentException("The server URL must not contain user info.", nameof(serverUrl));
+            return "The server URL must not contain user info.";
         }
-        if (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
-        {
-            return uri;
-        }
-        throw new ArgumentException(
-            $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).",
-            nameof(serverUrl));
+
+        return uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
+            ? null
+            : $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).";
     }
+
+    private static Uri PipelineUriOf(Uri baseUri) => new(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v3/pipeline");
 
     /// <param name="serverUrl">The server URL (validated).</param>
     /// <param name="token">The bearer token, sent with every request.</param>
@@ -188,7 +198,7 @@ internal sealed class HranaHttpClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         var baseUri = ValidateServerUrl(serverUrl);
-        _pipelineUri = new Uri(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v3/pipeline");
+        _pipelineUri = PipelineUriOf(baseUri);
         _httpClient = httpClient;
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
@@ -677,7 +687,7 @@ internal sealed class HranaHttpClient : IDisposable
 
     private HttpRequestMessage CreateMessage(string json)
     {
-        var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
+        var message = new HttpRequestMessage(HttpMethod.Post, StreamUri)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         };
@@ -711,6 +721,11 @@ internal sealed class HranaHttpClient : IDisposable
         // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
         // one counts as null too, so the next request opens a fresh stream.
         using var doc = ParseDocument(body);
+        if (_baton is null)
+        {
+            _streamUri = null; // the request opened a new stream
+        }
+
         _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
             ? baton.GetString()
             : null;
@@ -731,7 +746,48 @@ internal sealed class HranaHttpClient : IDisposable
             CheckDeferredBegin(doc.RootElement);
         }
 
+        if (_baton is not null && UpdateStreamUri(doc.RootElement) is { } problem)
+        {
+            if (_keepStreamOpen && !TransactionEnded(doc.RootElement, requests))
+            {
+                throw Malformed("the base_url for the next requests of the transaction cannot be used. " + problem);
+            }
+
+            // No transaction needs this stream any more, and the statement may have worked: it must not be reported as
+            // failed. The next request opens a new stream on the configured server.
+            _baton = null;
+        }
+
         return loss;
+    }
+
+    // Keeps the base_url of a response for the next requests of the stream; null means "the same as before". The token
+    // goes there too, so it follows the rules of the configured server, and it cannot go from https to http. Any host
+    // is accepted, as the protocol requires: the server that chose it already has the token. Returns what is wrong.
+    private string? UpdateStreamUri(JsonElement root)
+    {
+        if (!root.TryGetProperty("base_url", out var baseUrl) || baseUrl.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (baseUrl.ValueKind != JsonValueKind.String)
+        {
+            return "It is not a string.";
+        }
+
+        if (CheckServerUrl(baseUrl.GetString(), out var uri) is { } problem)
+        {
+            return problem;
+        }
+
+        if (uri.Scheme == Uri.UriSchemeHttp && (_pipelineUri ?? _httpClient.BaseAddress)?.Scheme != Uri.UriSchemeHttp)
+        {
+            return "It uses http, but the connection uses https.";
+        }
+
+        _streamUri = PipelineUriOf(uri);
+        return null;
     }
 
     private TransactionLoss FindTransactionLoss(JsonElement root, AddedRequests added, JsonArray requests)
@@ -743,17 +799,18 @@ internal sealed class HranaHttpClient : IDisposable
 
         if (_baton is null)
         {
-            // A COMMIT or a ROLLBACK that worked leaves no transaction to lose. One that failed did not end it, so
-            // without a stream that transaction is lost like any other.
-            return EndsTransaction(requests) && LastResult(root) is { } last && !ParseResultEntry(last).IsError
-                ? TransactionLoss.None
-                : TransactionLoss.StreamClosed;
+            return TransactionEnded(root, requests) ? TransactionLoss.None : TransactionLoss.StreamClosed;
         }
 
         return added.AutocommitCheck && !ConfirmsOpenTransaction(LastResult(root))
             ? TransactionLoss.NotInTransaction
             : TransactionLoss.None;
     }
+
+    // Whether the request was a COMMIT or a ROLLBACK that worked: no transaction is left to lose. One that failed did
+    // not end the transaction, so without a stream that transaction is lost like any other.
+    private static bool TransactionEnded(JsonElement root, JsonArray requests)
+        => EndsTransaction(requests) && LastResult(root) is { } last && !ParseResultEntry(last).IsError;
 
     // Whether the last statement is a COMMIT or a ROLLBACK.
     private static bool EndsTransaction(JsonArray requests)
@@ -1326,14 +1383,7 @@ internal sealed class HranaHttpClient : IDisposable
                     ["baton"] = baton,
                     ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
                 };
-                using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
-                {
-                    Content = new StringContent(Serialize(request), Encoding.UTF8, "application/json"),
-                };
-                if (!string.IsNullOrEmpty(_token))
-                {
-                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-                }
+                using var message = CreateMessage(Serialize(request));
 
                 // On the thread pool so a synchronization context of the caller cannot deadlock the wait.
                 Task.Run(async () =>
