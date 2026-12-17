@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -628,7 +630,22 @@ internal sealed class HranaHttpClient : IDisposable
                 "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
         }
 
-        return request.ToJsonString();
+        return Serialize(request);
+    }
+
+    // The server reads the base64 of a BLOB only if it has no escape sequence (#182), and the default encoder writes "+"
+    // as \u002B. The relaxed one escapes only what JSON requires; it is called unsafe for JSON placed in an HTML page.
+    private static readonly JsonWriterOptions RequestWriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string Serialize(JsonObject request)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, RequestWriterOptions))
+        {
+            request.WriteTo(writer);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     private HttpRequestMessage CreateMessage(string json)
@@ -1246,7 +1263,7 @@ internal sealed class HranaHttpClient : IDisposable
                 };
                 using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
                 {
-                    Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+                    Content = new StringContent(Serialize(request), Encoding.UTF8, "application/json"),
                 };
                 if (!string.IsNullOrEmpty(_token))
                 {
