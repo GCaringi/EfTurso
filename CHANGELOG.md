@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - Requests go to the Hrana 3 endpoint, `/v3/pipeline`, instead of `/v2/pipeline` (#161). Requests and answers have the same shape, so applications see no difference. There is no fallback: a server that only has `/v2/pipeline`, such as the sync server built into the Turso CLI, answers with HTTP 404. `sqld` serves both.
 
+### Tests
+- The migration lock tests no longer leave a wait for the lock running after they end. It could take the lock from the next test, which then failed from time to time.
+
 ### Fixed
 - A transaction that the server no longer has open is detected at once, also when its stream is still alive (#149). It happens when a statement makes SQLite roll back the whole transaction, such as an `INSERT OR ROLLBACK` that finds a conflict: the statements after it ran in autocommit mode and were saved, with no error, and a rollback could not undo them. Every request of a transaction now ends with a Hrana `get_autocommit`, in the same HTTP call, so there is no extra round trip. If the server does not confirm that the transaction is open, the provider reports the error of the statement, or a `HranaException` when no statement failed, and sends nothing more until the transaction is rolled back or disposed. A transaction ended with SQL text other than `COMMIT` or `ROLLBACK` (`END`, `COMMIT TRANSACTION`) is reported as lost too: use `Commit` and `Rollback`.
 
