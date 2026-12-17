@@ -64,12 +64,12 @@ EfTurso                (replaces ONLY the connection/execution layer)
 EfTurso.Data                               (ADO.NET provider: TursoConnection /
         │                                 TursoCommand / TursoDataReader / TursoTransaction)
         ▼
-HranaHttpClient  →  POST https://<db>-<org>.turso.io/v2/pipeline  →  Turso Cloud
+HranaHttpClient  →  POST https://<db>-<org>.turso.io/v3/pipeline  →  Turso Cloud
 ```
 
 A few protocol details worth knowing before touching `EfTurso.Data`:
 
-- Hrana's `/v2/pipeline` endpoint is stateful only within **a single HTTP call**: session
+- Hrana's `/v3/pipeline` endpoint is stateful only within **a single HTTP call**: session
   state (e.g. `PRAGMA foreign_keys = OFF`) set in one call is **not** reliably visible in a
   later call, even when reusing the same `baton`. Any sequence of statements where one
   depends on state set by another **must** be sent as a single batch (multiple `stmt`
@@ -255,7 +255,7 @@ PRs with a missing, generic or inaccurate explanation may be sent back without a
 
 - No SQL generator written from scratch (see [How it works](#how-it-works-briefly)).
 - No support for the "Turso Database" engine until it's out of beta.
-- No WebSocket transport before the HTTP `/v2/pipeline` path is solid.
+- No WebSocket transport before the HTTP `/v3/pipeline` path is solid.
 - No chasing 100% EF Core conformance, even mature providers (Npgsql, Pomelo) don't claim that.
 
 ## License

@@ -11,12 +11,15 @@ using System.Text.Json.Nodes;
 namespace EfTurso.Data;
 
 /// <summary>
-/// Minimal HTTP client for the Hrana protocol (v2) over HTTP (<c>POST /v2/pipeline</c>).
+/// Minimal HTTP client for the Hrana protocol (v3) over HTTP (<c>POST /v3/pipeline</c>).
 ///
 /// Stream lifecycle: the server returns a <c>baton</c> token that must be echoed back on the next
 /// request. The baton changes on every response while the stream stays open (generation counter),
 /// so it is captured from each response and reused automatically. A null baton means the stream
 /// is closed and the next request opens a new one.
+///
+/// There is no fallback to <c>/v2/pipeline</c> for a server without version 3 (#161): the check that a transaction is
+/// still open (#149) exists only in version 3, and a transaction must not lose it depending on the server.
 /// </summary>
 internal sealed class HranaHttpClient : IDisposable
 {
@@ -46,7 +49,7 @@ internal sealed class HranaHttpClient : IDisposable
     // application provided); relative for the test seam, whose HttpClient carries the address.
     private readonly Uri? _pipelineUri;
 
-    private Uri PipelineUri => _pipelineUri ?? new Uri("/v2/pipeline", UriKind.Relative);
+    private Uri PipelineUri => _pipelineUri ?? new Uri("/v3/pipeline", UriKind.Relative);
 
     // True for the HttpClient the provider owns (its SocketsHttpHandler supports HttpClient.Send). A client the
     // application provides may have a handler that only implements SendAsync (HttpMessageHandler.Send then throws
@@ -186,7 +189,7 @@ internal sealed class HranaHttpClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         var baseUri = ValidateServerUrl(serverUrl);
-        _pipelineUri = new Uri(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v2/pipeline");
+        _pipelineUri = new Uri(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v3/pipeline");
         _httpClient = httpClient;
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
@@ -329,7 +332,7 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     /// <summary>
-    /// Executes several statements as a single <c>/v2/pipeline</c> HTTP call, i.e. on the same
+    /// Executes several statements as a single <c>/v3/pipeline</c> HTTP call, i.e. on the same
     /// underlying libSQL session and in one round trip. Outside a transaction every call closes its stream, so
     /// statements that depend on session state (<c>PRAGMA foreign_keys = OFF</c>, ...) belong in one
     /// <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls. During a
@@ -473,7 +476,7 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     /// <summary>
-    /// Sends one <c>/v2/pipeline</c> call. Reading <see cref="_baton"/> into the outgoing request,
+    /// Sends one <c>/v3/pipeline</c> call. Reading <see cref="_baton"/> into the outgoing request,
     /// awaiting the HTTP round trip, and writing back the response's baton all happen while holding
     /// <see cref="_streamLock"/>, so two calls on the same instance can never interleave and race on
     /// the stream token (see the field's comment).
@@ -1146,7 +1149,7 @@ internal sealed class HranaHttpClient : IDisposable
         => element.ValueKind == JsonValueKind.Array ? element : throw Malformed($"{what} is not an array.");
 
     /// <summary>
-    /// Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>). A value that does not
+    /// Decodes a Hrana value into a CLR object (SQL NULL becomes <see cref="DBNull"/>). A value that does not
     /// have the documented shape is a <see cref="HranaException"/>, never a <see cref="FormatException"/> or a
     /// <see cref="KeyNotFoundException"/>.
     /// </summary>
@@ -1224,7 +1227,7 @@ internal sealed class HranaHttpClient : IDisposable
     internal static string PadBase64(string base64)
         => base64.Length % 4 == 0 ? base64 : base64.PadRight(base64.Length + (4 - base64.Length % 4), '=');
 
-    /// <summary>Encodes a CLR object into a Hrana v2 value node (see <see cref="TursoValueBinder" />).</summary>
+    /// <summary>Encodes a CLR object into a Hrana value node (see <see cref="TursoValueBinder" />).</summary>
     internal static JsonNode? EncodeValue(object? value) => TursoValueBinder.Bind(value);
 
     /// <summary>

@@ -50,7 +50,7 @@ public class TursoProvidedHttpClientTests
         Assert.Equal(1L, command.ExecuteScalar());
 
         var request = Assert.Single(handler.Requests);
-        Assert.Equal("https://db.example/v2/pipeline", request.Uri?.AbsoluteUri);
+        Assert.Equal("https://db.example/v3/pipeline", request.Uri?.AbsoluteUri);
         Assert.Equal("Bearer secret", request.Authorization);
     }
 
