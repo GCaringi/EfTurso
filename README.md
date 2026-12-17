@@ -59,7 +59,7 @@ turso db show my-database --url          # https://my-database-<organization>.tu
 turso db tokens create my-database       # the auth token
 ```
 
-To try the provider without an account, any `libsql-server` (`sqld`) works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick Start
 

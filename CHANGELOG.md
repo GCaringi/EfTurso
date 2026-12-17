@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Requests go to the Hrana 3 endpoint, `/v3/pipeline`, instead of `/v2/pipeline` (#161). Requests and answers have the same shape, so applications see no difference. There is no fallback: a server that only has `/v2/pipeline`, such as the sync server built into the Turso CLI, answers with HTTP 404. `sqld` serves both.
+
 ### Documentation
 - README: the install command names the version instead of using `--prerelease` (#164). That option takes the highest version, so once the `11.x` packages are published it fails on .NET 10 with `NU1202`.
 
