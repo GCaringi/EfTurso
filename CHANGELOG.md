@@ -6,7 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-The .NET 11 line. It also contains everything in 10.0.0-alpha.1, below.
+## [11.0.0-alpha.1] - 2026-12-17
+
+The first version for .NET 11 and EF Core 11. It also contains everything in [10.0.0-alpha.1](https://github.com/GCaringi/EfTurso/releases/tag/v10.0.0-alpha.1).
 
 ### Documentation
 - README: the install command names the version instead of using `--prerelease` (#164). That option takes the highest version, so once the `11.x` packages are published it fails on .NET 10 with `NU1202`.
@@ -201,7 +203,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v11.0.0-alpha.1...HEAD
+[11.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v11.0.0-alpha.1
 [10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
 [0.0.6-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.5-alpha...v0.0.6-alpha
