@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Documentation
+- README: the install command names the version instead of using `--prerelease` (#164). That option takes the highest version, so once the `11.x` packages are published it fails on .NET 10 with `NU1202`.
+
 ## [10.0.0-alpha.1] - 2026-12-17
 
 ### Documentation
