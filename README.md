@@ -46,10 +46,10 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package EfTurso --prerelease
+dotnet add package EfTurso --version 10.0.0-alpha.1
 ```
 
-Every published version is currently a pre-release, so `--prerelease` (or an explicit `--version 10.0.0-alpha.1`) is required. See [Versioning](#versioning) for what that means.
+Use a `10.x` version with .NET 10 and an `11.x` version with .NET 11. Every published version is currently a pre-release, so the version has to be written out. Do not use `--prerelease`: it takes the highest version, and on .NET 10 an `11.x` package fails to install with `NU1202`. See [Versioning](#versioning).
 
 You need a Turso database and a token for it. With the [Turso CLI](https://docs.turso.tech/cli/introduction):
 
@@ -124,9 +124,9 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 ## Versioning
 
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `10.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `10.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
 
-The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` will be for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
+The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 
 ## Guide
 
