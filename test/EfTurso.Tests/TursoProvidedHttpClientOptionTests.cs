@@ -51,17 +51,20 @@ public class TursoProvidedHttpClientOptionTests
         private const string RolledBack =
             "{\"type\":\"error\",\"error\":{\"message\":\"interactive transaction was rolled back\",\"code\":\"SQLITE_BUSY\"}}";
 
+        private static string Autocommit(bool lost)
+            => $"{{\"type\":\"ok\",\"response\":{{\"type\":\"get_autocommit\",\"is_autocommit\":{(lost ? "true" : "false")}}}}}";
+
         public List<string> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var requests = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!["requests"]!.AsArray();
-            var sql = requests.Select(r => r!["stmt"]!["sql"]!.GetValue<string>()).ToList();
+            var sql = requests.Where(r => r!["stmt"] is not null).Select(r => r!["stmt"]!["sql"]!.GetValue<string>()).ToList();
             Requests.Add(string.Join(" | ", sql));
 
             var lost = Requests.Count == 2;
             var baton = lost || sql.Contains("COMMIT") ? "null" : "\"b\"";
-            var results = string.Join(",", sql.Select(_ => lost ? RolledBack : Exec));
+            var results = string.Join(",", requests.Select(r => r!["stmt"] is null ? Autocommit(lost) : lost ? RolledBack : Exec));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent($"{{\"baton\":{baton},\"results\":[{results}]}}", Encoding.UTF8, "application/json"),
