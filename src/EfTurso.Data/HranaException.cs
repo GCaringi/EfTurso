@@ -78,6 +78,12 @@ public sealed class HranaException : DbException
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>
+    /// Which statement of a batch failed, and how many the batch had; <see langword="null"/> for a single statement
+    /// and when the server rejected the batch as a whole. EF Core gets from it the entity that caused the error (#143).
+    /// </summary>
+    internal (int Index, int Count)? FailedStatement { get; init; }
+
+    /// <summary>
     /// The server had already rolled back the open transaction when the request arrived, because it was idle for too
     /// long (#162). Set by the client, which knows whether a transaction was open: the same code or status means
     /// something else outside one.

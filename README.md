@@ -189,6 +189,17 @@ One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, th
 
 Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
 
+### Saving many rows
+
+`SaveChanges` sends up to **500 rows in one request**, and the `COMMIT` in a second one. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
+
+- `UseTurso(..., o => o.MaxBatchSize(n))` changes the number of rows per request; `MaxBatchSize(1)` sends one at a time. More than 500 gained nothing when measured.
+- A request is also closed when its values reach 4 MiB, so rows with large texts or BLOBs travel in smaller groups.
+- The command timeout applies to each request, so to all the rows in it.
+- If a row violates a constraint, `DbUpdateException.Entries` holds the entity of that row. Nothing of that `SaveChanges` is kept.
+- All the rows of a request run before EF Core checks for concurrency conflicts. So if one row has a conflict and a later one violates a constraint, you get the `DbUpdateException` of the constraint, not a `DbUpdateConcurrencyException`. With `AutoTransactionBehavior.Never` the rows after the conflict stay saved.
+- For EF Core a request is one `DbCommand`: it is logged once, and a command interceptor sees it once. An interceptor that replaces the command with one of another type needs `MaxBatchSize(1)`.
+
 ### Using your own HttpClient
 
 By default the provider keeps one `HttpClient` per server. To add resilience handlers, logging, metrics, a proxy or custom certificates with the tools you already use, or to put a fake handler under the provider in your own tests, give it an `HttpClient`:
@@ -230,7 +241,7 @@ If the server closes the stream while the transaction is open, the transaction i
 **Limits of Turso Cloud on a transaction.** The [Turso reference](https://docs.turso.tech/sdk/http/reference) gives two. This is what they do in practice, measured on one Turso Cloud database in December 2026 (#162):
 
 - **10 seconds without a request.** A pause of 9 seconds between two statements was fine; after 11 seconds the transaction had been rolled back. The next statement, or the `COMMIT`, throws a `HranaException` (`SQLITE_BUSY`, "the stream was idle for too long", or HTTP 404, "stream not found", after a longer pause) and nothing of the transaction is kept. Its `IsTransient` is `true`, so with `EnableRetryOnFailure` a transaction that runs inside the execution strategy starts again; one that always pauses for too long fails every time, until the retries run out. Do no slow work (calls to other services, long computations, waiting for a user) between the statements of a transaction. The time a statement takes does not count: single statements of 12 to 28 seconds, a `CREATE INDEX` included, completed.
-- **5 seconds for the whole transaction.** It was not enforced: transactions of up to 60 seconds committed, and so did one of 45 seconds while another connection was waiting to write. Do not rely on it, because Turso documents the limit and the other writers wait the whole time. Split large `SaveChanges` calls and data migrations: every modified row is one request.
+- **5 seconds for the whole transaction.** It was not enforced: transactions of up to 60 seconds committed, and so did one of 45 seconds while another connection was waiting to write. Do not rely on it, because Turso documents the limit and the other writers wait the whole time. Split large data migrations.
 
 `BeginTransaction` sends nothing: the `BEGIN` goes to the server at the head of the first request of the transaction, in the same HTTP call, which saves one round trip per transaction. A transaction in which no statement runs costs no request at all, neither to begin nor to commit, roll back or dispose. The consequence is that a problem with the server (unreachable, wrong token) is reported by the first statement and not by `BeginTransaction`. On Turso Cloud a transaction with one `INSERT` took about 1.9 round trips instead of 2.6 (measured by the `#43 benchmark` of the cloud gate). The `COMMIT` still needs its own request: when it is sent the provider cannot know that it follows the last statement, and holding the last statement back to send the two together would delay its result and its error.
 

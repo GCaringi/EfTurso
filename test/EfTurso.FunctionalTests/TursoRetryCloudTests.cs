@@ -100,7 +100,8 @@ public class TursoRetryCloudTests
             });
 
             Assert.Equal(2, attempts);
-            var rows = await db.Database.SqlQueryRaw<long>("SELECT attempt AS Value FROM " + table).ToListAsync();
+            var query = "SELECT attempt AS Value FROM " + table;
+            var rows = await db.Database.SqlQueryRaw<long>(query).ToListAsync();
             Assert.Equal([2L, 2L], rows);
         }
         finally
