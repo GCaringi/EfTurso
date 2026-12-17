@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -628,7 +630,22 @@ internal sealed class HranaHttpClient : IDisposable
                 "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
         }
 
-        return request.ToJsonString();
+        return Serialize(request);
+    }
+
+    // The server reads the base64 of a BLOB only if it has no escape sequence (#182), and the default encoder writes "+"
+    // as \u002B. The relaxed one escapes only what JSON requires; it is called unsafe for JSON placed in an HTML page.
+    private static readonly JsonWriterOptions RequestWriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string Serialize(JsonObject request)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, RequestWriterOptions))
+        {
+            request.WriteTo(writer);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     private HttpRequestMessage CreateMessage(string json)
@@ -698,9 +715,11 @@ internal sealed class HranaHttpClient : IDisposable
     // The exception for an error of a statement. SQLITE_BUSY together with a closed stream is how Turso Cloud reports
     // that it rolled back a transaction left idle for too long (#162). Neither of the two is enough alone: a busy
     // statement on a live stream leaves the transaction open, and Skip > 0 means that it began with this request.
-    private static HranaException StatementError(string message, string? code, PipelineResponse response)
+    private static HranaException StatementError(
+        string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null)
         => new(message, code)
         {
+            FailedStatement = failedStatement,
             TransactionRolledBack = response is { StreamLost: true, Skip: 0 } && code == "SQLITE_BUSY",
         };
 
@@ -1107,7 +1126,7 @@ internal sealed class HranaHttpClient : IDisposable
             if (error.ValueKind != JsonValueKind.Null)
             {
                 var (message, code) = ReadError(error);
-                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline);
+                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline, (i, stepCount));
             }
 
             var result = stepResults[i];
@@ -1244,7 +1263,7 @@ internal sealed class HranaHttpClient : IDisposable
                 };
                 using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
                 {
-                    Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+                    Content = new StringContent(Serialize(request), Encoding.UTF8, "application/json"),
                 };
                 if (!string.IsNullOrEmpty(_token))
                 {
