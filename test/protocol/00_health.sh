@@ -2,7 +2,7 @@
 # ============================================================
 # 00 — Health check / empty pipeline
 #
-# Verifies that the Turso Cloud Hrana server answers on /v2/pipeline and that
+# Verifies that the Turso Cloud Hrana server answers on /v3/pipeline and that
 # an empty request returns a fresh stream baton.
 #
 # EXPECT:
@@ -14,7 +14,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common.sh
 source "${DIR}/common.sh"
 
-echo "== POST /v2/pipeline (empty request) =="
+echo "== POST /v3/pipeline (empty request) =="
 BODY='{"baton": null, "requests": []}'
 echo "Request:  ${BODY}"
 echo "Response:"
