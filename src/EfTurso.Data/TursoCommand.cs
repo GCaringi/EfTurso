@@ -156,14 +156,64 @@ public sealed class TursoCommand : DbCommand
     protected override DbParameter CreateDbParameter()
         => new TursoParameter();
 
+    /// <summary>
+    /// Lets <c>ExecuteReader</c> run a text with several statements, in one request and stopping at the first failure,
+    /// like a <see cref="TursoBatch"/>; the reader has one result set per statement that returns columns. Set by the
+    /// EF Core provider for the batches of <c>SaveChanges</c> (#143). Without it the server rejects such a text.
+    /// </summary>
+    internal bool SplitStatements { get; set; }
+
+    // The statements of the text when it has to be split and has more than one, otherwise null.
+    private List<SqlStatement>? SeveralStatements()
+        => SplitStatements && SqlStatementSplitter.Split(CommandText) is { Count: > 1 } statements ? statements : null;
+
+    // Each statement gets only the parameters it uses: sending all of them with every one would make the size of the
+    // request grow with the square of the number of statements.
+    private static List<HranaBatchStatement> Bind(List<SqlStatement> statements, List<NamedArg> namedArgs)
+    {
+        var byName = new Dictionary<string, NamedArg>(namedArgs.Count, StringComparer.Ordinal);
+        foreach (var arg in namedArgs)
+        {
+            byName.TryAdd(arg.Name, arg);
+        }
+
+        return statements.ConvertAll(statement =>
+        {
+            var used = new List<NamedArg>(statement.ParameterNames.Count);
+            foreach (var name in statement.ParameterNames)
+            {
+                if (byName.TryGetValue(name, out var arg))
+                {
+                    used.Add(arg);
+                }
+            }
+
+            return new HranaBatchStatement(statement.Text, null, used, WantRows: true);
+        });
+    }
+
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
+        if (SeveralStatements() is { } statements)
+        {
+            var results = Execute((client, args, token) => client.ExecuteChain(Bind(statements, args), Timeout, token));
+            return TursoBatch.ToReader(results, Connection, behavior);
+        }
+
         var result = ExecuteCore(wantRows: true);
         return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
+        if (SeveralStatements() is { } statements)
+        {
+            var results = await ExecuteAsync(
+                (client, args, token) => client.ExecuteChainAsync(Bind(statements, args), Timeout, token),
+                cancellationToken).ConfigureAwait(false);
+            return TursoBatch.ToReader(results, Connection, behavior);
+        }
+
         var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
         return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
@@ -225,6 +275,14 @@ public sealed class TursoCommand : DbCommand
     }
 
     private HranaExecuteResult ExecuteCore(bool wantRows)
+        => Execute((client, args, token) => client.ExecuteStmt(CommandText, null, args, wantRows, Timeout, token));
+
+    private Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
+        => ExecuteAsync(
+            (client, args, token) => client.ExecuteStmtAsync(CommandText, null, args, wantRows, Timeout, token),
+            cancellationToken);
+
+    private T Execute<T>(Func<HranaHttpClient, List<NamedArg>, CancellationToken, T> send)
     {
         var (client, namedArgs) = PrepareExecution();
 
@@ -232,7 +290,7 @@ public sealed class TursoCommand : DbCommand
         Volatile.Write(ref _execution, execution);
         try
         {
-            return client.ExecuteStmt(CommandText, null, namedArgs, wantRows, Timeout, execution.Token);
+            return send(client, namedArgs, execution.Token);
         }
         finally
         {
@@ -240,7 +298,8 @@ public sealed class TursoCommand : DbCommand
         }
     }
 
-    private async Task<HranaExecuteResult> ExecuteCoreAsync(bool wantRows, CancellationToken cancellationToken)
+    private async Task<T> ExecuteAsync<T>(
+        Func<HranaHttpClient, List<NamedArg>, CancellationToken, Task<T>> send, CancellationToken cancellationToken)
     {
         var (client, namedArgs) = PrepareExecution();
 
@@ -248,8 +307,7 @@ public sealed class TursoCommand : DbCommand
         Volatile.Write(ref _execution, execution);
         try
         {
-            return await client.ExecuteStmtAsync(CommandText, null, namedArgs, wantRows, Timeout, execution.Token)
-                .ConfigureAwait(false);
+            return await send(client, namedArgs, execution.Token).ConfigureAwait(false);
         }
         finally
         {

@@ -1,0 +1,331 @@
+using System.Data.Common;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using EfTurso.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace EfTurso.Tests;
+
+/// <summary>
+/// What <c>SaveChanges</c> sends when it changes several rows (#143), against a fake server: the requests, the limits
+/// of a batch and the entity reported for a failure. The results on a real server are checked by the functional tests.
+/// </summary>
+public class TursoModificationCommandBatchTests
+{
+    private sealed class Item
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = "";
+        public byte[]? Data { get; set; }
+    }
+
+    private sealed class TestContext(DbContextOptions options) : DbContext(options)
+    {
+        public DbSet<Item> Items => Set<Item>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Item>().Property(i => i.Name).IsConcurrencyToken();
+    }
+
+    /// <summary>Answers each statement: a new id for an insert, one affected row for an update or a delete.</summary>
+    private sealed class FakeServer : HttpMessageHandler
+    {
+        private long _lastId;
+
+        // One entry per request, with the SQL of its statements. "batch:" marks the statements of a Hrana batch.
+        public List<List<string>> Requests { get; } = [];
+
+        public List<int> ParametersPerStatement { get; } = [];
+
+        // The statement that has this text as a parameter fails.
+        public string? FailsOn { get; init; }
+
+        // The update or delete that has this text as a parameter matches no row.
+        public string? MatchesNothing { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var requests = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!["requests"]!.AsArray();
+            var sent = new List<string>();
+            Requests.Add(sent);
+
+            var results = new List<string>();
+            foreach (var entry in requests)
+            {
+                results.Add(entry!["type"]!.GetValue<string>() switch
+                {
+                    "execute" => Execute(entry["stmt"]!, sent),
+                    "batch" => Batch(entry["batch"]!["steps"]!.AsArray(), sent),
+                    _ => "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}",
+                });
+            }
+
+            var ends = sent[^1] is "COMMIT" or "ROLLBACK" || requests[^1]!["type"]!.GetValue<string>() == "close";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $"{{\"baton\":{(ends ? "null" : "\"b\"")},\"results\":[{string.Join(",", results)}]}}", Encoding.UTF8, "application/json"),
+            };
+        }
+
+        private string Execute(JsonNode statement, List<string> sent)
+        {
+            sent.Add(Sql(statement));
+            return Run(statement) is { } result
+                ? $"{{\"type\":\"ok\",\"response\":{{\"type\":\"execute\",\"result\":{result}}}}}"
+                : "{\"type\":\"error\",\"error\":{\"message\":\"it failed\",\"code\":\"SQLITE_CONSTRAINT\"}}";
+        }
+
+        private string Batch(JsonArray steps, List<string> sent)
+        {
+            var results = new List<string>();
+            var errors = new List<string>();
+            var failed = false;
+            foreach (var step in steps)
+            {
+                sent.Add("batch: " + Sql(step!["stmt"]!));
+                var result = failed ? null : Run(step["stmt"]!);
+                errors.Add(result is null && !failed ? "{\"message\":\"it failed\",\"code\":\"SQLITE_CONSTRAINT\"}" : "null");
+                results.Add(result ?? "null");
+                failed |= result is null;
+            }
+
+            return $"{{\"type\":\"ok\",\"response\":{{\"type\":\"batch\",\"result\":{{\"step_results\":[{string.Join(",", results)}],\"step_errors\":[{string.Join(",", errors)}]}}}}}}";
+        }
+
+        private static string Sql(JsonNode statement) => statement["sql"]!.GetValue<string>();
+
+        // The result of one statement, or null when it fails.
+        private string? Run(JsonNode statement)
+        {
+            var arguments = statement["named_args"]!.AsArray();
+            ParametersPerStatement.Add(arguments.Count);
+            bool Has(string? text) => text is not null && arguments.Any(a => a!["value"]!["value"]?.ToString() == text);
+
+            if (Has(FailsOn))
+            {
+                return null;
+            }
+
+            var sql = Sql(statement);
+            var value = sql.Contains("RETURNING \"Id\"", StringComparison.Ordinal) ? ++_lastId
+                : sql.Contains("RETURNING 1", StringComparison.Ordinal) ? 1
+                : (long?)null;
+            var rows = value is null || Has(MatchesNothing) ? "" : $"[{{\"type\":\"integer\",\"value\":\"{value}\"}}]";
+            var columns = value is null ? "" : "{\"name\":\"c\",\"decltype\":null}";
+            return $"{{\"cols\":[{columns}],\"rows\":[{rows}],\"affected_row_count\":1,\"last_insert_rowid\":null}}";
+        }
+    }
+
+    private static TestContext CreateContext(
+        FakeServer server, int? maxBatchSize = null, AutoTransactionBehavior transactions = AutoTransactionBehavior.WhenNeeded, IInterceptor? interceptor = null)
+    {
+        var options = new DbContextOptionsBuilder()
+            .UseTurso("Server=https://db.example", o =>
+            {
+                o.UseHttpClient(new HttpClient(server));
+                if (maxBatchSize is { } size)
+                {
+                    o.MaxBatchSize(size);
+                }
+            });
+        if (interceptor is not null)
+        {
+            options.AddInterceptors(interceptor);
+        }
+
+        var context = new TestContext(options.Options);
+        context.Database.AutoTransactionBehavior = transactions;
+        return context;
+    }
+
+    private static Item[] Add(TestContext context, int count)
+    {
+        var items = Enumerable.Range(1, count).Select(i => new Item { Name = "item " + i }).ToArray();
+        context.AddRange(items.AsEnumerable());
+        return items;
+    }
+
+    private static async Task<int> SaveAsync(TestContext context, bool async)
+        => async ? await context.SaveChangesAsync() : context.SaveChanges();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Several_rows_travel_in_one_request_and_get_their_own_keys(bool async)
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server);
+        var items = Add(context, 20);
+
+        Assert.Equal(20, await SaveAsync(context, async));
+
+        // BEGIN and all the rows, then the COMMIT.
+        Assert.Equal([21, 1], server.Requests.Select(r => r.Count));
+        Assert.Equal("BEGIN", server.Requests[0][0]);
+        Assert.All(server.Requests[0].Skip(1), sql => Assert.StartsWith("batch: INSERT", sql, StringComparison.Ordinal));
+        Assert.Equal(Enumerable.Range(1, 20).Select(i => (long)i), items.Select(i => i.Id));
+
+        // Every statement carries its own two parameters only.
+        Assert.All(server.ParametersPerStatement.Skip(1).Take(20), count => Assert.Equal(2, count));
+    }
+
+    [Fact]
+    public async Task One_row_is_still_one_plain_request_without_a_transaction()
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server);
+        Add(context, 1);
+
+        await context.SaveChangesAsync();
+
+        var sql = Assert.Single(Assert.Single(server.Requests));
+        Assert.StartsWith("INSERT", sql, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, new[] { 2, 1, 1, 1, 1, 1 })] // one row per request, as before
+    [InlineData(2, new[] { 3, 2, 1, 1 })]
+    [InlineData(null, new[] { 6, 1 })]
+    public async Task MaxBatchSize_limits_the_rows_of_a_request(int? maxBatchSize, int[] expected)
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server, maxBatchSize);
+        Add(context, 5);
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal(expected, server.Requests.Select(r => r.Count));
+    }
+
+    [Fact]
+    public async Task The_default_is_500_rows()
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server);
+        Add(context, 501);
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal([501, 1, 1], server.Requests.Select(r => r.Count));
+    }
+
+    [Fact]
+    public async Task Contexts_with_a_different_MaxBatchSize_do_not_share_it()
+    {
+        foreach (var (size, requests) in new[] { (1, 5), (4, 2), (1, 5) })
+        {
+            var server = new FakeServer();
+            await using var context = CreateContext(server, size);
+            Add(context, 4);
+            await context.SaveChangesAsync();
+            Assert.Equal(requests, server.Requests.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Large_values_close_a_batch_early_and_a_single_large_row_is_still_sent()
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server);
+        foreach (var mebibytes in new[] { 1, 1, 1, 5, 1 })
+        {
+            context.Add(new Item { Data = new byte[mebibytes << 20] });
+        }
+
+        Assert.Equal(5, await context.SaveChangesAsync());
+
+        // 1 MiB is 1.4 MB in base64, so two fit into the 4 MiB of a request.
+        Assert.Equal([3, 1, 1, 1, 1], server.Requests.Select(r => r.Count));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_statement_reports_only_its_own_entity(bool async)
+    {
+        var server = new FakeServer { FailsOn = "item 3" };
+        await using var context = CreateContext(server);
+        var items = Add(context, 5);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => SaveAsync(context, async));
+
+        Assert.Same(items[2], Assert.Single(ex.Entries).Entity);
+        Assert.Equal("SQLITE_CONSTRAINT", Assert.IsType<HranaException>(ex.InnerException).HranaCode);
+        Assert.Equal("ROLLBACK", server.Requests[^1][0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_that_is_gone_is_a_concurrency_conflict_of_its_entity(bool async)
+    {
+        var server = new FakeServer { MatchesNothing = "item 2" };
+        await using var context = CreateContext(server);
+        var items = Enumerable.Range(1, 4).Select(i => new Item { Id = i, Name = "item " + i }).ToArray();
+        context.AttachRange(items.AsEnumerable());
+        items[0].Data = [1];
+        items[1].Data = [1];
+        context.Remove(items[2]);
+        context.Remove(items[3]);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => SaveAsync(context, async));
+
+        Assert.Same(items[1], Assert.Single(ex.Entries).Entity);
+        Assert.Equal("ROLLBACK", server.Requests[^1][0]);
+    }
+
+    [Fact]
+    public async Task Without_a_transaction_the_batch_is_still_one_request()
+    {
+        var server = new FakeServer();
+        await using var context = CreateContext(server, transactions: AutoTransactionBehavior.Never);
+        Add(context, 3);
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal(3, Assert.Single(server.Requests).Count);
+    }
+
+    private sealed class TaggingInterceptor(string? extraStatement) : DbCommandInterceptor
+    {
+        public int Commands { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands++;
+            command.CommandText = $"-- tag; with a semicolon\n{extraStatement}{command.CommandText}";
+            return new(result);
+        }
+    }
+
+    [Fact]
+    public async Task An_interceptor_sees_one_command_and_may_change_its_text()
+    {
+        var server = new FakeServer();
+        var interceptor = new TaggingInterceptor(extraStatement: null);
+        await using var context = CreateContext(server, interceptor: interceptor);
+        var items = Add(context, 3);
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal(1, interceptor.Commands);
+        Assert.StartsWith("batch: -- tag", server.Requests[0][1], StringComparison.Ordinal);
+        Assert.Equal([1L, 2L, 3L], items.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task When_an_interceptor_adds_statements_a_failure_reports_every_entity_instead_of_a_wrong_one()
+    {
+        var server = new FakeServer { FailsOn = "item 2" };
+        await using var context = CreateContext(server, interceptor: new TaggingInterceptor("DELETE FROM \"Log\";"));
+        Add(context, 3);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.Equal(3, ex.Entries.Count);
+    }
+}
