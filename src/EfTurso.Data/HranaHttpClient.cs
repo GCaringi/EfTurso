@@ -11,12 +11,15 @@ using System.Text.Json.Nodes;
 namespace EfTurso.Data;
 
 /// <summary>
-/// Minimal HTTP client for the Hrana protocol (v2) over HTTP (<c>POST /v2/pipeline</c>).
+/// Minimal HTTP client for the Hrana protocol (v3) over HTTP (<c>POST /v3/pipeline</c>).
 ///
 /// Stream lifecycle: the server returns a <c>baton</c> token that must be echoed back on the next
 /// request. The baton changes on every response while the stream stays open (generation counter),
 /// so it is captured from each response and reused automatically. A null baton means the stream
 /// is closed and the next request opens a new one.
+///
+/// There is no fallback to <c>/v2/pipeline</c> for a server without version 3 (#161): the check that a transaction is
+/// still open (#149) exists only in version 3, and a transaction must not lose it depending on the server.
 /// </summary>
 internal sealed class HranaHttpClient : IDisposable
 {
@@ -46,7 +49,13 @@ internal sealed class HranaHttpClient : IDisposable
     // application provided); relative for the test seam, whose HttpClient carries the address.
     private readonly Uri? _pipelineUri;
 
-    private Uri PipelineUri => _pipelineUri ?? new Uri("/v2/pipeline", UriKind.Relative);
+    private Uri PipelineUri => _pipelineUri ?? new Uri("/v3/pipeline", UriKind.Relative);
+
+    // Where the server asked to send the next requests of the open stream (the base_url of a response, #144), or null
+    // for the configured server. It belongs to the stream of _baton: a new stream starts from the configured server.
+    private Uri? _streamUri;
+
+    private Uri StreamUri => _baton is null ? PipelineUri : _streamUri ?? PipelineUri;
 
     // True for the HttpClient the provider owns (its SocketsHttpHandler supports HttpClient.Send). A client the
     // application provides may have a handler that only implements SendAsync (HttpMessageHandler.Send then throws
@@ -63,9 +72,8 @@ internal sealed class HranaHttpClient : IDisposable
     private readonly SemaphoreSlim _streamLock = new(1, 1);
     private string? _baton;
 
-    // Set when a request fails while a transaction stream is open, or when the server closes that stream: the
-    // server-side stream (and its transaction) is lost, so further statements must not silently run outside the
-    // transaction.
+    // Set when a request fails while a transaction stream is open, or when the server closes that stream or no longer
+    // has the transaction on it: the transaction is lost, so further statements must not silently run outside it.
     // Cleared by the ROLLBACK that ends the transaction.
     private bool _broken;
     // 0 or 1, read and written with Volatile/Interlocked: Dispose can run on another thread than a request.
@@ -127,6 +135,10 @@ internal sealed class HranaHttpClient : IDisposable
     /// <c>sqld</c>). Malformed URLs and URLs carrying user info are rejected too.
     /// </summary>
     private static Uri ValidateServerUrl(string serverUrl)
+        => CheckServerUrl(serverUrl, out var uri) is { } problem ? throw new ArgumentException(problem, nameof(serverUrl)) : uri;
+
+    // The rules of ValidateServerUrl: what is wrong with the URL, or null when it can be used.
+    private static string? CheckServerUrl(string? serverUrl, out Uri uri)
     {
         var url = serverUrl ?? string.Empty;
         if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
@@ -134,22 +146,22 @@ internal sealed class HranaHttpClient : IDisposable
             url = "https://" + url["libsql://".Length..];
         }
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri!))
         {
-            throw new ArgumentException("The server URL is not a valid absolute URL.", nameof(serverUrl));
+            return "The server URL is not a valid absolute URL.";
         }
+
         if (!string.IsNullOrEmpty(uri.UserInfo))
         {
-            throw new ArgumentException("The server URL must not contain user info.", nameof(serverUrl));
+            return "The server URL must not contain user info.";
         }
-        if (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
-        {
-            return uri;
-        }
-        throw new ArgumentException(
-            $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).",
-            nameof(serverUrl));
+
+        return uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
+            ? null
+            : $"Unsupported scheme '{uri.Scheme}': use https (http is only allowed for loopback hosts).";
     }
+
+    private static Uri PipelineUriOf(Uri baseUri) => new(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v3/pipeline");
 
     /// <param name="serverUrl">The server URL (validated).</param>
     /// <param name="token">The bearer token, sent with every request.</param>
@@ -186,7 +198,7 @@ internal sealed class HranaHttpClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         var baseUri = ValidateServerUrl(serverUrl);
-        _pipelineUri = new Uri(new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/"), "v2/pipeline");
+        _pipelineUri = PipelineUriOf(baseUri);
         _httpClient = httpClient;
         _token = token;
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
@@ -329,7 +341,7 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     /// <summary>
-    /// Executes several statements as a single <c>/v2/pipeline</c> HTTP call, i.e. on the same
+    /// Executes several statements as a single <c>/v3/pipeline</c> HTTP call, i.e. on the same
     /// underlying libSQL session and in one round trip. Outside a transaction every call closes its stream, so
     /// statements that depend on session state (<c>PRAGMA foreign_keys = OFF</c>, ...) belong in one
     /// <see cref="ExecuteBatchAsync"/> call, not in separate <see cref="ExecuteStmtAsync"/> calls. During a
@@ -473,7 +485,7 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     /// <summary>
-    /// Sends one <c>/v2/pipeline</c> call. Reading <see cref="_baton"/> into the outgoing request,
+    /// Sends one <c>/v3/pipeline</c> call. Reading <see cref="_baton"/> into the outgoing request,
     /// awaiting the HTTP round trip, and writing back the response's baton all happen while holding
     /// <see cref="_streamLock"/>, so two calls on the same instance can never interleave and race on
     /// the stream token (see the field's comment).
@@ -544,14 +556,14 @@ internal sealed class HranaHttpClient : IDisposable
         await _streamLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var json = BuildRequestBody(requests, out var skip);
+            var json = BuildRequestBody(requests, out var added);
             try
             {
                 using var message = CreateMessage(json);
                 using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                 var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-                var streamLost = AcceptResponse(response, body, skip, requests);
-                return new PipelineResponse(body, skip, streamLost);
+                var loss = AcceptResponse(response, body, added, requests);
+                return new PipelineResponse(body, added, loss);
             }
             catch
             {
@@ -571,14 +583,14 @@ internal sealed class HranaHttpClient : IDisposable
         _streamLock.Wait(cancellationToken);
         try
         {
-            var json = BuildRequestBody(requests, out var skip);
+            var json = BuildRequestBody(requests, out var added);
             try
             {
                 using var message = CreateMessage(json);
                 using var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 var body = ReadBody(response, cancellationToken);
-                var streamLost = AcceptResponse(response, body, skip, requests);
-                return new PipelineResponse(body, skip, streamLost);
+                var loss = AcceptResponse(response, body, added, requests);
+                return new PipelineResponse(body, added, loss);
             }
             catch
             {
@@ -595,25 +607,50 @@ internal sealed class HranaHttpClient : IDisposable
     // The next three run while holding _streamLock, and are shared by the async and the sync path.
 
     /// <summary>
-    /// The body of a pipeline answer and how many leading results belong to requests the client added itself (the
-    /// deferred <c>BEGIN</c>) and not to the ones the caller sent. <c>StreamLost</c> says that the server closed the
-    /// stream of an open transaction: see <see cref="ThrowIfStreamLost"/>.
+    /// The requests the client added to the ones of the caller, whose results are not the caller's: the deferred
+    /// <c>BEGIN</c> at the head, and <c>get_autocommit</c> at the end of a request that must leave the transaction open.
     /// </summary>
-    private readonly record struct PipelineResponse(string Body, int Skip, bool StreamLost);
+    private readonly record struct AddedRequests(bool Begin, bool AutocommitCheck)
+    {
+        /// <summary>How many results at the head of the answer are not the caller's.</summary>
+        public int Skip => Begin ? 1 : 0;
+    }
+
+    /// <summary>How the answer to a request shows that the transaction it belongs to is gone.</summary>
+    private enum TransactionLoss
+    {
+        None,
+
+        /// <summary>No baton: the server closed the stream, and the transaction with it.</summary>
+        StreamClosed,
+
+        /// <summary>The stream is alive, but the server does not confirm that a transaction is open on it.</summary>
+        NotInTransaction,
+    }
+
+    /// <summary>
+    /// The body of a pipeline answer, the requests the client added to it, and whether it shows that the open
+    /// transaction is gone: see <see cref="ThrowIfTransactionLost"/>.
+    /// </summary>
+    private readonly record struct PipelineResponse(string Body, AddedRequests Added, TransactionLoss Loss);
 
     // The request JSON: the BEGIN of a transaction that has not started on the server yet at the head, the close
-    // request when no transaction needs the stream, and the current baton. `skip` is how many results at the head
-    // of the answer are not the caller's.
-    private string BuildRequestBody(JsonArray requests, out int skip)
+    // request when no transaction needs the stream, and the current baton. Inside a transaction the last request asks
+    // whether it is still open (#149): it travels in the same HTTP call, so it costs no round trip. A COMMIT or a
+    // ROLLBACK ends the transaction, so there is nothing to ask after it.
+    private string BuildRequestBody(JsonArray requests, out AddedRequests added)
     {
-        skip = 0;
-        if (_beginPending)
+        added = new AddedRequests(Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(requests));
+        if (added.Begin)
         {
             requests.Insert(0, new JsonObject { ["type"] = "execute", ["stmt"] = BuildStmt("BEGIN", null, null, wantRows: false) });
-            skip = 1;
         }
 
-        if (!_keepStreamOpen)
+        if (added.AutocommitCheck)
+        {
+            requests.Add(new JsonObject { ["type"] = "get_autocommit" });
+        }
+        else if (!_keepStreamOpen)
         {
             requests.Add(new JsonObject { ["type"] = "close" });
         }
@@ -650,7 +687,7 @@ internal sealed class HranaHttpClient : IDisposable
 
     private HttpRequestMessage CreateMessage(string json)
     {
-        var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
+        var message = new HttpRequestMessage(HttpMethod.Post, StreamUri)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         };
@@ -663,8 +700,8 @@ internal sealed class HranaHttpClient : IDisposable
     }
 
     // Checks the status, keeps the baton of the response and, when the request began the transaction, checks that the
-    // BEGIN worked. Returns whether the server closed the stream of a transaction that is still open.
-    private bool AcceptResponse(HttpResponseMessage response, string body, int skip, JsonArray requests)
+    // BEGIN worked. Returns whether a transaction that should still be open is gone.
+    private TransactionLoss AcceptResponse(HttpResponseMessage response, string body, AddedRequests added, JsonArray requests)
     {
         if (!response.IsSuccessStatusCode)
         {
@@ -684,53 +721,138 @@ internal sealed class HranaHttpClient : IDisposable
         // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
         // one counts as null too, so the next request opens a fresh stream.
         using var doc = ParseDocument(body);
+        if (_baton is null)
+        {
+            _streamUri = null; // the request opened a new stream
+        }
+
         _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
             ? baton.GetString()
             : null;
 
-        // No baton inside a transaction: the server closed the stream and discarded the transaction. The next request
-        // would open a new stream, in autocommit mode, so the client refuses to send it (#160).
-        var streamLost = _keepStreamOpen && _baton is null && !TransactionEnded(requests, doc.RootElement);
-        _broken |= streamLost;
+        // The next request would run in autocommit mode, on a new stream (#160) or on this one (#149), so the client
+        // refuses to send it.
+        var loss = FindTransactionLoss(doc.RootElement, added, requests);
+        if (loss != TransactionLoss.None)
+        {
+            _broken = true;
+            _baton = null;
+        }
 
-        if (skip > 0)
+        if (added.Begin)
         {
             // The BEGIN reached the server whether it worked or not.
             _beginPending = false;
             CheckDeferredBegin(doc.RootElement);
         }
 
-        return streamLost;
+        if (_baton is not null && UpdateStreamUri(doc.RootElement) is { } problem)
+        {
+            if (_keepStreamOpen && !TransactionEnded(doc.RootElement, requests))
+            {
+                throw Malformed("the base_url for the next requests of the transaction cannot be used. " + problem);
+            }
+
+            // No transaction needs this stream any more, and the statement may have worked: it must not be reported as
+            // failed. The next request opens a new stream on the configured server.
+            _baton = null;
+        }
+
+        return loss;
     }
 
-    // Whether the request was a COMMIT or a ROLLBACK that worked: the stream has no transaction to lose any more. One
-    // that failed did not end the transaction, so without a stream that transaction is lost like any other.
-    private static bool TransactionEnded(JsonArray requests, JsonElement root)
-        => requests[^1]?["stmt"]?["sql"]?.GetValue<string>() is { } sql
-            && (IsRollback(sql) || IsCommit(sql))
-            && root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array
-            && results.GetArrayLength() > 0
-            && !ParseResultEntry(results[results.GetArrayLength() - 1]).IsError;
+    // Keeps the base_url of a response for the next requests of the stream; null means "the same as before". The token
+    // goes there too, so it follows the rules of the configured server, and it cannot go from https to http. Any host
+    // is accepted, as the protocol requires: the server that chose it already has the token. Returns what is wrong.
+    private string? UpdateStreamUri(JsonElement root)
+    {
+        if (!root.TryGetProperty("base_url", out var baseUrl) || baseUrl.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (baseUrl.ValueKind != JsonValueKind.String)
+        {
+            return "It is not a string.";
+        }
+
+        if (CheckServerUrl(baseUrl.GetString(), out var uri) is { } problem)
+        {
+            return problem;
+        }
+
+        if (uri.Scheme == Uri.UriSchemeHttp && (_pipelineUri ?? _httpClient.BaseAddress)?.Scheme != Uri.UriSchemeHttp)
+        {
+            return "It uses http, but the connection uses https.";
+        }
+
+        _streamUri = PipelineUriOf(uri);
+        return null;
+    }
+
+    private TransactionLoss FindTransactionLoss(JsonElement root, AddedRequests added, JsonArray requests)
+    {
+        if (!_keepStreamOpen)
+        {
+            return TransactionLoss.None;
+        }
+
+        if (_baton is null)
+        {
+            return TransactionEnded(root, requests) ? TransactionLoss.None : TransactionLoss.StreamClosed;
+        }
+
+        return added.AutocommitCheck && !ConfirmsOpenTransaction(LastResult(root))
+            ? TransactionLoss.NotInTransaction
+            : TransactionLoss.None;
+    }
+
+    // Whether the request was a COMMIT or a ROLLBACK that worked: no transaction is left to lose. One that failed did
+    // not end the transaction, so without a stream that transaction is lost like any other.
+    private static bool TransactionEnded(JsonElement root, JsonArray requests)
+        => EndsTransaction(requests) && LastResult(root) is { } last && !ParseResultEntry(last).IsError;
+
+    // Whether the last statement is a COMMIT or a ROLLBACK.
+    private static bool EndsTransaction(JsonArray requests)
+        => requests[^1]?["stmt"]?["sql"]?.GetValue<string>() is { } sql && (IsRollback(sql) || IsCommit(sql));
+
+    private static JsonElement? LastResult(JsonElement root)
+        => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
+            ? results[results.GetArrayLength() - 1]
+            : null;
+
+    // Only an explicit "is_autocommit": false counts: an answer that says nothing must not pass for an open transaction.
+    private static bool ConfirmsOpenTransaction(JsonElement? entry)
+        => entry is { } result && IsResponseOfType(result, "get_autocommit")
+            && result.GetProperty("response").TryGetProperty("is_autocommit", out var autocommit)
+            && autocommit.ValueKind == JsonValueKind.False;
 
     // The exception for an error of a statement. SQLITE_BUSY together with a closed stream is how Turso Cloud reports
     // that it rolled back a transaction left idle for too long (#162). Neither of the two is enough alone: a busy
-    // statement on a live stream leaves the transaction open, and Skip > 0 means that it began with this request.
+    // statement can leave the transaction open, and Added.Begin means that it began with this request.
     private static HranaException StatementError(
         string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null)
         => new(message, code)
         {
             FailedStatement = failedStatement,
-            TransactionRolledBack = response is { StreamLost: true, Skip: 0 } && code == "SQLITE_BUSY",
+            TransactionRolledBack = response is { Loss: TransactionLoss.StreamClosed, Added.Begin: false } && code == "SQLITE_BUSY",
         };
 
     // Called after the results have been parsed, so that an error of the server (a constraint, a transaction timeout)
     // is reported instead of its consequence. When there is none, the statements worked but their transaction is gone.
-    private static void ThrowIfStreamLost(PipelineResponse response)
+    private static void ThrowIfTransactionLost(PipelineResponse response)
     {
-        if (response.StreamLost)
+        switch (response.Loss)
         {
-            throw new HranaException(
-                "The server closed the stream of the open transaction, so the transaction is lost: roll back and run it again.");
+            case TransactionLoss.StreamClosed:
+                throw new HranaException(
+                    "The server closed the stream of the open transaction, so the transaction is lost: roll back and run it again.");
+
+            // The check runs after the statements, so they may have been saved: no advice to simply run them again.
+            case TransactionLoss.NotInTransaction:
+                throw new HranaException(
+                    "The server no longer has the transaction open, although it was not committed or rolled back through the connection. "
+                    + "The statements of this request may have run outside it and been saved: roll back, then check the data before running them again.");
         }
     }
 
@@ -895,18 +1017,18 @@ internal sealed class HranaHttpClient : IDisposable
     /// Returns the <c>results</c> array of a pipeline response after checking that it holds exactly one entry
     /// per request that was sent: a truncated response must not shift the outcomes of a batch.
     /// </summary>
-    private static JsonElement GetResults(JsonElement root, int expectedCount, int skip)
+    private static JsonElement GetResults(JsonElement root, int expectedCount, AddedRequests added)
     {
         if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
         {
             throw new HranaException("Hrana response contains no results.");
         }
 
-        // A pipeline outside a transaction ends with a "close" request: its result comes after the ones of the
-        // statements and is not one of them.
+        // A pipeline outside a transaction ends with a "close" request, and one inside a transaction with a
+        // "get_autocommit": the result comes after the ones of the statements and is not one of them.
         var count = results.GetArrayLength();
-        expectedCount += skip;
-        var hasClose = count == expectedCount + 1 && IsCloseResult(results[count - 1]);
+        expectedCount += added.Skip + (added.AutocommitCheck ? 1 : 0);
+        var hasClose = count == expectedCount + 1 && IsResponseOfType(results[count - 1], "close");
         if (count != expectedCount && !hasClose)
         {
             throw Malformed($"expected {expectedCount} result(s) but received {count}.");
@@ -915,41 +1037,41 @@ internal sealed class HranaHttpClient : IDisposable
         return results;
     }
 
-    private static bool IsCloseResult(JsonElement entry)
+    private static bool IsResponseOfType(JsonElement entry, string expectedType)
         => entry.ValueKind == JsonValueKind.Object
             && entry.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object
             && response.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
-            && type.GetString() == "close";
+            && type.GetString() == expectedType;
 
     private static HranaExecuteResult ParseExecuteResult(PipelineResponse response)
     {
         using var doc = ParseDocument(response.Body);
-        var results = GetResults(doc.RootElement, expectedCount: 1, response.Skip);
+        var results = GetResults(doc.RootElement, expectedCount: 1, response.Added);
 
-        var outcome = ParseResultEntry(results[response.Skip]);
+        var outcome = ParseResultEntry(results[response.Added.Skip]);
         if (outcome.IsError)
         {
             throw StatementError($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode, response);
         }
 
-        ThrowIfStreamLost(response);
+        ThrowIfTransactionLost(response);
         return outcome.Result;
     }
 
     private static List<HranaStatementOutcome> ParseBatchResult(PipelineResponse response, int expectedCount)
     {
         using var doc = ParseDocument(response.Body);
-        var results = GetResults(doc.RootElement, expectedCount, response.Skip);
+        var results = GetResults(doc.RootElement, expectedCount, response.Added);
 
         var outcomes = new List<HranaStatementOutcome>(expectedCount);
         for (var i = 0; i < expectedCount; i++)
         {
-            outcomes.Add(ParseResultEntry(results[response.Skip + i]));
+            outcomes.Add(ParseResultEntry(results[response.Added.Skip + i]));
         }
 
         if (!outcomes.Exists(o => o.IsError))
         {
-            ThrowIfStreamLost(response);
+            ThrowIfTransactionLost(response);
         }
 
         return outcomes;
@@ -1077,7 +1199,7 @@ internal sealed class HranaHttpClient : IDisposable
     private static List<HranaExecuteResult> ParseChainResult(PipelineResponse pipeline, int stepCount)
     {
         using var doc = ParseDocument(pipeline.Body);
-        var entry = GetResults(doc.RootElement, expectedCount: 1, pipeline.Skip)[pipeline.Skip];
+        var entry = GetResults(doc.RootElement, expectedCount: 1, pipeline.Added)[pipeline.Added.Skip];
 
         if (entry.ValueKind != JsonValueKind.Object)
         {
@@ -1138,7 +1260,7 @@ internal sealed class HranaHttpClient : IDisposable
             results.Add(ParseStatementResult(result));
         }
 
-        ThrowIfStreamLost(pipeline);
+        ThrowIfTransactionLost(pipeline);
         return results;
     }
 
@@ -1146,7 +1268,7 @@ internal sealed class HranaHttpClient : IDisposable
         => element.ValueKind == JsonValueKind.Array ? element : throw Malformed($"{what} is not an array.");
 
     /// <summary>
-    /// Decodes a Hrana v2 value into a CLR object (SQL NULL becomes <see cref="DBNull"/>). A value that does not
+    /// Decodes a Hrana value into a CLR object (SQL NULL becomes <see cref="DBNull"/>). A value that does not
     /// have the documented shape is a <see cref="HranaException"/>, never a <see cref="FormatException"/> or a
     /// <see cref="KeyNotFoundException"/>.
     /// </summary>
@@ -1224,7 +1346,7 @@ internal sealed class HranaHttpClient : IDisposable
     internal static string PadBase64(string base64)
         => base64.Length % 4 == 0 ? base64 : base64.PadRight(base64.Length + (4 - base64.Length % 4), '=');
 
-    /// <summary>Encodes a CLR object into a Hrana v2 value node (see <see cref="TursoValueBinder" />).</summary>
+    /// <summary>Encodes a CLR object into a Hrana value node (see <see cref="TursoValueBinder" />).</summary>
     internal static JsonNode? EncodeValue(object? value) => TursoValueBinder.Bind(value);
 
     /// <summary>
@@ -1261,14 +1383,7 @@ internal sealed class HranaHttpClient : IDisposable
                     ["baton"] = baton,
                     ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
                 };
-                using var message = new HttpRequestMessage(HttpMethod.Post, PipelineUri)
-                {
-                    Content = new StringContent(Serialize(request), Encoding.UTF8, "application/json"),
-                };
-                if (!string.IsNullOrEmpty(_token))
-                {
-                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-                }
+                using var message = CreateMessage(Serialize(request));
 
                 // On the thread pool so a synchronization context of the caller cannot deadlock the wait.
                 Task.Run(async () =>
