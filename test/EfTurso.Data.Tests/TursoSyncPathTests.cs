@@ -243,17 +243,26 @@ public sealed class TursoSyncPathTests : IDisposable
 
     [Fact]
     public void A_stream_closed_inside_a_transaction_is_reported_on_the_synchronous_path()
+        => AssertLostTransaction(baton: "null", isAutocommit: "false", "closed the stream"); // #160
+
+    [Fact]
+    public void A_transaction_gone_from_a_live_stream_is_reported_on_the_synchronous_path()
+        => AssertLostTransaction(baton: "\"b1\"", isAutocommit: "true", "no longer has the transaction open"); // #149
+
+    private void AssertLostTransaction(string baton, string isAutocommit, string message)
     {
-        // The answer to BEGIN + INSERT, with no baton: the server closed the stream (#160).
+        // The answer to BEGIN + INSERT + get_autocommit.
         const string exec = "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[],\"rows\":[],\"affected_row_count\":1,\"last_insert_rowid\":null}}}";
-        _answer = "{\"baton\":null,\"results\":[" + exec + "," + exec + "]}";
+        var autocommit = "{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":" + isAutocommit + "}}";
+        _answer = "{\"baton\":" + baton + ",\"results\":[" + exec + "," + exec + "," + autocommit + "]}";
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = (TursoTransaction)transaction;
         command.CommandText = "INSERT INTO t VALUES (1)";
 
-        Assert.Throws<HranaException>(() => command.ExecuteNonQuery());
+        var ex = Assert.Throws<HranaException>(() => command.ExecuteNonQuery());
+        Assert.Contains(message, ex.Message, StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => command.ExecuteNonQuery());
         Assert.Equal(1, _requests);
     }
