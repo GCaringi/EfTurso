@@ -3,6 +3,8 @@
 Thanks for considering a contribution. This document covers the technical scope of the
 project (what it is and isn't trying to do) and the practical workflow for submitting changes.
 
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately, never in a public issue: see [SECURITY.md](SECURITY.md).
+
 ## Contents
 
 - [Project scope](#project-scope)
@@ -13,6 +15,7 @@ project (what it is and isn't trying to do) and the practical workflow for submi
 - [Setting up a dev environment](#setting-up-a-dev-environment)
 - [Running the tests](#running-the-tests)
 - [Submitting a change](#submitting-a-change)
+- [Release notes](#release-notes)
 - [AI-assisted contributions](#ai-assisted-contributions)
 - [Non-goals](#non-goals)
 
@@ -125,9 +128,28 @@ it, don't reimplement it. Needing to duplicate/rewrite one of
 Flow: `dev` → `rc/alpha` → `master`. Open pull requests against `dev` (never directly against
 `rc/alpha` or `master`; maintainers handle promotion).
 
+### One line per .NET version
+
+Each supported .NET version has its own branches and its own version of the two packages, so that work
+for one cannot affect the other (#164). The major version of the packages follows EF Core.
+
+| Line | Development | Candidate | Stable | Packages |
+| --- | --- | --- | --- | --- |
+| .NET 10, EF Core 10 | `dev` | `rc/alpha` | `master` | 10.x |
+| .NET 11, EF Core 11 | `dev-net11` | `rc/net11` | `stable-net11` | 11.x |
+
+Changes only move forward, `dev` → `dev-net11`, never back:
+
+- A fix or feature for both lines goes to `dev` first. A maintainer then merges `dev` into `dev-net11`,
+  after each change rather than in bulk.
+- Work that only concerns .NET 11 or EF Core 11 branches off `dev-net11`, and its pull request targets it.
+
+`global.json` selects the SDK of the line, also when a newer one is installed: a newer SDK brings another
+compiler and other analyzer rules.
+
 ## Setting up a dev environment
 
-- .NET 10 SDK
+- .NET 10 SDK (.NET 11 SDK on `dev-net11`); both can be installed side by side
 - `dotnet-ef` 10.x: `dotnet tool install --global dotnet-ef`
 - [Docker](https://www.docker.com/) (Docker Desktop on Windows/macOS): the tests run against a
   local `sqld` container, no Turso account needed.
@@ -152,6 +174,8 @@ On Windows, `test/run-local-tests.ps1` does all three steps and always tears the
 re-runs). If no server answers at `http://localhost:8080` (override with `TURSO_LOCAL_URL`), the
 integration and conformance tests are *skipped* with a message telling you to start it.
 
+**The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
+
 **Turso Cloud (release gate):**
 
 ```shell
@@ -174,7 +198,7 @@ release; for a protocol change, run it yourself or ask a maintainer to.
 
 ## Submitting a change
 
-1. Branch off `dev`.
+1. Branch off `dev` (or `dev-net11`, see [One line per .NET version](#one-line-per-net-version)).
 2. Keep the change scoped, prefer several small PRs over one large one.
 3. Add or update tests for the behavior you're changing; if you're adding LINQ/EF construct
    support, add a test that exercises it (it runs against the local `sqld` by default).
@@ -188,6 +212,29 @@ release; for a protocol change, run it yourself or ask a maintainer to.
    `.editorconfig`), so a new warning fails the build. Fix it, or suppress it narrowly with a comment
    that says why.
 7. Expect review feedback, PRs are merged once CI is green and a maintainer approves.
+
+## Release notes
+
+The notes of a GitHub Release are the `CHANGELOG.md` section of that version, followed by the list
+of pull requests and the compare link that GitHub generates. In the pull request that prepares a
+release (maintainers):
+
+1. Rename `[Unreleased]` to `## [<version>] - <date>` and open a new, empty `[Unreleased]` above it.
+2. At the bottom of the file, add the `[<version>]: .../compare/v<previous>...v<version>` link and
+   point `[Unreleased]` at `v<version>...HEAD`.
+3. Mark each top-level entry that breaks something with `**Breaking ...:**` and give its issue
+   number: the notes then open with a **Breaking changes** call-out.
+4. Preview the notes: `bash .github/scripts/release-notes.sh <version>`.
+
+The `Release` workflow runs the same script on the tag and stops before the cloud gate and before
+publishing when the section is missing or empty. To correct the notes of a published release (the
+second command adds the generated list again):
+
+```shell
+bash .github/scripts/release-notes.sh <version> > notes.md
+gh api "repos/{owner}/{repo}/releases/generate-notes" -f tag_name=v<version> --jq .body >> notes.md
+gh release edit v<version> --notes-file notes.md
+```
 
 ## AI-assisted contributions
 

@@ -8,6 +8,7 @@
 using EfTurso.Infrastructure;
 using EfTurso.Migrations.Internal;
 using EfTurso.Query.Internal;
+using EfTurso.Update.Internal;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -38,10 +39,11 @@ public static class TursoServiceCollectionExtensions
     /// <remarks>
     /// Mirrors <c>SqliteServiceCollectionExtensions.AddEntityFrameworkSqlite</c>:
     /// every Sqlite service (type mapping, SQL generation, query translation, migrations) is reused
-    /// as-is, and only the connection layer is replaced with Turso types:
+    /// as-is, and these are replaced with Turso types:
     /// <list type="bullet">
     /// <item><see cref="ITursoRelationalConnection"/> / <see cref="TursoRelationalConnection"/> instead of the Sqlite connection,</item>
     /// <item><see cref="TursoDatabaseCreator"/> instead of the Sqlite database creator,</item>
+    /// <item><see cref="TursoModificationCommandBatchFactory"/>, which sends several rows of <c>SaveChanges</c> per request,</item>
     /// <item><see cref="TursoOptionsExtension"/> as the provider identifier.</item>
     /// </list>
     /// </remarks>
@@ -57,7 +59,7 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IRelationalAnnotationProvider, SqliteAnnotationProvider>()
             .TryAdd<IModelValidator, SqliteModelValidator>()
             .TryAdd<IProviderConventionSetBuilder, SqliteConventionSetBuilder>()
-            .TryAdd<IModificationCommandBatchFactory, SqliteModificationCommandBatchFactory>()
+            .TryAdd<IModificationCommandBatchFactory, TursoModificationCommandBatchFactory>()
             .TryAdd<IModificationCommandFactory, SqliteModificationCommandFactory>()
             .TryAdd<IRelationalConnection>(p => p.GetRequiredService<ITursoRelationalConnection>())
             .TryAdd<IMigrationsSqlGenerator, SqliteMigrationsSqlGenerator>()

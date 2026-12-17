@@ -78,9 +78,24 @@ public sealed class HranaException : DbException
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>
-    /// Whether retrying the operation can succeed: true only for the HTTP statuses 408, 425, 429 and 5xx.
-    /// SQL errors reported by the server (<see cref="HranaCode"/>), authentication errors and malformed
-    /// requests are permanent.
+    /// Which statement of a batch failed, and how many the batch had; <see langword="null"/> for a single statement
+    /// and when the server rejected the batch as a whole. EF Core gets from it the entity that caused the error (#143).
     /// </summary>
-    public override bool IsTransient => StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
+    internal (int Index, int Count)? FailedStatement { get; init; }
+
+    /// <summary>
+    /// The server had already rolled back the open transaction when the request arrived, because it was idle for too
+    /// long (#162). Set by the client, which knows whether a transaction was open: the same code or status means
+    /// something else outside one.
+    /// </summary>
+    internal bool TransactionRolledBack { get; init; }
+
+    /// <summary>
+    /// Whether retrying the operation can succeed: true for the HTTP statuses 408, 425, 429 and 5xx, and for a
+    /// transaction that the server rolled back because it was idle for too long (more than 10 seconds between two
+    /// requests on Turso Cloud), which has to run again from the start. Any other SQL error reported by the server
+    /// (<see cref="HranaCode"/>), authentication errors and malformed requests are permanent.
+    /// </summary>
+    public override bool IsTransient
+        => TransactionRolledBack || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
 }

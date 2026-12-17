@@ -14,7 +14,7 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
 
-> **Alpha:** this is an early alpha release (`0.0.7-alpha`). The API may change and it is not recommended for production yet. Feedback and bug reports are very welcome.
+> **Pre-release (`10.0.0-alpha.1`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until `10.0.0`, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
 
@@ -27,16 +27,19 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 - **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
 - **Light.** No native binaries to ship for the connection: everything goes over HTTPS to your Turso database.
 - **Reliable by construction.** LINQ translation, type mapping and migration SQL are inherited from the Sqlite provider, so they are the same battle-tested code paths. Only the connection layer is new.
-- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL.
+- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL. What works and what does not is listed on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
 
 ## Contents
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
+- [Known limits](#known-limits)
+- [Versioning](#versioning)
+- [Guide](#guide)
 - [Requirements](#requirements)
+- [LINQ and EF Core compatibility](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md)
 - [Architecture](#architecture)
 - [Project Structure](#project-structure)
-- [Branch Flow](#branch-flow)
 - [Resources](#resources)
 - [Contributing](#contributing)
 
@@ -46,49 +49,96 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 dotnet add package EfTurso --prerelease
 ```
 
-Every published version is currently an alpha, so `--prerelease` (or an explicit `--version 0.0.7-alpha`) is required.
+Every published version is currently a pre-release, so `--prerelease` (or an explicit `--version 10.0.0-alpha.1`) is required. See [Versioning](#versioning) for what that means.
+
+You need a Turso database and a token for it. With the [Turso CLI](https://docs.turso.tech/cli/introduction):
+
+```shell
+turso db create my-database
+turso db show my-database --url          # https://my-database-<organization>.turso.io
+turso db tokens create my-database       # the auth token
+```
+
+To try the provider without an account, any `libsql-server` (`sqld`) works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick Start
 
+A complete program: it creates the tables, saves a user with a related row, and reads it back with `Include`. It uses two environment variables for the database URL and the token, so no secret ends up in the code.
+
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using EfTurso;
 
-var optionsBuilder = new DbContextOptionsBuilder<BlogDbContext>();
-optionsBuilder.UseTurso("Server=https://<database>-<organization>.turso.io;Token=<auth-token>");
+// https://<database>-<organization>.turso.io and its auth token.
+var url = Environment.GetEnvironmentVariable("TURSO_URL")!;
+var token = Environment.GetEnvironmentVariable("TURSO_TOKEN")!;
 
-using var db = new BlogDbContext(optionsBuilder.Options);
+var options = new DbContextOptionsBuilder<BlogDbContext>()
+    .UseTurso($"Server={url};Token={token}")
+    .Options;
+
+await using var db = new BlogDbContext(options);
 await db.Database.EnsureCreatedAsync();
 
-var user = await db.Users
-    .Include(u => u.UserDetail)
-    .FirstOrDefaultAsync(u => u.Id == 1);
+db.Users.Add(new User { Name = "Ada", Detail = new UserDetail { Bio = "Wrote the first program." } });
+await db.SaveChangesAsync();
 
-Console.WriteLine(user?.Name ?? "Not found");
+var ada = await db.Users
+    .Include(u => u.Detail)
+    .FirstAsync(u => u.Name == "Ada");
 
-public class BlogDbContext : DbContext
+Console.WriteLine($"{ada.Name}: {ada.Detail?.Bio}");   // Ada: Wrote the first program.
+
+public class User
 {
-    public BlogDbContext(DbContextOptions<BlogDbContext> options) : base(options) { }
-    public DbSet<User> Users => Set<User>();
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public UserDetail? Detail { get; set; }
+}
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<User>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-            entity.HasOne(e => e.UserDetail)
-                  .WithOne(e => e.User)
-                  .HasForeignKey<UserDetail>(e => e.UserId);
-        });
-    }
+public class UserDetail
+{
+    public int Id { get; set; }
+    public string Bio { get; set; } = "";
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+}
+
+public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
 }
 ```
 
-The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value.
+`UseTurso` is in the `Microsoft.EntityFrameworkCore` namespace, so that one `using` is enough. `EnsureCreatedAsync` is fine for a first try; for a real application use [migrations](https://learn.microsoft.com/ef/core/managing-schemas/migrations/) (`dotnet ef migrations add`, then `Database.MigrateAsync()`, see [Migration lock](#migration-lock)). What to expect from queries and what is not translated is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
+
+## Known limits
+
+The limits come from SQLite (EfTurso inherits its query translation) and from talking to a remote server. The full list, by area and checked against the conformance suite, is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). The ones that matter most:
+
+- **No `APPLY`.** A correlated collection or a `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` fails with `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite it with a `Join`, or load in two queries.
+- **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. See [Decimal precision](#decimal-precision).
+- **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
+- **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Turso Cloud rolls back a transaction that sends nothing for more than 10 seconds. Keep transactions short (see [Transactions and savepoints](#transactions-and-savepoints)).
+- **Prefer the async API.** The synchronous methods send a real synchronous request, but the calling thread is held for the whole round trip to the server.
+- **EF Core 10.0.x only.** The provider uses internals of the Sqlite provider, so it is limited to the range `[10.0.10, 10.1.0)`.
+
+## Versioning
+
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until `10.0.0`, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need `--prerelease` (or an explicit `--version`).
+
+The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` will be for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
+
+## Guide
+
+Settings and behavior you will want to know about once the first program runs.
+
+### Connection string
+
+The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)).
 
 ### Migration lock
 
-`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs (measured on Turso Cloud, #95: a write from a second connection waits for an open write transaction, so a heartbeat on a second connection could not renew it; the timeout is the only protection), so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first.
+`Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs (measured on Turso Cloud, #95: a write from a second connection waits for an open write transaction, so a heartbeat on a second connection could not renew it; the timeout is the only protection), so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first. A single statement that takes longer than the command timeout (100 seconds by default) also needs a longer `CommandTimeout`.
 
 A migrator that cannot get the lock gives up after 15 minutes with a `TimeoutException` (it used to retry for ever). The message says what holds the lock and how to release it by deleting the row of `__EFMigrationsLock`. Change the limit with `MigrationsLockWaitTimeout` (`Timeout.InfiniteTimeSpan` waits for ever); to outwait a crashed migrator, keep it longer than `MigrationsLockTimeout`:
 
@@ -107,6 +157,7 @@ Retries are **off by default**. Turn them on with `UseTurso(..., o => o.EnableRe
 | Network failures: DNS, connection refused or reset, TLS (`HttpRequestException`, `SocketException`) | SQL errors: syntax, constraint violations, missing tables (`HranaException` without an HTTP status) |
 | Timeouts (`TimeoutException`, the command timeout, the connect timeout) | Authentication and request errors: HTTP 400, 401, 403, 404 |
 | HTTP 408, 425, 429 and 5xx | Cancellation by your token or `DbCommand.Cancel()` (`OperationCanceledException`) |
+| A transaction that Turso Cloud rolled back because it was idle for too long | |
 
 Each retry starts on a fresh server stream. EF retries the **whole unit of work**, so a transaction you open yourself has to go inside the strategy, as with any EF provider; the failed attempt's transaction is never committed, so its writes are not kept:
 
@@ -120,9 +171,36 @@ await strategy.ExecuteAsync(async () =>
 });
 ```
 
+**Seeding and retries.** `Migrate()` / `MigrateAsync()` run the `UseSeeding` / `UseAsyncSeeding` delegates inside the retry strategy, so after a transient failure the delegate runs again on the same context, which still tracks the entities of the failed attempt. That attempt can then fail with `DbUpdateException` or write a row twice, even if it checks first whether the row is there. Start the delegate with `context.ChangeTracker.Clear()`:
+
+```csharp
+options.UseSeeding((context, _) =>
+{
+    context.ChangeTracker.Clear();
+    if (!context.Set<Blog>().Any(b => b.Name == "default"))
+    {
+        context.Add(new Blog { Name = "default" });
+        context.SaveChanges();
+    }
+});
+```
+
+With retries on, `EnsureCreated()` / `EnsureCreatedAsync()` with a seeding delegate throws `InvalidOperationException`, because EF Core 10 opens its transaction outside the strategy. Run it inside the strategy, `db.Database.CreateExecutionStrategy().Execute(() => db.Database.EnsureCreated())`, and keep the `Clear()` above.
+
 One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
 
 Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
+
+### Saving many rows
+
+`SaveChanges` sends up to **500 rows in one request**, and the `COMMIT` in a second one. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
+
+- `UseTurso(..., o => o.MaxBatchSize(n))` changes the number of rows per request; `MaxBatchSize(1)` sends one at a time. More than 500 gained nothing when measured.
+- A request is also closed when its values reach 4 MiB, so rows with large texts or BLOBs travel in smaller groups.
+- The command timeout applies to each request, so to all the rows in it.
+- If a row violates a constraint, `DbUpdateException.Entries` holds the entity of that row. Nothing of that `SaveChanges` is kept.
+- All the rows of a request run before EF Core checks for concurrency conflicts. So if one row has a conflict and a later one violates a constraint, you get the `DbUpdateException` of the constraint, not a `DbUpdateConcurrencyException`. With `AutoTransactionBehavior.Never` the rows after the conflict stay saved.
+- For EF Core a request is one `DbCommand`: it is logged once, and a command interceptor sees it once. An interceptor that replaces the command with one of another type needs `MaxBatchSize(1)`.
 
 ### Using your own HttpClient
 
@@ -160,6 +238,13 @@ Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web 
 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
 
+If the server closes the stream while the transaction is open, the transaction is lost. The statement that finds out throws a `HranaException`, and the following ones, `Commit` included, throw an `InvalidOperationException` instead of running outside the transaction. Roll back or dispose the transaction (no request is sent), then run it again from the start. `TursoRetryingExecutionStrategy` does not retry this error, except when the server says that the transaction was idle for too long (below).
+
+**Limits of Turso Cloud on a transaction.** The [Turso reference](https://docs.turso.tech/sdk/http/reference) gives two. This is what they do in practice, measured on one Turso Cloud database in December 2026 (#162):
+
+- **10 seconds without a request.** A pause of 9 seconds between two statements was fine; after 11 seconds the transaction had been rolled back. The next statement, or the `COMMIT`, throws a `HranaException` (`SQLITE_BUSY`, "the stream was idle for too long", or HTTP 404, "stream not found", after a longer pause) and nothing of the transaction is kept. Its `IsTransient` is `true`, so with `EnableRetryOnFailure` a transaction that runs inside the execution strategy starts again; one that always pauses for too long fails every time, until the retries run out. Do no slow work (calls to other services, long computations, waiting for a user) between the statements of a transaction. The time a statement takes does not count: single statements of 12 to 28 seconds, a `CREATE INDEX` included, completed.
+- **5 seconds for the whole transaction.** It was not enforced: transactions of up to 60 seconds committed, and so did one of 45 seconds while another connection was waiting to write. Do not rely on it, because Turso documents the limit and the other writers wait the whole time. Split large data migrations.
+
 `BeginTransaction` sends nothing: the `BEGIN` goes to the server at the head of the first request of the transaction, in the same HTTP call, which saves one round trip per transaction. A transaction in which no statement runs costs no request at all, neither to begin nor to commit, roll back or dispose. The consequence is that a problem with the server (unreachable, wrong token) is reported by the first statement and not by `BeginTransaction`. On Turso Cloud a transaction with one `INSERT` took about 1.9 round trips instead of 2.6 (measured by the `#43 benchmark` of the cloud gate). The `COMMIT` still needs its own request: when it is sent the provider cannot know that it follows the last statement, and holding the last statement back to send the two together would delay its result and its error.
 
 ### Using the ADO.NET provider directly
@@ -177,7 +262,7 @@ A transaction runs on one Hrana stream; a command on a connection with a pending
 
 ### Decimal precision
 
-SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
+SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits; the result is read back as a `decimal` with 15 significant digits, on .NET 10 and on .NET 11 alike. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
 
 Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (constant, parameter or column) is evaluated on doubles too: the other side is cast to REAL. Because it compares doubles, an exact match can still fail on a result that is not exactly representable (for example `a / 3m == 0.3333333333333333m`); compare with a range (`>=` / `<=`) when you need tolerance.
 
@@ -185,20 +270,14 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 - .NET 10
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
+- `EfTurso` and `EfTurso.Data` at the same version. Installing `EfTurso` brings the right `EfTurso.Data`; if your project also references `EfTurso.Data` directly, update the two together. NuGet refuses an older `EfTurso.Data` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
 > **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` is true only for the statuses 408, 425, 429 and 5xx. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
-> **Environment:** at runtime this project targets **Turso Cloud only**. The test suite has two tiers:
->
-> - **Local (default):** unit, provider and conformance tests run against a local `sqld` container (`docker compose up -d --wait`, or `test/run-local-tests.ps1`). No account or token needed. CI runs this tier on every push and pull request.
-> - **Turso Cloud (release gate):** a lite suite (unit and provider tests plus the functional tests tagged `CloudSmoke`, a few minutes) runs against a real Turso Cloud database on pushes to `rc/**` and before every NuGet publish. The full suite against the cloud takes about half an hour; run it on demand (`Cloud tests` workflow, `suite: full`) or with `TURSO_TEST_TARGET=cloud` / `test/protocol/run-cloud-tests.ps1`, which reads credentials from `test/protocol/.env` and never leaves them set in your shell.
->
-> The test projects share one database and must run one after the other (`dotnet test <project>` per project, as `test/run-local-tests.ps1` and the workflows do), not in parallel through the solution file.
->
-> A green local run is necessary but not sufficient: Turso Cloud sits behind an edge/proxy, so it is verified separately before any alpha, beta or release is published.
+> **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](CONTRIBUTING.md#running-the-tests).
 
 ## Architecture
 
@@ -224,14 +303,6 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   EfTurso.FunctionalTests/
 ```
 
-## Branch Flow
-
-- `master`: production/stable, the default branch.
-- `rc/alpha`: release candidate (alpha line).
-- `dev`: integration and development. New work lands here first.
-
-Flow: `dev` → `rc/alpha` → `master`.
-
 ## Resources
 
 - [Turso Documentation](https://docs.turso.tech)
@@ -239,7 +310,7 @@ Flow: `dev` → `rc/alpha` → `master`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope and the contribution workflow.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope, the branch flow and the contribution workflow. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, use the private channel in [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 

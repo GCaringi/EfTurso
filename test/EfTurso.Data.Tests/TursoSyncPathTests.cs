@@ -19,6 +19,9 @@ public sealed class TursoSyncPathTests : IDisposable
     // How long the server takes to answer each request.
     private TimeSpan _delay = TimeSpan.Zero;
 
+    // What the server answers to each request.
+    private string _answer = OneResult;
+
     private string? _lastAuthorization;
 
     public TursoSyncPathTests()
@@ -81,7 +84,7 @@ public sealed class TursoSyncPathTests : IDisposable
                 Thread.Sleep(_delay);
             }
 
-            var bytes = Encoding.UTF8.GetBytes(OneResult);
+            var bytes = Encoding.UTF8.GetBytes(_answer);
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = bytes.Length;
             context.Response.OutputStream.Write(bytes);
@@ -236,5 +239,22 @@ public sealed class TursoSyncPathTests : IDisposable
         var ex = Assert.Throws<HranaException>(() => Scalar(connection));
 
         Assert.Contains("MaxResponseSize", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_stream_closed_inside_a_transaction_is_reported_on_the_synchronous_path()
+    {
+        // The answer to BEGIN + INSERT, with no baton: the server closed the stream (#160).
+        const string exec = "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[],\"rows\":[],\"affected_row_count\":1,\"last_insert_rowid\":null}}}";
+        _answer = "{\"baton\":null,\"results\":[" + exec + "," + exec + "]}";
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = (TursoTransaction)transaction;
+        command.CommandText = "INSERT INTO t VALUES (1)";
+
+        Assert.Throws<HranaException>(() => command.ExecuteNonQuery());
+        Assert.Throws<InvalidOperationException>(() => command.ExecuteNonQuery());
+        Assert.Equal(1, _requests);
     }
 }
