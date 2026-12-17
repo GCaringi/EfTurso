@@ -1,3 +1,5 @@
+# GitHub reads this file from the default branch (master) only: a change takes effect when it gets there.
+# There is no entry for dev-net11, which receives these updates with the merges from dev.
 version: 2
 
 updates:
@@ -11,9 +13,8 @@ updates:
     ignore:
       # The provider reuses internal types of Microsoft.EntityFrameworkCore.Sqlite, so the EF Core version is a
       # range (EfCoreVersion in src/EfTurso/EfTurso.csproj) that is raised by hand, and the weekly
-      # "EF Core latest patch" workflow checks the newest patch. Dependabot must not move it.
+      # "EF Core latest patch" workflow checks the newest patch. Dependabot must not move it, not even to a patch.
       - dependency-name: "Microsoft.EntityFrameworkCore*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       test-tooling:
         patterns:
