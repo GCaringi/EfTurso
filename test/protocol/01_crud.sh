@@ -2,7 +2,7 @@
 # ============================================================
 # 01 — CRUD round-trip (Fase 0 DoD)
 #
-# CREATE TABLE -> INSERT -> SELECT -> DROP, all over /v2/pipeline.
+# CREATE TABLE -> INSERT -> SELECT -> DROP, all over /v3/pipeline.
 #
 # EXPECT:
 #   Wire shape (verified): results[0] = { "type":"ok", "response":{ "type":"execute", "result":{...} } }

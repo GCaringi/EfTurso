@@ -6,8 +6,9 @@ namespace EfTurso.Data.Tests;
 
 /// <summary>
 /// A response without a baton means that the server closed the stream. Inside a transaction the transaction is gone
-/// with it, so nothing more may run: the next request would open a new stream, in autocommit mode (#160). The truly
-/// synchronous path has its own test in <see cref="TursoSyncPathTests" />.
+/// with it, so nothing more may run: the next request would open a new stream, in autocommit mode (#160). The same
+/// holds when the stream is alive but the server answers that no transaction is open on it (#149). The truly
+/// synchronous path has its own tests in <see cref="TursoSyncPathTests" />.
 /// </summary>
 public class TursoLostStreamTests
 {
@@ -15,13 +16,19 @@ public class TursoLostStreamTests
     private const string Exec = "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":" + StepResult + "}}";
     private const string Closed = "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}";
 
-    /// <summary>A server that closes the stream (null baton) with the answer to the chosen request.</summary>
+    /// <summary>A server that loses the transaction with the answer to the chosen request, in one of several ways.</summary>
     private sealed class FakeServer : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
 
         // The answer to this request (1-based) carries no baton.
         public int LosesStreamAt { get; init; }
+
+        // From this request (1-based) on the stream is alive, with a baton, but no transaction is open on it.
+        public int AutocommitFrom { get; init; } = int.MaxValue;
+
+        // The whole answer to get_autocommit, instead of one that follows AutocommitFrom. Empty for no answer at all.
+        public string? AutocommitAnswer { get; init; }
 
         // This statement fails with ErrorCode.
         public string? FailingSql { get; init; }
@@ -37,12 +44,14 @@ public class TursoLostStreamTests
         private HttpResponseMessage Answer(string json)
         {
             var requests = JsonNode.Parse(json)!["requests"]!.AsArray();
+            var number = Requests.Count + 1;
             var results = requests.Select(r => r!["type"]!.GetValue<string>() switch
             {
                 "execute" => Sql(r) == FailingSql ? Error(Sql(r)) : Exec,
                 "batch" => Batch(r["batch"]!["steps"]!.AsArray()),
+                "get_autocommit" => AutocommitAnswer ?? Autocommit(number >= AutocommitFrom ? "true" : "false"),
                 _ => Closed,
-            });
+            }).Where(r => r.Length > 0).ToList();
             Requests.Add(string.Join(" | ", requests.Select(r => r!["stmt"] is null ? r["type"]!.GetValue<string>() : Sql(r))));
 
             if (Requests.Count == NotFoundAt)
@@ -55,6 +64,9 @@ public class TursoLostStreamTests
             var body = $"{{\"baton\":{baton},\"base_url\":null,\"results\":[{string.Join(",", results)}]}}";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
+
+        public static string Autocommit(string value)
+            => $"{{\"type\":\"ok\",\"response\":{{\"type\":\"get_autocommit\",\"is_autocommit\":{value}}}}}";
 
         private static string Sql(JsonNode request) => request["stmt"]!["sql"]!.GetValue<string>();
 
@@ -142,7 +154,7 @@ public class TursoLostStreamTests
         Assert.Null(connection.CurrentTransaction);
 
         Run(connection, null, "INSERT 2");
-        Assert.Equal(["BEGIN | INSERT 1", "INSERT 2 | close"], server.Requests);
+        Assert.Equal(["BEGIN | INSERT 1 | get_autocommit", "INSERT 2 | close"], server.Requests);
     }
 
     [Fact]
@@ -194,7 +206,7 @@ public class TursoLostStreamTests
         Assert.Equal("SQLITE_CONSTRAINT", ex.HranaCode);
 
         transaction.Rollback(); // the server has nothing left to undo: no request on a new stream
-        Assert.Equal(["BEGIN | INSERT 1", "COMMIT"], server.Requests);
+        Assert.Equal(["BEGIN | INSERT 1 | get_autocommit", "COMMIT"], server.Requests);
     }
 
     [Theory]
@@ -316,6 +328,96 @@ public class TursoLostStreamTests
         using var transaction = firstOfTransaction ? (TursoTransaction)connection.BeginTransaction() : null;
 
         Assert.False(Assert.Throws<HranaException>(() => Run(connection, transaction, "INSERT 1")).IsTransient);
+    }
+
+    [Theory]
+    [InlineData(1)] // the request that carries the BEGIN
+    [InlineData(2)] // in the middle
+    public async Task A_transaction_gone_from_a_live_stream_is_reported_and_nothing_more_runs(int autocommitFrom)
+    {
+        var server = new FakeServer { AutocommitFrom = autocommitFrom };
+        await using var connection = Open(server);
+        await using var transaction = (TursoTransaction)await connection.BeginTransactionAsync();
+        for (var i = 1; i < autocommitFrom; i++)
+        {
+            Run(connection, transaction, "INSERT " + i);
+        }
+
+        await using var command = Command(connection, transaction, "INSERT lost");
+        var ex = await Assert.ThrowsAsync<HranaException>(() => command.ExecuteNonQueryAsync());
+        Assert.Contains("no longer has the transaction open", ex.Message, StringComparison.Ordinal);
+
+        // The statement may have been saved outside the transaction: running everything again is not safe.
+        Assert.False(ex.IsTransient);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteNonQueryAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.CommitAsync());
+        Assert.Equal(autocommitFrom, server.Requests.Count);
+
+        // The rollback needs no request, and the connection works again, on a new stream.
+        await transaction.RollbackAsync();
+        Run(connection, null, "INSERT after");
+        Assert.Equal("INSERT after | close", server.Requests[^1]);
+    }
+
+    [Fact]
+    public void An_error_that_rolled_the_transaction_back_is_reported_first()
+    {
+        // What INSERT OR ROLLBACK does on a conflict: the stream goes on, without the transaction.
+        var server = new FakeServer { AutocommitFrom = 2, FailingSql = "INSERT 2" };
+        using var connection = Open(server);
+        using var transaction = (TursoTransaction)connection.BeginTransaction();
+        Run(connection, transaction, "INSERT 1");
+
+        var ex = Assert.Throws<HranaException>(() => Run(connection, transaction, "INSERT 2"));
+        Assert.Equal("SQLITE_CONSTRAINT", ex.HranaCode);
+        Assert.Throws<InvalidOperationException>(() => Run(connection, transaction, "INSERT 3"));
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Fact]
+    public void An_error_that_leaves_the_transaction_open_does_not_stop_it()
+    {
+        var server = new FakeServer { FailingSql = "INSERT 2" };
+        using var connection = Open(server);
+        using var transaction = (TursoTransaction)connection.BeginTransaction();
+        Run(connection, transaction, "INSERT 1");
+        Assert.Throws<HranaException>(() => Run(connection, transaction, "INSERT 2"));
+
+        Run(connection, transaction, "INSERT 3");
+        transaction.Commit();
+
+        Assert.Equal(["INSERT 3 | get_autocommit", "COMMIT"], server.Requests[^2..]);
+    }
+
+    [Fact]
+    public void A_batch_reports_a_transaction_gone_from_a_live_stream_too()
+    {
+        var server = new FakeServer { AutocommitFrom = 1 };
+        using var connection = Open(server);
+        using var transaction = (TursoTransaction)connection.BeginTransaction();
+        using var batch = connection.CreateBatch();
+        batch.Transaction = transaction;
+        batch.BatchCommands.Add(new TursoBatchCommand("INSERT 1"));
+
+        Assert.Contains("no longer has the transaction open", Assert.Throws<HranaException>(() => batch.ExecuteNonQuery()).Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => Run(connection, transaction, "INSERT 2"));
+    }
+
+    [Theory]
+    [InlineData("")] // no answer
+    [InlineData("{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\"}}")]
+    [InlineData("{\"type\":\"ok\",\"response\":{\"type\":\"get_autocommit\",\"is_autocommit\":null}}")]
+    [InlineData("{\"type\":\"error\",\"error\":{\"message\":\"it failed\"}}")]
+    public void An_answer_that_does_not_confirm_the_transaction_stops_it(string answer)
+    {
+        var server = new FakeServer { AutocommitAnswer = answer };
+        using var connection = Open(server);
+        using var transaction = (TursoTransaction)connection.BeginTransaction();
+
+        Assert.Throws<HranaException>(() => Run(connection, transaction, "INSERT 1"));
+        Assert.Throws<InvalidOperationException>(() => Run(connection, transaction, "INSERT 2"));
+        Assert.Single(server.Requests);
     }
 
     [Fact]
