@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 The .NET 11 line. It also contains everything in 10.0.0-alpha.1, below.
 
 ### Documentation
+- README: the install command names the version instead of using `--prerelease` (#164). That option takes the highest version, so once the `11.x` packages are published it fails on .NET 10 with `NU1202`.
 - README: how to write a seeding delegate that is safe to run again when `EnableRetryOnFailure` is on. On EF Core 11 this covers `EnsureCreated` as well as `Migrate`.
 
 ### Changed
