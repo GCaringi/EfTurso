@@ -42,6 +42,19 @@ public class TursoMigrationLockTests
     private static IHistoryRepository History(LockContext context)
         => context.GetService<IHistoryRepository>();
 
+    // The wait is cancelled and has ended when this returns. One left behind would go on asking for the lock every
+    // second, and could take it from the next test.
+    private static async Task AssertLockIsNotTakenAsync(LockContext context)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var waiting = History(context).AcquireDatabaseLockAsync(cancellation.Token);
+        await Task.Delay(TimeSpan.FromSeconds(2.5));
+        await cancellation.CancelAsync();
+
+        // It was still waiting: no exception here would mean that it took the lock.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+    }
+
     [Fact]
     public void MigrationsLockTimeout_must_be_positive_and_is_stored()
     {
@@ -116,10 +129,7 @@ public class TursoMigrationLockTests
             context.Database.ExecuteSqlRaw("DELETE FROM \"__EFMigrationsLock\"");
             SetLockTimestamp(context, "9999-01-01T00:00:00.000Z");
 
-            var waiting = History(context).AcquireDatabaseLockAsync();
-            await Task.Delay(TimeSpan.FromSeconds(2.5));
-
-            Assert.False(waiting.IsCompleted);
+            await AssertLockIsNotTakenAsync(context);
         }
         finally
         {
@@ -154,10 +164,7 @@ public class TursoMigrationLockTests
         {
             await History(context).AcquireDatabaseLockAsync();
 
-            var waiting = History(context).AcquireDatabaseLockAsync();
-            await Task.Delay(TimeSpan.FromSeconds(2.5));
-
-            Assert.False(waiting.IsCompleted);
+            await AssertLockIsNotTakenAsync(context);
         }
         finally
         {
