@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Tests
+- A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
+
 ## [11.0.1-alpha] - 2026-12-17
 
 The same changes as 10.0.1-alpha, with no change made only for this line. The details are in [10.0.1-alpha](https://github.com/GCaringi/EfTurso/releases/tag/v10.0.1-alpha).
