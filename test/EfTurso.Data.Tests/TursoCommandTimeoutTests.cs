@@ -31,6 +31,7 @@ public class TursoCommandTimeoutTests
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly List<TcpClient> _clients = [];
+        private readonly TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public SilentServer()
         {
@@ -42,6 +43,7 @@ public class TursoCommandTimeoutTests
                     while (true)
                     {
                         _clients.Add(await _listener.AcceptTcpClientAsync());
+                        _connected.TrySetResult();
                     }
                 }
                 catch (Exception)
@@ -50,6 +52,9 @@ public class TursoCommandTimeoutTests
                 }
             });
         }
+
+        /// <summary>Completes when a command has reached the server, so it is running and can be cancelled.</summary>
+        public Task Connected => _connected.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         // A distinct port per server: the HTTP client is cached per URL.
         public string ConnectionString => $"Server=http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
@@ -170,10 +175,10 @@ public class TursoCommandTimeoutTests
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1";
-        command.CommandTimeout = 0; // no timeout: only Cancel() can end it
+        command.CommandTimeout = 60; // if Cancel() does not end it the test fails, instead of waiting forever
 
         var running = command.ExecuteScalarAsync();
-        await Task.Delay(300);
+        await server.Connected;
         command.Cancel();
 
         var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
@@ -188,10 +193,12 @@ public class TursoCommandTimeoutTests
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1";
-        command.CommandTimeout = 0;
+        command.CommandTimeout = 60; // as above
 
+        // Not a fixed delay: on a busy thread pool the command can start later than that, and Cancel() on a
+        // command that has not started does nothing.
         var running = Task.Run(() => command.ExecuteScalar());
-        await Task.Delay(300);
+        await server.Connected;
         command.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
