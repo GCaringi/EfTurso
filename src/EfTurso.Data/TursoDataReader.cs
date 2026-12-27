@@ -319,6 +319,11 @@ public sealed class TursoDataReader : DbDataReader
             return (T)(object)GetFloat(ordinal);
         }
 
+        if (typeof(T) == typeof(Half))
+        {
+            return (T)(object)(Half)GetDouble(ordinal);
+        }
+
         if (typeof(T) == typeof(Guid))
         {
             return (T)(object)GetGuid(ordinal);
@@ -436,6 +441,11 @@ public sealed class TursoDataReader : DbDataReader
         if (type == typeof(float))
         {
             return (T)(object)GetFloat(ordinal);
+        }
+
+        if (type == typeof(Half))
+        {
+            return (T)(object)(Half)GetDouble(ordinal);
         }
 
         if (type == typeof(Guid))
