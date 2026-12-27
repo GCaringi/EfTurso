@@ -336,7 +336,7 @@ public sealed class TursoCommand : DbCommand
                     $"Parameter '{parameter.ParameterName}' has direction {parameter.Direction}; only Input parameters are supported.");
             }
 
-            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), HranaHttpClient.EncodeValue(parameter.Value)));
+            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), TursoValueBinder.Bind(parameter.Value)));
         }
 
         return namedArgs;
