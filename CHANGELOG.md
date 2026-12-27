@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- `TursoConnection.CloseAsync` and `DisposeAsync` no longer block a thread (#146). When a transaction was left open they ask the server to close its stream, and they waited for the answer synchronously, for up to 2 seconds with a slow or unreachable server. The request is now awaited, with the same limit. `await using` and the asynchronous methods of EF Core use them, so nothing changes in your code. `Close` and `Dispose` behave as before.
 - Internal: clearing the stream before a retry waits for a request that is still running on the same connection (#147). The answer of that request could bring back the stream just cleared. No such case is known: a retry normally starts after the failed request has ended.
 
 ### Tests
