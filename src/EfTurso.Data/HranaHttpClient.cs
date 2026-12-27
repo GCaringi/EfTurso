@@ -21,7 +21,7 @@ namespace EfTurso.Data;
 /// There is no fallback to <c>/v2/pipeline</c> for a server without version 3 (#161): the check that a transaction is
 /// still open (#149) exists only in version 3, and a transaction must not lose it depending on the server.
 /// </summary>
-internal sealed class HranaHttpClient : IDisposable
+internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 {
     // One HttpClient per server (and connection lifetime), shared by every connection to it. The token is NOT part of
     // the key: it is set on each request, so rotating tokens neither grows this dictionary nor keeps old secrets in
@@ -1390,12 +1390,7 @@ internal sealed class HranaHttpClient : IDisposable
             try
             {
                 using var cts = new CancellationTokenSource(CloseTimeout);
-                var request = new JsonObject
-                {
-                    ["baton"] = baton,
-                    ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
-                };
-                using var message = CreateMessage(Serialize(request));
+                using var message = CreateCloseMessage(baton);
 
                 // On the thread pool so a synchronization context of the caller cannot deadlock the wait.
                 Task.Run(async () =>
@@ -1408,10 +1403,68 @@ internal sealed class HranaHttpClient : IDisposable
                 _streamLock.Release();
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (IsIgnoredCloseFailure(ex))
         {
             // Best effort: the stream expires on the server anyway.
         }
+    }
+
+    // The asynchronous twin of CloseStreamBestEffort (#146): same request, time limit and ignored failures, but the
+    // caller's thread is free while the server answers.
+    private async Task CloseStreamBestEffortAsync()
+    {
+        var baton = _baton;
+        if (baton is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Zero timeout: it never waits, a request in flight only makes it skip the close.
+            if (!await _streamLock.WaitAsync(0).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            try
+            {
+                using var cts = new CancellationTokenSource(CloseTimeout);
+                using var message = CreateCloseMessage(baton);
+                using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _streamLock.Release();
+            }
+        }
+        catch (Exception ex) when (IsIgnoredCloseFailure(ex))
+        {
+            // Best effort: the stream expires on the server anyway.
+        }
+    }
+
+    private HttpRequestMessage CreateCloseMessage(string baton)
+        => CreateMessage(Serialize(new JsonObject
+        {
+            ["baton"] = baton,
+            ["requests"] = new JsonArray(new JsonObject { ["type"] = "close" }),
+        }));
+
+    private static bool IsIgnoredCloseFailure(Exception ex)
+        => ex is HttpRequestException or OperationCanceledException or ObjectDisposedException or InvalidOperationException;
+
+    /// <summary>Like <see cref="Dispose"/>, but awaits the <c>close</c> of an open stream instead of blocking the thread.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        // The same flag as Dispose: whichever runs first closes the stream, the other does nothing.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await CloseStreamBestEffortAsync().ConfigureAwait(false);
+        _baton = null; // without _streamLock, as in Dispose
     }
 
     public void Dispose()
