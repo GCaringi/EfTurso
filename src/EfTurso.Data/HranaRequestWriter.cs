@@ -1,0 +1,158 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace EfTurso.Data;
+
+/// <summary>
+/// The statements of one pipeline call: each one an <c>execute</c> request, or all of them the steps of one
+/// <c>batch</c> request that stops at the first failure (<paramref name="Chain"/>).
+/// </summary>
+internal readonly record struct HranaRequest(IReadOnlyList<HranaBatchStatement> Statements, bool Chain);
+
+/// <summary>The request the client adds after the statements.</summary>
+internal enum HranaTrailer
+{
+    None,
+
+    /// <summary>Closes the stream.</summary>
+    Close,
+
+    /// <summary>Asks whether the transaction is still open.</summary>
+    AutocommitCheck,
+}
+
+/// <summary>Writes the JSON body of the pipeline requests straight to UTF-8.</summary>
+internal static class HranaRequestWriter
+{
+    // The server reads the base64 of a BLOB only if it has no escape sequence (#182), and the default encoder writes "+"
+    // as \u002B. The relaxed one escapes only what JSON requires; it is called unsafe for JSON placed in an HTML page.
+    private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static readonly HranaBatchStatement Begin = new("BEGIN");
+
+    // Writing never awaits, so one writer per thread is enough.
+    [ThreadStatic]
+    private static Utf8JsonWriter? _writer;
+
+    /// <param name="baton">The stream to continue, or null for a new one.</param>
+    /// <param name="request">The statements of the caller.</param>
+    /// <param name="begin">Whether a <c>BEGIN</c> goes in front of them.</param>
+    /// <param name="trailer">What goes after them.</param>
+    public static byte[] Write(string? baton, HranaRequest request, bool begin, HranaTrailer trailer)
+    {
+        using var buffer = new PooledBuffer();
+        var writer = _writer ??= new Utf8JsonWriter(buffer, Options);
+        writer.Reset(buffer);
+        try
+        {
+            writer.WriteStartObject();
+            writer.WriteString("baton"u8, baton);
+            writer.WriteStartArray("requests"u8);
+            if (begin)
+            {
+                WriteExecute(writer, Begin);
+            }
+
+            if (request.Chain)
+            {
+                WriteChain(writer, request.Statements);
+            }
+            else
+            {
+                for (var i = 0; i < request.Statements.Count; i++)
+                {
+                    WriteExecute(writer, request.Statements[i]);
+                }
+            }
+
+            if (trailer != HranaTrailer.None)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, trailer == HranaTrailer.Close ? "close"u8 : "get_autocommit"u8);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.Flush();
+
+            // A copy of the exact size, not the pooled buffer: HttpClient, or a handler of the application, may still
+            // be reading the content after the call has ended (a timeout, an answer that comes before the whole request
+            // is sent), and a reused buffer would then send the data of another request.
+            return buffer.Written.ToArray();
+        }
+        finally
+        {
+            writer.Reset(); // after an error it still refers to the buffer, which goes back to the pool
+        }
+    }
+
+    /// <summary>The request that only closes a stream.</summary>
+    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], Chain: false), begin: false, HranaTrailer.Close);
+
+    private static void WriteExecute(Utf8JsonWriter writer, HranaBatchStatement statement)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("type"u8, "execute"u8);
+        WriteStatement(writer, statement);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteChain(Utf8JsonWriter writer, IReadOnlyList<HranaBatchStatement> statements)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("type"u8, "batch"u8);
+        writer.WriteStartObject("batch"u8);
+        writer.WriteStartArray("steps"u8);
+        for (var i = 0; i < statements.Count; i++)
+        {
+            writer.WriteStartObject();
+            if (i > 0)
+            {
+                writer.WriteStartObject("condition"u8);
+                writer.WriteString("type"u8, "ok"u8);
+                writer.WriteNumber("step"u8, i - 1);
+                writer.WriteEndObject();
+            }
+
+            WriteStatement(writer, statements[i]);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteStatement(Utf8JsonWriter writer, HranaBatchStatement statement)
+    {
+        writer.WriteStartObject("stmt"u8);
+        writer.WriteString("sql"u8, statement.Sql);
+        writer.WriteStartArray("args"u8);
+        if (statement.Args is { } args)
+        {
+            for (var i = 0; i < args.Count; i++)
+            {
+                args[i].WriteTo(writer);
+            }
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("named_args"u8);
+        if (statement.NamedArgs is { } namedArgs)
+        {
+            for (var i = 0; i < namedArgs.Count; i++)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name"u8, namedArgs[i].Name);
+                writer.WritePropertyName("value"u8);
+                namedArgs[i].Value.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+        }
+
+        writer.WriteEndArray();
+        writer.WriteBoolean("want_rows"u8, statement.WantRows);
+        writer.WriteEndObject();
+    }
+}

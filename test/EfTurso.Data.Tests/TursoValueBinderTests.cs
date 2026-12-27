@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using EfTurso.TestInfrastructure;
 
 namespace EfTurso.Data.Tests;
@@ -11,9 +13,20 @@ public class TursoValueBinderTests
 {
     private enum Color : short { Red = 1, Green = 7 }
 
+    private static JsonNode Written(object? value)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            TursoValueBinder.Bind(value).WriteTo(writer);
+        }
+
+        return JsonNode.Parse(stream.ToArray())!;
+    }
+
     private static (string Type, string? Value) Bind(object? value)
     {
-        var node = TursoValueBinder.Bind(value);
+        var node = Written(value);
         var type = node["type"]!.GetValue<string>();
         var text = type switch
         {
@@ -91,7 +104,7 @@ public class TursoValueBinderTests
                 continue;
             }
 
-            var sent = TursoValueBinder.Bind(value)["value"]!.GetValue<double>();
+            var sent = Written(value)["value"]!.GetValue<double>();
             using var reader = new TursoDataReader(["h"], ["REAL"], new IReadOnlyList<object?>[] { new object?[] { sent } });
             Assert.True(reader.Read());
             Assert.Equal((ushort)bits, BitConverter.HalfToUInt16Bits(reader.GetFieldValue<Half>(0)));

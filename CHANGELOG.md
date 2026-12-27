@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - Reading results costs less memory and time (#15): the answer of the server is parsed once, from the bytes received, instead of twice from a copy as text, and the values are decoded without a temporary text for each one. Measured without a network, on 10,000 rows of 10 columns (3.6 MB): 4.4 MB allocated instead of 25.7, and 12 ms instead of 27. The values and the errors are the same, and `MaxResponseSize` works as before.
+- Sending commands costs less memory and time (#23): the request is written straight to the bytes that are sent, instead of going through a tree of JSON objects and a text. Measured without a network, a batch of 1,000 commands with 5 parameters allocates 2.4 MB instead of 11.1, and a command with a BLOB of 1 MB 1.3 MB instead of 10.7. The server receives the same requests, byte for byte.
 
 ### Documentation
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
