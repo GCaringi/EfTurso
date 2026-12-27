@@ -33,6 +33,7 @@ internal static class TursoValueBinder
             Enum v => Integer(Convert.ToInt64(v, CultureInfo.InvariantCulture)),
             double v => Float(v),
             float v => Float(v),
+            Half v => Float((double)v),
             decimal v => Text(v.ToString(CultureInfo.InvariantCulture)),
             string v => Text(v),
             char v => Text(v.ToString()),

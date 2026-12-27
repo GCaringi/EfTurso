@@ -87,6 +87,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, enums | INTEGER | |
 | `ulong` | INTEGER | Values above `long.MaxValue` are stored as their two's complement. |
 | `double`, `float` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
+| `Half` | REAL | Entity properties, ADO.NET parameters and `GetFieldValue<Half>`. `NaN` and the infinities are stored as NULL. In a query, compare with a variable and not with a constant: EF Core writes the constant `(Half)0.1` as `0.099975586`, which is not the stored value, so `==` finds no row. The Sqlite provider of EF Core does the same. |
 | `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
 | `Guid` | TEXT | Upper case. |

@@ -42,9 +42,15 @@ public class TursoValueBinderTests
         { Color.Green, "integer", "7" },
         { 1.5d, "float", "1.5" },
         { 0.25f, "float", "0.25" },
+        { (Half)1.5, "float", "1.5" },
+        { Half.MaxValue, "float", "65504" },
+        { Half.MinValue, "float", "-65504" },
         { double.NaN, "null", null },
         { double.PositiveInfinity, "null", null },
         { float.NegativeInfinity, "null", null },
+        { Half.NaN, "null", null },
+        { Half.PositiveInfinity, "null", null },
+        { Half.NegativeInfinity, "null", null },
         { 12.3400m, "text", "12.3400" },
         { -0.5m, "text", "-0.5" },
         { "hello", "text", "hello" },
@@ -71,6 +77,25 @@ public class TursoValueBinderTests
         var ex = Assert.Throws<NotSupportedException>(() => TursoValueBinder.Bind(new Uri("http://localhost")));
         Assert.Contains("System.Uri", ex.Message, StringComparison.Ordinal);
         Assert.Throws<NotSupportedException>(() => TursoValueBinder.Bind(new object()));
+    }
+
+    // There are only 65536 values of Half, so all of them are checked: a double holds each finite one exactly.
+    [Fact]
+    public void Every_finite_Half_survives_the_conversion_to_REAL_and_back()
+    {
+        for (var bits = 0; bits <= ushort.MaxValue; bits++)
+        {
+            var value = BitConverter.UInt16BitsToHalf((ushort)bits);
+            if (!Half.IsFinite(value))
+            {
+                continue;
+            }
+
+            var sent = TursoValueBinder.Bind(value)["value"]!.GetValue<double>();
+            using var reader = new TursoDataReader(["h"], ["REAL"], new IReadOnlyList<object?>[] { new object?[] { sent } });
+            Assert.True(reader.Read());
+            Assert.Equal((ushort)bits, BitConverter.HalfToUInt16Bits(reader.GetFieldValue<Half>(0)));
+        }
     }
 
     // -- Round trip against the selected target (local sqld by default) ------------------------------
@@ -104,6 +129,30 @@ public class TursoValueBinderTests
         Assert.True(reader.Read());
         Assert.Equal(1L, reader.GetInt64(0));
         Assert.Equal(literal.StartsWith('\'') ? "text" : "integer", reader.GetString(1));
+    }
+
+    [TursoFact]
+    public void Half_values_round_trip_through_a_REAL_column()
+    {
+        Half[] values = [Half.MinValue, (Half)(-0.1), Half.Zero, Half.Epsilon, (Half)0.1, Half.One, Half.MaxValue];
+        using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        connection.Open();
+        foreach (var value in values)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT CAST(@p AS REAL), typeof(@p), NULL";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@p";
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+
+            using var reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(value, reader.GetFieldValue<Half>(0));
+            Assert.Equal(value, reader.GetFieldValue<Half?>(0));
+            Assert.Equal("real", reader.GetString(1));
+            Assert.Null(reader.GetFieldValue<Half?>(2));
+        }
     }
 
     [TursoFact]
