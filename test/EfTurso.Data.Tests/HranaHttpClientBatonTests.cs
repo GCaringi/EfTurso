@@ -87,4 +87,48 @@ public class HranaHttpClientBatonTests
 
         Assert.Equal<string?>([null, "b1", null], handler.BatonsSent);
     }
+
+    /// <summary>Holds the first request until the test releases it, then answers with a baton.</summary>
+    private sealed class HeldHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Received { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<string?> BatonsSent { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            BatonsSent.Add(JsonNode.Parse(body)!["baton"]?.GetValue<string>());
+            if (BatonsSent.Count > 1)
+            {
+                return Json(OkNoBaton);
+            }
+
+            Received.SetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return Json(OkWithBaton);
+        }
+    }
+
+    [Fact]
+    public async Task ResetStream_WaitsForTheRequestInFlight_AndDropsItsBaton()
+    {
+        var handler = new HeldHandler();
+        using var client = new HranaHttpClient(new HttpClient(handler) { BaseAddress = new Uri("https://db.example") });
+
+        var request = client.ExecuteStmtAsync("SELECT 1");
+        await handler.Received.Task;
+        var reset = Task.Run(client.ResetStream);
+
+        // Without the lock the reset ends here, and the answer that arrives later brings its baton back.
+        await Task.WhenAny(reset, Task.Delay(200));
+        Assert.False(reset.IsCompleted);
+
+        handler.Release.SetResult();
+        await request;
+        await reset;
+        await client.ExecuteStmtAsync("SELECT 1");
+
+        Assert.Equal<string?>([null, null], handler.BatonsSent);
+    }
 }
