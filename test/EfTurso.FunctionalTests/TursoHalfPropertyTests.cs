@@ -51,6 +51,7 @@ public class TursoHalfPropertyTests
             Assert.Equal([null, Half.Epsilon, Half.One], readings.Select(r => r.Optional));
 
             Assert.Equal(1, context.Readings.Single(r => r.Value == small).Id);
+            Assert.False(context.Readings.Any(r => r.Value == (Half)0.1)); // the limit of constants, documented in docs/COMPATIBILITY.md (#221)
             Assert.Equal(3, context.Readings.Single(r => r.Value > small).Id);
             Assert.Equal(Half.MaxValue, context.Readings.Max(r => r.Value));
 
