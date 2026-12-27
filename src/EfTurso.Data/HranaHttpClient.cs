@@ -1,8 +1,10 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -228,7 +230,9 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     }
 
     // Reads at most _maxResponseSize bytes: a faulty or malicious server cannot make the client allocate more.
-    private async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    // The body is not disposed when the read fails: a cancelled read might still be writing into the buffer, which then
+    // must not go back to the pool.
+    private async Task<HranaResponseBody> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.Content.Headers.ContentLength is { } declared && declared > _maxResponseSize)
         {
@@ -236,24 +240,28 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
+        var body = new HranaResponseBody();
         int read;
-        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        while ((read = await stream.ReadAsync(body.GetFreeSpace(), cancellationToken).ConfigureAwait(false)) > 0)
         {
-            if (buffer.Length + read > _maxResponseSize)
-            {
-                throw ResponseTooLarge();
-            }
-
-            buffer.Write(chunk, 0, read);
+            AcceptRead(body, read);
         }
 
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        return body;
+    }
+
+    private void AcceptRead(HranaResponseBody body, int read)
+    {
+        if (read > _maxResponseSize - body.Length)
+        {
+            throw ResponseTooLarge();
+        }
+
+        body.Advance(read);
     }
 
     // The synchronous twin of ReadBodyAsync, with the same size limit.
-    private string ReadBody(HttpResponseMessage response, CancellationToken cancellationToken)
+    private HranaResponseBody ReadBody(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.Content.Headers.ContentLength is { } declared && declared > _maxResponseSize)
         {
@@ -261,21 +269,15 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
 
         using var stream = response.Content.ReadAsStream(cancellationToken);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
+        var body = new HranaResponseBody();
         int read;
-        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        while ((read = stream.Read(body.GetFreeSpace().Span)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (buffer.Length + read > _maxResponseSize)
-            {
-                throw ResponseTooLarge();
-            }
-
-            buffer.Write(chunk, 0, read);
+            AcceptRead(body, read);
         }
 
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        return body;
     }
 
     private HranaException ResponseTooLarge()
@@ -562,8 +564,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
                 using var message = CreateMessage(json);
                 using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                 var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-                var loss = AcceptResponse(response, body, added, requests);
-                return new PipelineResponse(body, added, loss);
+                return AcceptResponse(response, body, added, requests);
             }
             catch
             {
@@ -589,8 +590,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
                 using var message = CreateMessage(json);
                 using var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 var body = ReadBody(response, cancellationToken);
-                var loss = AcceptResponse(response, body, added, requests);
-                return new PipelineResponse(body, added, loss);
+                return AcceptResponse(response, body, added, requests);
             }
             catch
             {
@@ -630,9 +630,15 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// The body of a pipeline answer, the requests the client added to it, and whether it shows that the open
-    /// transaction is gone: see <see cref="ThrowIfTransactionLost"/>.
+    /// transaction is gone: see <see cref="ThrowIfTransactionLost"/>. Whoever parses the results disposes it, which
+    /// releases the parsed document.
     /// </summary>
-    private readonly record struct PipelineResponse(string Body, AddedRequests Added, TransactionLoss Loss);
+    private readonly record struct PipelineResponse(HranaResponseBody Body, AddedRequests Added, TransactionLoss Loss) : IDisposable
+    {
+        public JsonElement Root => Body.Root;
+
+        public void Dispose() => Body.Dispose();
+    }
 
     // The request JSON: the BEGIN of a transaction that has not started on the server yet at the head, the close
     // request when no transaction needs the stream, and the current baton. Inside a transaction the last request asks
@@ -700,15 +706,30 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     }
 
     // Checks the status, keeps the baton of the response and, when the request began the transaction, checks that the
-    // BEGIN worked. Returns whether a transaction that should still be open is gone.
-    private TransactionLoss AcceptResponse(HttpResponseMessage response, string body, AddedRequests added, JsonArray requests)
+    // BEGIN worked. Takes over the body: it goes into the answer, or is released when the answer is refused.
+    private PipelineResponse AcceptResponse(HttpResponseMessage response, HranaResponseBody body, AddedRequests added, JsonArray requests)
+    {
+        try
+        {
+            return new PipelineResponse(body, added, CheckResponse(response, body, added, requests));
+        }
+        catch
+        {
+            body.Dispose();
+            throw;
+        }
+    }
+
+    // Returns whether a transaction that should still be open is gone.
+    private TransactionLoss CheckResponse(HttpResponseMessage response, HranaResponseBody body, AddedRequests added, JsonArray requests)
     {
         if (!response.IsSuccessStatusCode)
         {
+            var text = body.Text;
             throw new HranaException(
-                $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(body)}",
+                $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(text)}",
                 (int)response.StatusCode,
-                body,
+                text,
                 ReadRetryAfter(response.Headers.RetryAfter))
             {
                 // _baton is still the one that was sent: a 404 to it means that the server no longer knows the stream
@@ -720,19 +741,19 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         // The baton can change on every response while a stream stays open, and it becomes
         // null once the stream is closed (e.g. after COMMIT/ROLLBACK) - a response without
         // one counts as null too, so the next request opens a fresh stream.
-        using var doc = ParseDocument(body);
+        var root = ParseDocument(body);
         if (_baton is null)
         {
             _streamUri = null; // the request opened a new stream
         }
 
-        _baton = doc.RootElement.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
+        _baton = root.TryGetProperty("baton", out var baton) && baton.ValueKind == JsonValueKind.String
             ? baton.GetString()
             : null;
 
         // The next request would run in autocommit mode, on a new stream (#160) or on this one (#149), so the client
         // refuses to send it.
-        var loss = FindTransactionLoss(doc.RootElement, added, requests);
+        var loss = FindTransactionLoss(root, added, requests);
         if (loss != TransactionLoss.None)
         {
             _broken = true;
@@ -743,12 +764,12 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         {
             // The BEGIN reached the server whether it worked or not.
             _beginPending = false;
-            CheckDeferredBegin(doc.RootElement);
+            CheckDeferredBegin(root);
         }
 
-        if (_baton is not null && UpdateStreamUri(doc.RootElement) is { } problem)
+        if (_baton is not null && UpdateStreamUri(root) is { } problem)
         {
-            if (_keepStreamOpen && !TransactionEnded(doc.RootElement, requests))
+            if (_keepStreamOpen && !TransactionEnded(root, requests))
             {
                 throw Malformed("the base_url for the next requests of the transaction cannot be used. " + problem);
             }
@@ -979,7 +1000,6 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             ? new HranaException($"Malformed Hrana response: {detail}")
             : new HranaException($"Malformed Hrana response: {detail}", inner);
 
-    /// <summary>Parses a response body that must be a JSON object; anything else is a <see cref="HranaException"/>.</summary>
     // Retry-After is either a number of seconds or an HTTP date; a date in the past means "no wait".
     internal static TimeSpan? ReadRetryAfter(RetryConditionHeaderValue? header)
     {
@@ -992,25 +1012,20 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         return delay is { } d && d > TimeSpan.Zero ? d : null;
     }
 
-    private static JsonDocument ParseDocument(string json)
+    /// <summary>Parses a response body that must be a JSON object; anything else is a <see cref="HranaException"/>.</summary>
+    private static JsonElement ParseDocument(HranaResponseBody body)
     {
-        JsonDocument doc;
+        JsonElement root;
         try
         {
-            doc = JsonDocument.Parse(json);
+            root = body.Parse();
         }
         catch (JsonException ex)
         {
             throw Malformed("the body is not valid JSON.", ex);
         }
 
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            doc.Dispose();
-            throw Malformed("the body is not a JSON object.");
-        }
-
-        return doc;
+        return root.ValueKind == JsonValueKind.Object ? root : throw Malformed("the body is not a JSON object.");
     }
 
     /// <summary>
@@ -1041,12 +1056,12 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         => entry.ValueKind == JsonValueKind.Object
             && entry.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object
             && response.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
-            && type.GetString() == expectedType;
+            && type.ValueEquals(expectedType);
 
     private static HranaExecuteResult ParseExecuteResult(PipelineResponse response)
     {
-        using var doc = ParseDocument(response.Body);
-        var results = GetResults(doc.RootElement, expectedCount: 1, response.Added);
+        using var _ = response;
+        var results = GetResults(response.Root, expectedCount: 1, response.Added);
 
         var outcome = ParseResultEntry(results[response.Added.Skip]);
         if (outcome.IsError)
@@ -1060,8 +1075,8 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     private static List<HranaStatementOutcome> ParseBatchResult(PipelineResponse response, int expectedCount)
     {
-        using var doc = ParseDocument(response.Body);
-        var results = GetResults(doc.RootElement, expectedCount, response.Added);
+        using var _ = response;
+        var results = GetResults(response.Root, expectedCount, response.Added);
 
         var outcomes = new List<HranaStatementOutcome>(expectedCount);
         for (var i = 0; i < expectedCount; i++)
@@ -1151,18 +1166,21 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             }
         }
 
-        var rows = new List<IReadOnlyList<object?>>();
+        IReadOnlyList<object?>[] rows = [];
         if (result.TryGetProperty("rows", out var rowArray))
         {
-            foreach (var row in RequireArray(rowArray, "rows").EnumerateArray())
+            rows = new IReadOnlyList<object?>[RequireArray(rowArray, "rows").GetArrayLength()];
+            var rowIndex = 0;
+            foreach (var row in rowArray.EnumerateArray())
             {
-                var rowValues = RequireArray(row, "a row");
-                var values = new List<object?>(rowValues.GetArrayLength());
-                foreach (var value in rowValues.EnumerateArray())
+                var values = new object?[RequireArray(row, "a row").GetArrayLength()];
+                var column = 0;
+                foreach (var value in row.EnumerateArray())
                 {
-                    values.Add(DecodeValue(value));
+                    values[column++] = DecodeValue(value);
                 }
-                rows.Add(values);
+
+                rows[rowIndex++] = values;
             }
         }
 
@@ -1198,8 +1216,8 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// </summary>
     private static List<HranaExecuteResult> ParseChainResult(PipelineResponse pipeline, int stepCount)
     {
-        using var doc = ParseDocument(pipeline.Body);
-        var entry = GetResults(doc.RootElement, expectedCount: 1, pipeline.Added)[pipeline.Added.Skip];
+        using var _ = pipeline;
+        var entry = GetResults(pipeline.Root, expectedCount: 1, pipeline.Added)[pipeline.Added.Skip];
 
         if (entry.ValueKind != JsonValueKind.Object)
         {
@@ -1279,67 +1297,119 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             throw Malformed("a value is not a JSON object.");
         }
 
-        var type = value.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-        switch (type)
+        if (!value.TryGetProperty("type"u8, out var type) || type.ValueKind != JsonValueKind.String)
         {
-            case "null":
-                return DBNull.Value;
-
-            case "integer":
-                // Hrana sends integers as strings (they can exceed 2^53); a plain JSON number is accepted too.
-                if (value.TryGetProperty("value", out var integer))
-                {
-                    if (integer.ValueKind == JsonValueKind.String
-                        && long.TryParse(integer.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
-                    {
-                        return l;
-                    }
-
-                    if (integer.ValueKind == JsonValueKind.Number && integer.TryGetInt64(out l))
-                    {
-                        return l;
-                    }
-                }
-
-                throw Malformed("an integer value is missing or not an integer.");
-
-            case "float":
-                if (value.TryGetProperty("value", out var number) && number.ValueKind == JsonValueKind.Number)
-                {
-                    return number.GetDouble();
-                }
-
-                throw Malformed("a float value is missing or not a number.");
-
-            case "text":
-                if (value.TryGetProperty("value", out var text) && text.ValueKind == JsonValueKind.String)
-                {
-                    return text.GetString();
-                }
-
-                throw Malformed("a text value is missing or not a string.");
-
-            case "blob":
-                // Turso Cloud returns blobs as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes), while
-                // Convert.FromBase64String requires a multiple of 4. Re-pad before decoding; the
-                // server accepts padded input on the way in, so round-trips stay consistent.
-                if (value.TryGetProperty("base64", out var base64) && base64.ValueKind == JsonValueKind.String)
-                {
-                    try
-                    {
-                        return Convert.FromBase64String(PadBase64(base64.GetString()!));
-                    }
-                    catch (FormatException ex)
-                    {
-                        throw Malformed("a blob value is not valid base64.", ex);
-                    }
-                }
-
-                throw Malformed("a blob value is missing its base64 payload.");
-
-            default:
-                throw new HranaException($"Unknown Hrana value type: {type}");
+            throw new HranaException("Unknown Hrana value type: ");
         }
+
+        // The type is compared as UTF-8, without creating a string for every value of the result.
+        if (type.ValueEquals("null"u8))
+        {
+            return DBNull.Value;
+        }
+
+        if (type.ValueEquals("integer"u8))
+        {
+            return value.TryGetProperty("value"u8, out var integer) && TryReadInteger(integer, out var number)
+                ? number
+                : throw Malformed("an integer value is missing or not an integer.");
+        }
+
+        if (type.ValueEquals("text"u8))
+        {
+            return value.TryGetProperty("value"u8, out var text) && text.ValueKind == JsonValueKind.String
+                ? text.GetString()
+                : throw Malformed("a text value is missing or not a string.");
+        }
+
+        if (type.ValueEquals("float"u8))
+        {
+            return value.TryGetProperty("value"u8, out var real) && real.ValueKind == JsonValueKind.Number
+                ? real.GetDouble()
+                : throw Malformed("a float value is missing or not a number.");
+        }
+
+        if (type.ValueEquals("blob"u8))
+        {
+            return value.TryGetProperty("base64"u8, out var base64) && base64.ValueKind == JsonValueKind.String
+                ? ReadBlob(base64)
+                : throw Malformed("a blob value is missing its base64 payload.");
+        }
+
+        throw new HranaException($"Unknown Hrana value type: {type.GetString()}");
+    }
+
+    // Hrana sends integers as strings (they can exceed 2^53); a plain JSON number is accepted too.
+    private static bool TryReadInteger(JsonElement element, out long value)
+    {
+        value = 0;
+        return element.ValueKind switch
+        {
+            // The digits are read where they are. An escape sequence, which no server uses for a digit, needs the string.
+            JsonValueKind.String => long.TryParse(RawText(element), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                || long.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value),
+            JsonValueKind.Number => element.TryGetInt64(out value),
+            _ => false,
+        };
+    }
+
+    // The bytes of a JSON string between its quotes, with any escape sequence left as it is.
+    private static ReadOnlySpan<byte> RawText(JsonElement element) => JsonMarshal.GetRawUtf8Value(element)[1..^1];
+
+    // Turso Cloud returns blobs as UNPADDED base64 (e.g. "AQIDBA" for 4 bytes), while the decoders of .NET require a
+    // multiple of 4. The server accepts padded input on the way in, so round-trips stay consistent.
+    private static byte[] ReadBlob(JsonElement base64)
+    {
+        if (TryDecodeBase64(RawText(base64), out var bytes))
+        {
+            return bytes;
+        }
+
+        // Anything unusual (escape sequences, white space, invalid text) is left to the decoder of strings.
+        try
+        {
+            return Convert.FromBase64String(PadBase64(base64.GetString()!));
+        }
+        catch (FormatException ex)
+        {
+            throw Malformed("a blob value is not valid base64.", ex);
+        }
+    }
+
+    // Decodes base64, padded or not, straight into an array of the right size.
+    private static bool TryDecodeBase64(ReadOnlySpan<byte> text, out byte[] bytes)
+    {
+        bytes = [];
+        var unpadded = text.TrimEnd((byte)'=');
+        var padding = text.Length - unpadded.Length;
+        var tail = unpadded[(unpadded.Length - unpadded.Length % 4)..];
+        var head = unpadded[..^tail.Length];
+        if (tail.Length == 1 || padding > 2 || (padding > 0 && text.Length % 4 != 0))
+        {
+            return false;
+        }
+
+        var result = new byte[head.Length / 4 * 3 + (tail.IsEmpty ? 0 : tail.Length - 1)];
+        if (Base64.DecodeFromUtf8(head, result, out _, out var written) != OperationStatus.Done || written != head.Length / 4 * 3)
+        {
+            return false;
+        }
+
+        if (!tail.IsEmpty)
+        {
+            Span<byte> group = [(byte)'=', (byte)'=', (byte)'=', (byte)'='];
+            Span<byte> last = stackalloc byte[3];
+            tail.CopyTo(group);
+            if (Base64.DecodeFromUtf8(group, last, out _, out var count) != OperationStatus.Done || count != tail.Length - 1)
+            {
+                return false;
+            }
+
+            last[..count].CopyTo(result.AsSpan(written));
+        }
+
+        bytes = result;
+        return true;
     }
 
     /// <summary>Adds the '=' padding .NET's base64 decoder requires (no-op when already padded).</summary>
