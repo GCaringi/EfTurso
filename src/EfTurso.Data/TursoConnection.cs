@@ -183,6 +183,27 @@ public sealed class TursoConnection : DbConnection
         SetState(ConnectionState.Closed);
     }
 
+    /// <summary>
+    /// Closes the connection without blocking the thread. If a transaction was left open, the server is asked to drop
+    /// its stream and the answer is awaited for at most 2 seconds; a failure is ignored, because the server
+    /// discards an abandoned stream by itself. The connection is already closed when this method returns its task.
+    /// </summary>
+    public override async Task CloseAsync()
+    {
+        // Everything of this connection is cleared before the await: it can be opened again meanwhile, and what comes
+        // after the await must not touch the new client.
+        var client = _client;
+        CurrentTransaction = null;
+        _client = null;
+        _serverVersion = null;
+        SetState(ConnectionState.Closed);
+
+        if (client is not null)
+        {
+            await client.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
     // Moves to a new state and raises StateChange, as ADO.NET connections do. No event when nothing changes.
     private void SetState(ConnectionState newState)
     {
@@ -310,5 +331,14 @@ public sealed class TursoConnection : DbConnection
             Close();
         }
         base.Dispose(disposing);
+    }
+
+    /// <summary>Closes the connection like <see cref="CloseAsync"/>, then releases it.</summary>
+    public override async ValueTask DisposeAsync()
+    {
+        await CloseAsync().ConfigureAwait(false);
+
+        // Runs Dispose, which finds the connection closed and sends nothing.
+        await base.DisposeAsync().ConfigureAwait(false);
     }
 }
