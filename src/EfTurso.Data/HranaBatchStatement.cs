@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-
 namespace EfTurso.Data;
 
 /// <summary>
@@ -7,6 +5,6 @@ namespace EfTurso.Data;
 /// </summary>
 internal sealed record HranaBatchStatement(
     string Sql,
-    IReadOnlyList<JsonNode?>? Args = null,
+    IReadOnlyList<HranaValue>? Args = null,
     IReadOnlyList<NamedArg>? NamedArgs = null,
     bool WantRows = false);
