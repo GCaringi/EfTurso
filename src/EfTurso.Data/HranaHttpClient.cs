@@ -1353,8 +1353,20 @@ internal sealed class HranaHttpClient : IDisposable
     /// Clears the current stream baton so the next request opens a fresh Hrana session. Used by
     /// the EF Core retry strategy after a transient network failure: replaying a stale or closed
     /// baton on a retry could otherwise fail instead of recovering.
+    /// Waits for a request in flight: its response would otherwise bring back the baton cleared here.
     /// </summary>
-    internal void ResetStream() => _baton = null;
+    internal void ResetStream()
+    {
+        _streamLock.Wait();
+        try
+        {
+            _baton = null;
+        }
+        finally
+        {
+            _streamLock.Release();
+        }
+    }
 
     // Tells the server to drop the stream that is still open (a transaction nobody committed, or a stream a failed
     // request left behind), so it does not sit there until it expires. Never throws and never waits long: the
@@ -1411,6 +1423,9 @@ internal sealed class HranaHttpClient : IDisposable
         }
 
         CloseStreamBestEffort();
+
+        // Without _streamLock on purpose: a request in flight may hold it, and Dispose must not wait for it. A
+        // request made after this is refused (see _disposed).
         _baton = null;
 
         // Not disposing _streamLock here is deliberate: a PostPipelineAsync call may still be
