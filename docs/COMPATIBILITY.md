@@ -2,7 +2,7 @@
 
 What works with EfTurso, what does not, and why. Read this before you hit an exception.
 
-EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 10.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL.
+EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 10.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` constants](#float-constants).
 
 This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 22 November 2026 (0.0.7-alpha), **2243 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
@@ -86,7 +86,8 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, enums | INTEGER | |
 | `ulong` | INTEGER | Values above `long.MaxValue` are stored as their two's complement. |
-| `double`, `float` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
+| `double` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
+| `float` | REAL | As `double`. **Partial** for queries: a comparison with a constant can give wrong rows, see [`float` constants](#float-constants). |
 | `Half` | REAL | **Partial**: ADO.NET parameters and `GetFieldValue<Half>` only, with `NaN` and the infinities stored as NULL. EF Core 10 does not map entity properties of this type (EF Core 11 does): add a conversion, `HasConversion(v => (double)v, v => (Half)v)`. |
 | `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
@@ -94,6 +95,22 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. |
 | `byte[]` | BLOB | |
 | Any other CLR type | Not available | `The parameter value type '...' is not supported by the Turso provider.` Use a value converter. |
+
+### `float` constants
+
+SQLite has no single precision type: `SaveChanges` stores `0.1f` as the double `0.10000000149011612`. EF Core writes a `float` constant with the digits of a float, `0.1`, which is another double. The two are not equal, and no error tells you:
+
+```csharp
+context.Samples.Where(s => s.Value == 0.1f)                // wrong: finds no row
+context.Samples.Where(s => s.Value == value)               // right: a variable is sent as a parameter
+context.Samples.Where(s => s.Value == EF.Parameter(0.1f))  // right
+```
+
+- `!=`, `<=`, `>` and an inline list (`new[] { 0.1f, 0.3f }.Contains(s.Value)`) are affected too. Constants that are exact in binary, such as `0.5f`, are not.
+- `HasData` and `HasDefaultValue` store the constant, `0.1`. For those rows it is the other way round: the constant finds them, the variable does not.
+- A `double` property has none of this. For a `float`, compare with a range instead of `==` when the rows may come from both ways.
+
+This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotnet/efcore#39758](https://github.com/dotnet/efcore/issues/39758) reports the same difference for JSON columns.
 
 ## ADO.NET (`EfTurso.Data`)
 
