@@ -7,8 +7,10 @@ namespace EfTurso.FunctionalTests;
 /// <summary>
 /// Ordering by a decimal on a real server (#243). Decimals are stored as TEXT, so the values are chosen to come in
 /// another order when they are compared as text: 10.25 before 9.5, and -3 before -20.
+/// Tagged CloudSmoke because the fix relies on what the server can do, and sqld is not Turso Cloud.
 /// </summary>
 [Collection("Cloud")]
+[Trait("Category", "CloudSmoke")]
 public class TursoDecimalOrderingTests
 {
     private const string Table = "decimal_ordering_items";
