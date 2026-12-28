@@ -82,6 +82,8 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Area | Status | Notes |
 | --- | --- | --- |
 | `Database.Migrate()` / `MigrateAsync()`, `dotnet ef migrations`, `dotnet ef database update` | Supported | Design-time services included. |
+| `dotnet ef database update <name> --add` | **Partial** | Works for the first migration. With EF Core 11.0.1 the next ones create every table again and fail with `table "..." already exists`, with the Sqlite provider of EF Core too (README, "Migration commands"). |
+| `--connection` and `migrations remove --offline` | Supported | With a Turso connection string. `database drop` is refused, as `EnsureDeleted` is. |
 | `dotnet ef dbcontext scaffold` (database first) | Supported | Tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`, with the CLR types the Sqlite provider chooses. Not for a table with an index on an expression or a vector index: the command stops and names it (README, "Starting from an existing database"). |
 | Migration lock | Supported | One migrator at a time, with a configurable timeout (README, "Migration lock"). |
 | Operations SQLite cannot do in place (changing a column, dropping a column, adding a foreign key to an existing table) | Supported | EF rebuilds the table; checked against a real server, including that a failure half way is rolled back. |

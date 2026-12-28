@@ -34,9 +34,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
+- README, "Migration commands" (#166): what the new options of `dotnet ef` in EF Core 11 do with Turso, how the token is kept out of the output, the upgrade from EF Core 10, and a bug of `database update --add` in EF Core 11.0.1 with the way out.
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
+- `database update --add` and `database drop --connection` of EF Core 11 run against a real server, in the cloud gate too (#166).
 - The official EF Core suites for joins, aggregates and the translations of strings, `TimeOnly` and `byte[]` run too, with own tests for `FullJoin`, `MaxBy` and `MinBy` of EF Core 11 (#165).
 - The streaming test of the cloud gate no longer fails with "database is locked" when other tests write to the same database, and a new test pins that limit of a transaction that reads before it writes (#245).
 - `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).

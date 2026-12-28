@@ -151,6 +151,17 @@ dotnet ef dbcontext scaffold Name=ConnectionStrings:Turso EfTurso --output-dir M
 - To choose the CLR types, it reads up to 65,537 rows of each table, which count as rows read in your Turso plan. Use `--table` to limit it.
 - An index on an expression, a vector index included, cannot be scaffolded: the command stops and names it. Scaffold the other tables with `--table`.
 
+### Migration commands
+
+`dotnet ef migrations` and `dotnet ef database update` work as with any provider. What to know about the options that EF Core 11 adds:
+
+- **`--connection`** of `database update`, `migrations remove` and `database drop` takes a Turso connection string. The commands do not print the token, except with `--verbose`, which shows the whole command line: do not use the two together in a CI log.
+- **`dotnet ef database update <name> --add`** creates a migration and applies it in one step, but in EF Core 11.0.1 use it **only for the first migration** of a project. From the second one on it generates a migration that creates every table again, and applying it fails with `table "..." already exists`. It is a bug of EF Core and happens with its Sqlite provider too. The database is not changed. To recover, run `dotnet ef migrations remove --offline`, then `dotnet ef migrations add <name>` and `dotnet ef database update`.
+- **`dotnet ef migrations remove --offline`** does not contact the server, so it does not check whether the migration has been applied.
+- **`dotnet ef database drop`** is refused: delete a Turso Cloud database from the dashboard or the CLI.
+- **Coming from EF Core 10**, the migrations you have keep working on the same database. The model snapshot gets the new format, with the ID of the last migration, when you add the next one.
+- `Database.Migrate()` throws `InvalidOperationException` when the project has no migrations.
+
 ### Migration lock
 
 `Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs (measured on Turso Cloud, #95: a write from a second connection waits for an open write transaction, so a heartbeat on a second connection could not renew it; the timeout is the only protection), so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first. A single statement that takes longer than the command timeout (100 seconds by default) also needs a longer `CommandTimeout`.
