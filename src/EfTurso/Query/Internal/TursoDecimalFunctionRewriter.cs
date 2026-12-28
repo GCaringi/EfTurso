@@ -15,7 +15,8 @@ namespace EfTurso.Query.Internal;
 /// cannot exist on a remote Turso Cloud database (there is no hook to register user-defined functions),
 /// so they are rewritten here (decimals are stored as TEXT; casting to REAL restores numeric
 /// comparison and arithmetic). The aggregates <c>ef_sum</c>, <c>ef_avg</c>, <c>ef_min</c> and
-/// <c>ef_max</c> are written by <see cref="TursoQuerySqlGenerator" />.
+/// <c>ef_max</c> are written by <see cref="TursoQuerySqlGenerator" />. The collation <c>EF_DECIMAL</c>, which the
+/// SQLite provider puts on every decimal it orders by, is registered in the same way and is rewritten here too (#243).
 ///
 /// This is a single bottom-up pass over the whole query tree, run once by
 /// <see cref="TursoQueryTranslationPostprocessor" />: every node is visited once (linear cost), and
@@ -111,6 +112,10 @@ internal sealed class TursoDecimalFunctionRewriter(ISqlExpressionFactory factory
                 => Required(
                     factory.MakeUnary(ExpressionType.Negate, ToReal(a[0]), f.Type, f.TypeMapping, f),
                     "negation"),
+
+            // ORDER BY x COLLATE EF_DECIMAL  =>  ORDER BY CAST(x AS REAL)
+            CollateExpression { Collation: "EF_DECIMAL", Operand: var operand }
+                => _realArithmetic.Contains(operand) ? operand : ToReal(operand),
 
             _ => visited
         };

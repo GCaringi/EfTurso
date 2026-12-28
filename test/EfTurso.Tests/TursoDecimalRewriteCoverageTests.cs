@@ -42,7 +42,8 @@ public class TursoDecimalRewriteCoverageTests
     /// <summary>Every <c>ef_*</c> function the provider handles, either by rewriting it or in the SQL generator.</summary>
     private static readonly string[] HandledFunctions =
     [
-        "ef_add", "ef_avg", "ef_compare", "ef_divide", "ef_max", "ef_min", "ef_mod", "ef_multiply", "ef_negate", "ef_sum"
+        "ef_add", "ef_avg", "ef_compare", "ef_divide", "ef_max", "ef_min", "ef_mod", "ef_multiply", "ef_negate", "ef_sum",
+        "EF_DECIMAL" // a collation
     ];
 
     private static string Sql(Func<ShopContext, IQueryable> query)
@@ -51,8 +52,9 @@ public class TursoDecimalRewriteCoverageTests
         return query(context).ToQueryString();
     }
 
+    // Whatever the case: the collation of the Sqlite provider is EF_DECIMAL (#243).
     private static void AssertNoEfFunction(string sql)
-        => Assert.DoesNotContain("ef_", sql, StringComparison.Ordinal);
+        => Assert.DoesNotContain("ef_", sql, StringComparison.OrdinalIgnoreCase);
 
     [Fact]
     public void Equality_of_an_arithmetic_result_casts_the_other_side_to_real()
@@ -99,7 +101,7 @@ public class TursoDecimalRewriteCoverageTests
         {
             var text = reader.GetUserString(handle);
             // "ef_temp_" is a prefix of temporary table names, not a function.
-            if (text.StartsWith("ef_", StringComparison.Ordinal) && text != "ef_temp_" && !text.Contains(' ', StringComparison.Ordinal))
+            if (text.StartsWith("ef_", StringComparison.OrdinalIgnoreCase) && text != "ef_temp_" && !text.Contains(' ', StringComparison.Ordinal))
             {
                 names.Add(text);
             }
@@ -165,6 +167,35 @@ public class TursoDecimalRewriteCoverageTests
             .Where(g => g.Sum(i => i.Price) > 5m)
             .OrderBy(g => g.Average(i => i.Price))
             .Select(g => new { g.Key, Lo = g.Min(i => i.Price), Hi = g.Max(i => i.Quantity), Total = g.Sum(i => i.Price * i.Quantity) })));
+
+    [Fact]
+    public void Ordering_by_a_decimal_casts_it_to_real()
+    {
+        var sql = Sql(c => c.Items.OrderBy(i => i.Price).ThenByDescending(i => i.Discount));
+
+        AssertNoEfFunction(sql);
+        Assert.Contains("ORDER BY CAST(\"i\".\"Price\" AS REAL), CAST(\"i\".\"Discount\" AS REAL) DESC", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ordering_by_decimal_arithmetic_is_not_cast_twice()
+    {
+        var sql = Sql(c => c.Items.OrderBy(i => i.Price * i.Quantity));
+
+        AssertNoEfFunction(sql);
+        Assert.Contains("ORDER BY CAST(\"i\".\"Price\" AS REAL) * CAST(\"i\".\"Quantity\" AS REAL)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ordering_by_a_decimal_is_rewritten_in_every_position()
+    {
+        AssertNoEfFunction(Sql(c => c.Items.OrderBy(i => i.Price).Take(3).OrderBy(i => i.Id)));
+        AssertNoEfFunction(Sql(c => c.Items.Select(i => i.Lines.OrderByDescending(l => l.Amount).First().Id)));
+        AssertNoEfFunction(Sql(c => c.Items.Select(i => i.Lines.OrderBy(l => l.Amount).Take(2).ToList()))); // ROW_NUMBER
+        AssertNoEfFunction(Sql(c => c.Items.OrderBy(i => i.Lines.Max(l => l.Amount))));
+        AssertNoEfFunction(Sql(c => c.Items.Select(i => i.Price).Distinct().OrderBy(p => p)));
+        AssertNoEfFunction(Sql(c => c.Items.Include(i => i.Lines.OrderBy(l => l.Amount)).AsSplitQuery()));
+    }
 
     [Fact]
     public void The_rewrite_uses_REAL_casts_and_mod()
