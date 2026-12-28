@@ -35,6 +35,18 @@ public class TursoDataReaderMetadataTests
     }
 
     [Fact]
+    public void GetFieldType_WhenTheFirstValueIsNull_ReturnsObject()
+    {
+        using var reader = new TursoDataReader(
+            new[] { "a", "b" },
+            new string?[] { null, "INTEGER" },
+            new IReadOnlyList<object?>[] { new object?[] { DBNull.Value, DBNull.Value } });
+
+        Assert.Equal(typeof(object), reader.GetFieldType(0)); // unknown: not typeof(DBNull)
+        Assert.Equal(typeof(long), reader.GetFieldType(1));   // the declared type still wins
+    }
+
+    [Fact]
     public void GetFieldType_WithNoRows_ReturnsObjectInsteadOfThrowing()
     {
         using var reader = new TursoDataReader(

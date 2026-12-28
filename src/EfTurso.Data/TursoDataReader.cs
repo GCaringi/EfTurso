@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace EfTurso.Data;
@@ -180,6 +181,7 @@ public sealed class TursoDataReader : DbDataReader
     /// <summary>Enumerates the remaining rows (as <see cref="DbDataRecord" />), not the values of one row.</summary>
     public override IEnumerator GetEnumerator() => new DbEnumerator(this);
 
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
     public override Type GetFieldType(int ordinal)
     {
         var declaredType = _declaredTypes.Count > ordinal ? _declaredTypes[ordinal] : null;
@@ -201,12 +203,16 @@ public sealed class TursoDataReader : DbDataReader
         // EF Core's buffered reader (used when a retrying execution strategy is configured) calls
         // GetFieldType/GetDataTypeName BEFORE any row is read (position == -1), so the type must
         // never come from the current row. Infer from the first row's value instead; with no rows
-        // (or a null first value) the type is unknowable, so report object.
-        return _rows.Count > 0
-            && _rows[0].Count > ordinal
-            && _rows[0][ordinal] is { } firstValue
-                ? firstValue.GetType()
-                : typeof(object);
+        // (or a null first value) the type is unknowable, so report object. The types are written out,
+        // instead of calling GetType(), so that the trimmer knows which ones can be returned.
+        return (_rows.Count > 0 && _rows[0].Count > ordinal ? _rows[0][ordinal] : null) switch
+        {
+            long => typeof(long),
+            double => typeof(double),
+            string => typeof(string),
+            byte[] => typeof(byte[]),
+            _ => typeof(object),
+        };
     }
 
     public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
