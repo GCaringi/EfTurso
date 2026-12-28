@@ -119,7 +119,14 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     {
         var baseUri = ValidateServerUrl(serverUrl);
         return _sharedHttpClients.GetOrAdd((baseUri.AbsoluteUri, connectionLifetime, connectTimeout), k => new HttpClient(
-            new SocketsHttpHandler { PooledConnectionLifetime = k.Lifetime, ConnectTimeout = k.ConnectTimeout },
+            new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = k.Lifetime,
+                ConnectTimeout = k.ConnectTimeout,
+                // Results in JSON repeat a lot and compress well. The handler decompresses while the body is read,
+                // so MaxResponseSize still limits the decompressed size. All includes Zstandard from .NET 11.
+                AutomaticDecompression = DecompressionMethods.All,
+            },
             disposeHandler: true)
         {
             BaseAddress = new Uri(k.Url.TrimEnd('/')),
