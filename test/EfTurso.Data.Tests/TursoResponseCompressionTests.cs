@@ -24,6 +24,11 @@ public sealed class TursoResponseCompressionTests : IDisposable
     // The encoding of the answers; null sends them as they are.
     private volatile string? _encoding;
 
+    // When set, the answer says it is compressed but its body is this one.
+    private volatile byte[]? _corrupt;
+
+    private volatile int _status = 200;
+
     public TursoResponseCompressionTests()
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -50,10 +55,11 @@ public sealed class TursoResponseCompressionTests : IDisposable
                 var body = _plain;
                 if (_encoding is { } encoding)
                 {
-                    body = Compress(encoding);
+                    body = _corrupt ?? Compress(encoding);
                     context.Response.AddHeader("Content-Encoding", encoding);
                 }
 
+                context.Response.StatusCode = _status;
                 context.Response.ContentType = "application/json";
                 context.Response.ContentLength64 = body.Length;
                 context.Response.OutputStream.Write(body);
@@ -150,6 +156,52 @@ public sealed class TursoResponseCompressionTests : IDisposable
         Assert.Contains("MaxResponseSize", ex.Message, StringComparison.Ordinal);
 
         Assert.Equal(TextLength, (await ReadTextAsync(async, $";MaxResponseSize={_plain.Length}")).Length);
+    }
+
+    [Theory]
+    [InlineData("gzip", true)]
+    [InlineData("gzip", false)]
+    [InlineData("deflate", true)]
+    [InlineData("deflate", false)]
+    [InlineData("br", true)]
+    [InlineData("br", false)]
+#if NET11_0_OR_GREATER
+    [InlineData("zstd", true)]
+    [InlineData("zstd", false)]
+#endif
+    public async Task A_response_that_cannot_be_decompressed_is_a_HranaException(string encoding, bool async)
+    {
+        _encoding = encoding;
+        _corrupt = Encoding.UTF8.GetBytes("<html>this is not compressed, whatever the header says</html>");
+
+        var ex = await Assert.ThrowsAsync<HranaException>(() => ReadTextAsync(async));
+
+        Assert.StartsWith("Malformed Hrana response", ex.Message, StringComparison.Ordinal);
+        Assert.NotNull(ex.InnerException);
+        Assert.False(ex.IsTransient);
+
+        // A truncated body.
+        _corrupt = Compress(encoding)[..20];
+        await Assert.ThrowsAsync<HranaException>(() => ReadTextAsync(async));
+
+        // The next command of a new connection is not affected.
+        _corrupt = null;
+        Assert.Equal(TextLength, (await ReadTextAsync(async)).Length);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_error_status_is_kept_when_its_body_cannot_be_decompressed(bool async)
+    {
+        _encoding = "gzip";
+        _corrupt = Encoding.UTF8.GetBytes("Service Unavailable");
+        _status = 503;
+
+        var ex = await Assert.ThrowsAsync<HranaException>(() => ReadTextAsync(async));
+
+        Assert.Equal(503, ex.StatusCode);
+        Assert.True(ex.IsTransient); // still retried
     }
 
     [Fact]
