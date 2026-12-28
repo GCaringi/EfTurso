@@ -6,8 +6,41 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [11.0.1-beta] - 2026-12-28
+
+The first public beta for .NET 11 and EF Core 11. It has all the changes of 10.0.1-beta, listed here in short; the details are in [10.0.1-beta](https://github.com/GCaringi/EfTurso/releases/tag/v10.0.1-beta).
+
+### Only in this line
+- `System.Half` entity properties (#167): EF Core 11 maps them on SQLite, but `SaveChanges` and queries failed on Turso. In a query compare them with a variable, not with a constant ([types table](https://github.com/GCaringi/EfTurso/blob/v11.0.1-beta/docs/COMPATIBILITY.md#types)).
+- `string.Join` and `string.Concat` over an ordered group work on EF Core 11 (#165). They were sent as `group_concat(... ORDER BY ...)`, which the SQL parser of the server refuses. The values are now read in order and joined on the client, as on EF Core 10.
+- README, "Migration commands" (#166): what the new options of `dotnet ef` in EF Core 11 do with Turso, how the token is kept out of the output, the upgrade from EF Core 10, and a bug of `database update --add` in EF Core 11.0.1 with the way out.
+- Tests: the new migration commands run against a real server (#166), and so do the official EF Core suites for joins, aggregates and the translations of strings, `TimeOnly` and `byte[]` (#165).
+
 ### Added
-- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. Custom implementations of `ITursoRelationalConnection` have to add the two methods.
+- `BeginImmediateTransaction()` on `Database` and on `TursoConnection`, for a transaction that reads and then writes (#245). This is a breaking change only for custom implementations of `ITursoRelationalConnection`, which have to add the two methods.
+- Tracing with the `ActivitySource` named `EfTurso` (#130).
+- `Streaming=true` in the connection string, to read a large result while it arrives (#145).
+- `dotnet ef dbcontext scaffold` works with a Turso connection string (#152).
+- Scripts with several statements run with `ExecuteNonQuery` and `ExecuteSqlRaw` (#153).
+- `EfTurso.Data` is compatible with trimming and NativeAOT (#154).
+- `GetColumnSchema` and `GetSchemaTable` (#158), and `System.Half` values in ADO.NET (#167).
+
+### Fixed
+- Ordering by a `decimal` works (#243).
+- `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158).
+- `CloseAsync` and `DisposeAsync` no longer block a thread (#146).
+- `GetFieldType` and `GetFieldValue<T>` for columns without rows or without a type, and for nullable enums (#154, #158).
+
+### Changed
+- A transaction refused because another connection writes (`SQLITE_BUSY`) is transient, so `EnableRetryOnFailure` runs it again (#245).
+- Less memory and time to send commands and to read results (#15, #23), and compressed responses (#150).
+
+## [10.0.1-beta] - 2026-12-28
+
+The first public beta. The repository is public since this version.
+
+### Added
+- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. This is a breaking change only for custom implementations of `ITursoRelationalConnection`, which have to add the two methods.
 - Tracing (#130): a span for each request to the server, from the `ActivitySource` named `EfTurso`, with the kind of request, the number of statements and the error code of the server, which can arrive with HTTP 200. The SQL text, the values, the token and the error messages are never recorded. See "Tracing" in the README.
 - `Streaming=true` in the connection string (#145): the rows of a query are read from the server while the application reads them, so the memory used does not grow with the result and `MaxResponseSize` limits a single row. Off by default, because Turso Cloud interrupts a result nobody reads for about 10 seconds or more; see "Reading large results" in the README for this and the other limits.
 - `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
@@ -15,10 +48,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Scripts, SQL texts with several statements, run with `ExecuteNonQuery` and with `ExecuteSqlRaw` of EF Core (#153), for example the output of `dotnet ef migrations script`. They failed with "SQL string contains more than one statement". The command must have no parameters, and the result is `-1`: the server does not report how many rows a script changes.
 - `EfTurso.Data` declares itself compatible with trimming and NativeAOT (#154): an application that uses the ADO.NET layer without EF Core can be published with `PublishAot` or `PublishTrimmed` and no warnings from this package. Every pull request publishes a native executable and runs it against sqld. The `EfTurso` package is not covered: EF Core itself does not fully support NativeAOT.
 - `System.Half` values in ADO.NET (#167): as command parameters, stored as `REAL` like `float` (`NaN` and the infinities as NULL), and with `GetFieldValue<Half>`. A parameter of this type was refused with "The parameter value type 'System.Half' is not supported".
-- `System.Half` entity properties (#167): EF Core 11 maps them on SQLite, but `SaveChanges` and queries failed on Turso. In a query compare them with a variable, not with a constant ([types table](docs/COMPATIBILITY.md#types)).
 
 ### Fixed
-- `string.Join` and `string.Concat` over an ordered group work on EF Core 11 (#165). They were sent as `group_concat(... ORDER BY ...)`, which the SQL parser of the server refuses. The values are now read in order and joined on the client, as on EF Core 10.
 - Ordering by a `decimal` works (#243): `OrderBy`, `ThenBy` and the first rows of each group. It failed on the server with "no such collation sequence: EF_DECIMAL". The values are compared as doubles, so two that differ only after about 15 significant digits come in no particular order.
 - `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158): a `DELETE` was applied, and a query sent all its rows. The server now only describes it. A `TursoBatch` refuses this behavior.
 - `TursoDataReader.GetFieldType` uses the declared type of the column when the result has no rows (#158), for example `string` for `VARCHAR(20)`. It returned `object`.
@@ -34,15 +65,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
-- The logo of the README is visible on GitHub on every branch, and the README inside the packages has the absolute address that nuget.org needs (#82).
+- The README inside the packages is plain Markdown with an absolute address for the logo, because nuget.org shows HTML as text and does not load relative images (#82).
 - README (#82): an ASP.NET Core example, the `float` comparison among the known limits, all the cases in which `HranaException.IsTransient` is `true`, and links and a logo that also work on the NuGet page.
-- README, "Migration commands" (#166): what the new options of `dotnet ef` in EF Core 11 do with Turso, how the token is kept out of the output, the upgrade from EF Core 10, and a bug of `database update --add` in EF Core 11.0.1 with the way out.
 - Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
-- `database update --add` and `database drop --connection` of EF Core 11 run against a real server, in the cloud gate too (#166).
-- The official EF Core suites for joins, aggregates and the translations of strings, `TimeOnly` and `byte[]` run too, with own tests for `FullJoin`, `MaxBy` and `MinBy` of EF Core 11 (#165).
+- The test of the command timeout over the two requests of a script has more room for a slow machine: it failed once in CI (#82).
 - The streaming test of the cloud gate no longer fails with "database is locked" when other tests write to the same database, and a new test pins that limit of a transaction that reads before it writes (#245).
 - `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).
 - A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
@@ -270,7 +299,9 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v11.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v11.0.1-beta...HEAD
+[11.0.1-beta]: https://github.com/GCaringi/EfTurso/compare/v11.0.1-alpha...v11.0.1-beta
+[10.0.1-beta]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...v10.0.1-beta
 [11.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v11.0.0-alpha.1...v11.0.1-alpha
 [11.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v11.0.0-alpha.1
 [10.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v10.0.1-alpha

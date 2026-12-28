@@ -1,4 +1,6 @@
-![EfTurso logo](assets/icon_96.png)
+<div align="center">
+
+<img src="assets/icon_final_512.png" alt="EfTurso" width="96" />
 
 # EfTurso
 
@@ -12,9 +14,11 @@
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
 Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://github.com/tursodatabase/libsql/blob/main/docs/HRANA_3_SPEC.md).
 
-> **Pre-release (`11.0.1-alpha`), for .NET 11 and EF Core 11:** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `11.x` version, any release can contain breaking changes, listed in the [changelog](https://github.com/GCaringi/EfTurso/blob/stable-net11/CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
+> **Pre-release (`11.0.1-beta`), for .NET 11 and EF Core 11:** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `11.x` version, any release can contain breaking changes, listed in the [changelog](https://github.com/GCaringi/EfTurso/blob/stable-net11/CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
+
+</div>
 
 ---
 
@@ -41,7 +45,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Installation
 
 ```shell
-dotnet add package EfTurso --version 11.0.1-alpha
+dotnet add package EfTurso --version 11.0.1-beta
 ```
 
 Use a `10.x` version with .NET 10 and an `11.x` version with .NET 11. Every published version is currently a pre-release, so the version has to be written out. Do not use `--prerelease`: it takes the highest version, and on .NET 10 an `11.x` package fails to install with `NU1202`. See [Versioning](#versioning).

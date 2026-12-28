@@ -137,9 +137,9 @@ public class TursoScriptRequestTests
     [Fact]
     public async Task The_command_timeout_covers_both_requests()
     {
-        var server = new Server(ManyStatements, delay: 1700); // each request alone is within the limit, with room for a slow machine
+        var server = new Server(ManyStatements, delay: 2700); // each request alone is within the limit and the two together are over it, both with more than a second of room for a slow machine
         await using var command = Command(server);
-        command.CommandTimeout = 3;
+        command.CommandTimeout = 4;
 
         await Assert.ThrowsAsync<TimeoutException>(() => command.ExecuteNonQueryAsync());
 
