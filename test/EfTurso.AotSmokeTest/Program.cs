@@ -58,7 +58,7 @@ try
     // Typed reads. GetFieldValue<T> with enums and nullable types is where generic code could be missing.
     await using (var select = connection.CreateCommand())
     {
-        select.CommandText = $"SELECT id, name, amount, data, day, level, NULL AS nothing FROM {table}";
+        select.CommandText = $"SELECT id, name, amount, data, day, level, NULL AS empty_value FROM {table}";
         await using var reader = await select.ExecuteReaderAsync();
         Check("a row", true, await reader.ReadAsync());
         Check("long", 1L, reader.GetInt64(0));
