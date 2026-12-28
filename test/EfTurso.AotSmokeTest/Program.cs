@@ -1,0 +1,131 @@
+using System.Data.Common;
+using EfTurso.Data;
+
+// Runs the main paths of EfTurso.Data as a NativeAOT executable (#154). Exit code 0 when everything works.
+// The server is a local sqld: TURSO_LOCAL_URL, or http://localhost:8080.
+
+// Set by the host of a normal .NET program. RuntimeFeature.IsDynamicCodeSupported is no help here: PublishAot makes it
+// false for "dotnet run" too.
+if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not null)
+{
+    Console.Error.WriteLine("This is not a NativeAOT build: publish the project and run the published executable.");
+    return 2;
+}
+
+var url = Environment.GetEnvironmentVariable("TURSO_LOCAL_URL") ?? "http://localhost:8080";
+DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);
+await using var connection = DbProviderFactories.GetFactory("EfTurso.Data").CreateConnection()!;
+connection.ConnectionString = $"Server={url}";
+await connection.OpenAsync();
+
+var table = $"aot_smoke_{Guid.NewGuid():N}";
+await ExecuteAsync($"CREATE TABLE {table} (id INTEGER PRIMARY KEY, name TEXT, amount REAL, data BLOB, day TEXT, level INTEGER)");
+try
+{
+    // Parameters of every kind of value, in a transaction.
+    var guid = Guid.NewGuid();
+    var day = new DateOnly(2026, 12, 28);
+    await using (var transaction = await connection.BeginTransactionAsync())
+    {
+        await using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = $"INSERT INTO {table} VALUES (@id, @name, @amount, @data, @day, @level)";
+        Add(insert, "@id", 1);
+        Add(insert, "@name", guid);
+        Add(insert, "@amount", 1.5);
+        Add(insert, "@data", new byte[] { 1, 2, 3 });
+        Add(insert, "@day", day);
+        Add(insert, "@level", Level.High);
+        Check("rows inserted", 1, await insert.ExecuteNonQueryAsync());
+        await transaction.CommitAsync();
+    }
+
+    // A batch, and a rolled back transaction.
+    await using (var transaction = await connection.BeginTransactionAsync())
+    {
+        await using var batch = connection.CreateBatch();
+        batch.Transaction = transaction;
+        for (var id = 2; id <= 3; id++)
+        {
+            var command = batch.CreateBatchCommand();
+            command.CommandText = $"INSERT INTO {table} (id) VALUES ({id})";
+            batch.BatchCommands.Add(command);
+        }
+
+        Check("rows of the batch", 2, await batch.ExecuteNonQueryAsync());
+        await transaction.RollbackAsync();
+    }
+
+    // Typed reads. GetFieldValue<T> with enums and nullable types is where generic code could be missing.
+    await using (var select = connection.CreateCommand())
+    {
+        select.CommandText = $"SELECT id, name, amount, data, day, level, NULL AS empty_value FROM {table}";
+        await using var reader = await select.ExecuteReaderAsync();
+        Check("a row", true, await reader.ReadAsync());
+        Check("long", 1L, reader.GetInt64(0));
+        Check("int?", 1, await reader.GetFieldValueAsync<int?>(0));
+        Check("Guid", guid, reader.GetFieldValue<Guid>(1));
+        Check("double", 1.5, reader.GetDouble(2));
+        Check("decimal", 1.5m, reader.GetFieldValue<decimal>(2));
+        Check("byte[]", "010203", Convert.ToHexString(reader.GetFieldValue<byte[]>(3)));
+        Check("DateOnly", day, reader.GetFieldValue<DateOnly>(4));
+        Check("enum", Level.High, reader.GetFieldValue<Level>(5));
+        Check("enum?", Level.High, reader.GetFieldValue<Level?>(5));
+        Check("int? of NULL", null, reader.GetFieldValue<int?>(6));
+        Check("field type", typeof(long), reader.GetFieldType(0));
+        Check("the rolled back rows", false, await reader.ReadAsync());
+    }
+
+    // The synchronous path, and the error of the server as a typed exception.
+    using var count = connection.CreateCommand();
+    count.CommandText = $"SELECT count(*) FROM {table}";
+    Check("synchronous count", 1L, count.ExecuteScalar());
+
+    try
+    {
+        await ExecuteAsync($"INSERT INTO {table} (id) VALUES (1)");
+        throw new InvalidOperationException("A duplicate key was accepted.");
+    }
+    catch (HranaException ex)
+    {
+        Check("error code", true, ex.HranaCode?.StartsWith("SQLITE_CONSTRAINT", StringComparison.Ordinal) == true);
+    }
+}
+finally
+{
+    await ExecuteAsync($"DROP TABLE {table}");
+}
+
+Console.WriteLine("EfTurso.Data works as a NativeAOT executable.");
+return 0;
+
+async Task ExecuteAsync(string sql)
+{
+    await using var command = connection.CreateCommand();
+    command.CommandText = sql;
+    await command.ExecuteNonQueryAsync();
+}
+
+static void Add(DbCommand command, string name, object value)
+{
+    var parameter = command.CreateParameter();
+    parameter.ParameterName = name;
+    parameter.Value = value;
+    command.Parameters.Add(parameter);
+}
+
+static void Check(string what, object? expected, object? actual)
+{
+    if (!Equals(expected, actual))
+    {
+        throw new InvalidOperationException($"{what}: expected '{expected}', got '{actual}'.");
+    }
+
+    Console.WriteLine($"ok: {what}");
+}
+
+internal enum Level
+{
+    Low = 1,
+    High = 2,
+}

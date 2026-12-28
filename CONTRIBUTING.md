@@ -176,6 +176,15 @@ integration and conformance tests are *skipped* with a message telling you to st
 
 **The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
 
+**NativeAOT smoke test:** `EfTurso.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
+
+```shell
+dotnet publish test/EfTurso.AotSmokeTest -c Release -o bin/aot
+bin/aot/EfTurso.AotSmokeTest
+```
+
+It needs the [prerequisites of NativeAOT](https://aka.ms/nativeaot-prerequisites) (a C++ toolchain; on Windows use a Developer Command Prompt). The CI runs it on every pull request.
+
 **Turso Cloud (release gate):**
 
 ```shell
