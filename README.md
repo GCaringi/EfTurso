@@ -204,7 +204,29 @@ With retries on, `EnsureCreated()` / `EnsureCreatedAsync()` with a seeding deleg
 
 One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
 
-Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB; it limits the decompressed size). Responses are compressed when the server supports it: Turso Cloud uses gzip. There is nothing to configure. Commands have their own limit, see the next section.
+Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever), `Streaming` (default `false`, see [Reading large results](#reading-large-results)) and `MaxResponseSize` (bytes, default 64 MiB; it limits the decompressed size). Responses are compressed when the server supports it: Turso Cloud uses gzip. There is nothing to configure. Commands have their own limit, see the next section.
+
+### Reading large results
+
+By default a query is read whole before its first row is available. That is the right choice for almost every query. For a large export or report, add `Streaming=true` to the connection string:
+
+```csharp
+options.UseTurso("Server=https://<db>-<org>.turso.io;Token=<token>;Streaming=true");
+
+await foreach (var order in db.Orders.AsNoTracking().AsAsyncEnumerable())
+{
+    // the rows arrive while you read them
+}
+```
+
+The memory used no longer grows with the result, the first row arrives sooner, and `MaxResponseSize` limits one row instead of the whole result.
+
+- **Read the rows without long pauses.** Turso Cloud interrupts a result that nobody reads for about 10 seconds or more. The total time does not matter: a query read slowly for over a minute completed. When it happens the reader throws a `HranaException`, and it never passes the rows read so far for the whole result. Do not wait for a user or a slow service inside the loop.
+- It has no effect inside a transaction, nor on commands that are not a `SELECT`: they are read whole, as always.
+- It gives no benefit with `ToList()`, which keeps all the rows anyway, or with `EnableRetryOnFailure()`, because EF Core then reads the whole result first to be able to retry.
+- `CommandTimeout` limits each wait for the server, not the whole reading.
+- Each query sends one more small request, to close its stream on the server. Nobody waits for it.
+- To use it for some queries only, give those a `DbContext` (or a `TursoConnection`) with a connection string of its own.
 
 ### Saving many rows
 
