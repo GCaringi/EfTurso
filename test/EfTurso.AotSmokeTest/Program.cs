@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using EfTurso.Data;
 
@@ -74,6 +75,19 @@ try
         Check("int? of NULL", null, reader.GetFieldValue<int?>(6));
         Check("field type", typeof(long), reader.GetFieldType(0));
         Check("the rolled back rows", false, await reader.ReadAsync());
+    }
+
+    // The description of a statement (#158). DataTable.Load itself does not support trimming.
+    await using (var described = connection.CreateCommand())
+    {
+        described.CommandText = $"SELECT id, name FROM {table}";
+        await using (var reader = await described.ExecuteReaderAsync(CommandBehavior.SchemaOnly))
+        {
+            Check("described columns", "id,name", string.Join(",", reader.GetColumnSchema().Select(c => c.ColumnName)));
+            Check("described type", typeof(string), reader.GetFieldType(1));
+            Check("schema table", typeof(long), reader.GetSchemaTable()!.Rows[0][SchemaTableColumn.DataType]);
+            Check("no rows", false, await reader.ReadAsync());
+        }
     }
 
     // The synchronous path, and the error of the server as a typed exception.

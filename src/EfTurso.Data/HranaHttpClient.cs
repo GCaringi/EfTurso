@@ -478,17 +478,33 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return;
         }
 
-        CheckSequenceResult(PostPipeline(BuildSequenceRequest(sql), timeout, cancellationToken));
+        CheckSequenceResult(PostPipeline(BuildTextRequest(sql, HranaRequestKind.Sequence), timeout, cancellationToken));
     }
 
     /// <summary>The asynchronous twin of <see cref="ExecuteSequence"/>.</summary>
     public async Task ExecuteSequenceAsync(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
-        => CheckSequenceResult(await PostPipelineAsync(BuildSequenceRequest(sql), timeout, cancellationToken).ConfigureAwait(false));
+        => CheckSequenceResult(
+            await PostPipelineAsync(BuildTextRequest(sql, HranaRequestKind.Sequence), timeout, cancellationToken).ConfigureAwait(false));
 
-    private static HranaRequest BuildSequenceRequest(string sql)
+    /// <summary>
+    /// Asks the server for the columns a statement would return, with a Hrana <c>describe</c> request: the statement is
+    /// parsed and not run. The result has no rows. Synchronous like <see cref="ExecuteStmt"/>.
+    /// </summary>
+    public HranaExecuteResult Describe(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        => _syncSend
+            ? ParseDescribeResult(PostPipeline(BuildTextRequest(sql, HranaRequestKind.Describe), timeout, cancellationToken))
+            : DescribeAsync(sql, timeout, cancellationToken).GetAwaiter().GetResult();
+
+    /// <summary>The asynchronous twin of <see cref="Describe"/>.</summary>
+    public async Task<HranaExecuteResult> DescribeAsync(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        => ParseDescribeResult(
+            await PostPipelineAsync(BuildTextRequest(sql, HranaRequestKind.Describe), timeout, cancellationToken).ConfigureAwait(false));
+
+    // The requests that are only a SQL text, without parameters.
+    private static HranaRequest BuildTextRequest(string sql, HranaRequestKind kind)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-        return new HranaRequest([new HranaBatchStatement(sql)], HranaRequestKind.Sequence);
+        return new HranaRequest([new HranaBatchStatement(sql)], kind);
     }
 
     /// <summary>
@@ -1060,6 +1076,28 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
 
         ThrowIfTransactionLost(response);
+    }
+
+    // The columns of a description have the same shape as the ones of a result.
+    private static HranaExecuteResult ParseDescribeResult(PipelineResponse response)
+    {
+        using var _ = response;
+        var entry = GetResults(response.Root, expectedCount: 1, response.Added)[response.Added.Skip];
+        if (entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("error"u8, out JsonElement _))
+        {
+            var outcome = ParseResultEntry(entry);
+            throw StatementError($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode, response);
+        }
+
+        if (!IsResponseOfType(entry, "describe")
+            || !entry.GetProperty("response"u8).TryGetProperty("result"u8, out var result) || result.ValueKind != JsonValueKind.Object
+            || !result.TryGetProperty("cols"u8, out JsonElement _))
+        {
+            throw Malformed("the response is not a description.");
+        }
+
+        ThrowIfTransactionLost(response);
+        return ParseStatementResult(result);
     }
 
     private static List<HranaStatementOutcome> ParseBatchResult(PipelineResponse response, int expectedCount)

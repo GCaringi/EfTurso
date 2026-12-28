@@ -121,11 +121,27 @@ public sealed class TursoBatch : DbBatch
 
     /// <inheritdoc />
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
-        => ToReader(Run(wantRows: true), _connection, behavior);
+    {
+        ThrowIfSchemaOnly(behavior);
+        return ToReader(Run(wantRows: true), _connection, behavior);
+    }
 
     /// <inheritdoc />
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
-        => ToReader(await RunAsync(wantRows: true, cancellationToken).ConfigureAwait(false), _connection, behavior);
+    {
+        ThrowIfSchemaOnly(behavior);
+        return ToReader(await RunAsync(wantRows: true, cancellationToken).ConfigureAwait(false), _connection, behavior);
+    }
+
+    // Running the statements is what the caller asked not to do.
+    private static void ThrowIfSchemaOnly(CommandBehavior behavior)
+    {
+        if ((behavior & CommandBehavior.SchemaOnly) != 0)
+        {
+            throw new NotSupportedException(
+                $"A {nameof(TursoBatch)} does not support CommandBehavior.SchemaOnly. Use a {nameof(TursoCommand)} for each statement.");
+        }
+    }
 
     private IReadOnlyList<HranaExecuteResult> Run(bool wantRows)
     {

@@ -18,6 +18,9 @@ internal enum HranaRequestKind
 
     /// <summary>The only "statement" is a script: a text with several statements, sent as one <c>sequence</c> request.</summary>
     Sequence,
+
+    /// <summary>The only statement is not run: the server says which columns it would return.</summary>
+    Describe,
 }
 
 /// <summary>The request the client adds after the statements.</summary>
@@ -69,9 +72,9 @@ internal static class HranaRequestWriter
                 case HranaRequestKind.Chain:
                     WriteChain(writer, request.Statements);
                     break;
-                case HranaRequestKind.Sequence:
+                case HranaRequestKind.Sequence or HranaRequestKind.Describe:
                     writer.WriteStartObject();
-                    writer.WriteString("type"u8, "sequence"u8);
+                    writer.WriteString("type"u8, request.Kind == HranaRequestKind.Sequence ? "sequence"u8 : "describe"u8);
                     writer.WriteString("sql"u8, request.Statements[0].Sql);
                     writer.WriteEndObject();
                     break;

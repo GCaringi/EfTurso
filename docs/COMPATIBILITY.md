@@ -118,6 +118,8 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | Area | Status | Notes |
 | --- | --- | --- |
 | Text commands, parameters by name, readers, batches (`DbBatch`) | Supported | |
+| `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
+| `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
 | `ChangeDatabase` | Not available | One database per connection string. |
 | Positional `?` parameters | Not available | Use `@name`, `:name` or `$name`. |
