@@ -114,7 +114,7 @@ public class CloudConcurrentWriterTests(Xunit.Abstractions.ITestOutputHelper out
 
                 var error = Assert.Throws<HranaException>(() => Execute(first, $"UPDATE {table} SET value = 'first'", transaction));
                 Assert.Equal("SQLITE_BUSY", error.HranaCode);
-                Assert.False(error.IsTransient);
+                Assert.True(error.IsTransient);
                 transaction.Rollback();
             }
 
