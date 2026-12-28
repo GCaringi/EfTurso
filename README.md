@@ -1,6 +1,4 @@
-<div align="center">
-
-<img src="assets/icon_final_512.png" alt="EfTurso" width="96" />
+![EfTurso logo](https://raw.githubusercontent.com/GCaringi/EfTurso/master/assets/icon_96.png)
 
 # EfTurso
 
@@ -9,25 +7,22 @@
 [![NuGet Version](https://img.shields.io/nuget/v/EfTurso?label=NuGet&color=512BD4)](https://www.nuget.org/packages/EfTurso/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EfTurso?label=Downloads&color=success)](https://www.nuget.org/packages/EfTurso/)
 [![CI](https://github.com/GCaringi/EfTurso/actions/workflows/ci.yml/badge.svg)](https://github.com/GCaringi/EfTurso/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/GCaringi/EfTurso/blob/master/LICENSE)
 
 Keep using `DbContext`, `Include`, `Where` and migrations exactly as you know them.
-Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://docs.turso.tech/reference/hrana).
+Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](https://github.com/tursodatabase/libsql/blob/main/docs/HRANA_3_SPEC.md).
 
-> **Pre-release (`10.0.1-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `10.x` version, any release can contain breaking changes, listed in the [changelog](CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
+> **Pre-release (`10.0.1-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `10.x` version, any release can contain breaking changes, listed in the [changelog](https://github.com/GCaringi/EfTurso/blob/master/CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
-
-</div>
 
 ---
 
 ## Why this provider
 
 - **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
-- **Light.** No native binaries to ship for the connection: everything goes over HTTPS to your Turso database.
-- **Reliable by construction.** LINQ translation, type mapping and migration SQL are inherited from the Sqlite provider, so they are the same battle-tested code paths. Only the connection layer is new.
-- **Honest.** When a construct can't be translated for Turso, you get a clear exception, not silently wrong SQL. What works and what does not is listed on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
+- **Light.** The connection uses no native library: everything goes over HTTPS to your Turso database.
+- **Built on the Sqlite provider.** LINQ translation, type mapping and migration SQL come from the EF Core Sqlite provider. EfTurso adds the connection over HTTP and adapts what a remote database needs, such as batching, the migration lock and the functions the server does not have.
 
 ## Contents
 
@@ -59,7 +54,7 @@ turso db show my-database --url          # https://my-database-<organization>.tu
 turso db tokens create my-database       # the auth token
 ```
 
-To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md).
 
 ## Quick Start
 
@@ -111,12 +106,42 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
 
 `UseTurso` is in the `Microsoft.EntityFrameworkCore` namespace, so that one `using` is enough. `EnsureCreatedAsync` is fine for a first try; for a real application use [migrations](https://learn.microsoft.com/ef/core/managing-schemas/migrations/) (`dotnet ef migrations add`, then `Database.MigrateAsync()`, see [Migration lock](#migration-lock)). What to expect from queries and what is not translated is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md).
 
+### ASP.NET Core
+
+Keep the connection string out of the code, for example in the user secrets during development:
+
+```shell
+dotnet user-secrets init
+dotnet user-secrets set ConnectionStrings:Turso "Server=https://<db>-<org>.turso.io;Token=<token>"
+```
+
+Then register the context (the same `BlogDbContext` as above) and inject it:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDbContext<BlogDbContext>(options =>
+    options.UseTurso(builder.Configuration.GetConnectionString("Turso")!));
+
+var app = builder.Build();
+
+app.MapGet("/users", (BlogDbContext db) =>
+    db.Users.Select(u => new { u.Id, u.Name }).ToListAsync());
+
+app.Run();
+```
+
+In production set the environment variable `ConnectionStrings__Turso`, or use the secret store of your host.
+
 ## Known limits
 
 The limits come from SQLite (EfTurso inherits its query translation) and from talking to a remote server. The full list, by area and checked against the conformance suite, is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). The ones that matter most:
 
 - **No `APPLY`.** A correlated collection or a `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` fails with `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite it with a `Join`, or load in two queries.
 - **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. See [Decimal precision](#decimal-precision).
+- **`float` compared with a constant can give wrong rows**, without an error: `s.Value == 0.1f` finds nothing. Compare with a variable instead. It comes from the Sqlite provider, see [`float` constants](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#float-constants).
 - **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
 - **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Turso Cloud rolls back a transaction that sends nothing for more than 10 seconds. Keep transactions short (see [Transactions and savepoints](#transactions-and-savepoints)).
 - **Prefer the async API.** The synchronous methods send a real synchronous request, but the calling thread is held for the whole round trip to the server.
@@ -124,7 +149,7 @@ The limits come from SQLite (EfTurso inherits its query translation) and from ta
 
 ## Versioning
 
-EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until the first stable `10.x` version, any release can contain breaking changes; they are listed under "Changed" in the [changelog](CHANGELOG.md), and the NuGet packages need an explicit `--version`.
+EfTurso follows [Semantic Versioning](https://semver.org/), and every release so far is a pre-release (`-alpha`, then `-beta`). Until the first stable `10.x` version, any release can contain breaking changes; they are listed under "Changed" in the [changelog](https://github.com/GCaringi/EfTurso/blob/master/CHANGELOG.md), and the NuGet packages need an explicit `--version`.
 
 The major version follows EF Core since `10.0.0-alpha.1`, the version after `0.0.7-alpha`: `10.x` is for .NET 10 and EF Core 10, `11.x` is for .NET 11 and EF Core 11. The two are developed in parallel, and a change made only for `11.x` does not affect `10.x`.
 
@@ -134,7 +159,7 @@ Settings and behavior you will want to know about once the first program runs.
 
 ### Connection string
 
-The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)).
+The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)), and `Streaming` (see [Reading large results](#reading-large-results)).
 
 ### Starting from an existing database
 
@@ -382,21 +407,22 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
-> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` is true only for the statuses 408, 425, 429 and 5xx. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
+> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
-> **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](CONTRIBUTING.md#running-the-tests).
+> **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md#running-the-tests).
 
 ## Architecture
 
-This provider takes advantage of the ~99% SQL compatibility between libSQL and SQLite. Instead of reinventing LINQ translation, type mapping and migrations SQL generation, it **inherits** those layers from `Microsoft.EntityFrameworkCore.Sqlite` and replaces only the **connection/protocol layer** via the Hrana protocol over HTTP.
+This provider takes advantage of the ~99% SQL compatibility between libSQL and SQLite. Instead of reinventing LINQ translation, type mapping and migrations SQL generation, it **inherits** those layers from `Microsoft.EntityFrameworkCore.Sqlite`, replaces the **connection/protocol layer** with the Hrana protocol over HTTP, and adapts the few parts that a remote server needs.
 
 | Layer | Source |
 |---|---|
-| LINQ → SQL translation | Inherited from Sqlite |
+| LINQ → SQL translation | Inherited from Sqlite; the `ef_*` functions are rewritten to plain SQL |
 | Type mapping | Inherited from Sqlite |
-| SQL generation & migrations | Inherited from Sqlite |
+| SQL generation & migrations | Inherited from Sqlite; own migration lock |
+| `SaveChanges` batching, retries, scaffolding | `EfTurso` |
 | Connection / protocol | `EfTurso.Data` (Hrana over HTTP) |
-| EF Core integration | `EfTurso` |
+| EF Core integration (`UseTurso`, options) | `EfTurso` |
 
 ## Project Structure
 
@@ -414,12 +440,12 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 ## Resources
 
 - [Turso Documentation](https://docs.turso.tech)
-- [Hrana Protocol Specification](https://docs.turso.tech/reference/hrana)
+- [Hrana Protocol Specification](https://github.com/tursodatabase/libsql/blob/main/docs/HRANA_3_SPEC.md)
 
 ## Contributing
 
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the technical scope, the branch flow and the contribution workflow. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, use the private channel in [SECURITY.md](SECURITY.md), not a public issue.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md) first: it covers the technical scope, the branch flow and the contribution workflow. Please follow the [Code of Conduct](https://github.com/GCaringi/EfTurso/blob/master/CODE_OF_CONDUCT.md). To report a security problem, use the private channel in [SECURITY.md](https://github.com/GCaringi/EfTurso/blob/master/SECURITY.md), not a public issue.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/GCaringi/EfTurso/blob/master/LICENSE).
