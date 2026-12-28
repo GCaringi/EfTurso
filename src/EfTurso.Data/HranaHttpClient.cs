@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -349,7 +350,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return new HranaExecuteResult([], [], [], 0, null);
         }
 
-        return ParseExecuteResult(PostPipeline(request, timeout, cancellationToken));
+        return Send(request, ParseExecuteResult, timeout, cancellationToken);
     }
 
     private static HranaRequest BuildExecuteRequest(
@@ -378,8 +379,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return new HranaExecuteResult([], [], [], 0, null);
         }
 
-        var response = await PostPipelineAsync(request, timeout, cancellationToken).ConfigureAwait(false);
-        return ParseExecuteResult(response);
+        return await SendAsync(request, ParseExecuteResult, timeout, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -411,8 +411,11 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return Array.Empty<HranaStatementOutcome>();
         }
 
-        var response = await PostPipelineAsync(new HranaRequest(statements, HranaRequestKind.Execute), timeout, cancellationToken).ConfigureAwait(false);
-        return ParseBatchResult(response, statements.Count);
+        return await SendAsync(
+            new HranaRequest(statements, HranaRequestKind.Execute),
+            response => ParseBatchResult(response, statements.Count),
+            timeout,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -431,7 +434,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
         return BuildChainRequest(statements) is not { } request
             ? Array.Empty<HranaExecuteResult>()
-            : ParseChainResult(PostPipeline(request, timeout, cancellationToken), statements.Count);
+            : Send(request, response => ParseChainResult(response, statements.Count), timeout, cancellationToken);
     }
 
     /// <summary>
@@ -455,8 +458,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return Array.Empty<HranaExecuteResult>();
         }
 
-        var response = await PostPipelineAsync(request, timeout, cancellationToken).ConfigureAwait(false);
-        return ParseChainResult(response, statements.Count);
+        return await SendAsync(request, response => ParseChainResult(response, statements.Count), timeout, cancellationToken).ConfigureAwait(false);
     }
 
     // The one batch request of a chain, or null for no statements.
@@ -485,13 +487,12 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return;
         }
 
-        CheckSequenceResult(PostPipeline(BuildTextRequest(sql, HranaRequestKind.Sequence), timeout, cancellationToken));
+        Send(BuildTextRequest(sql, HranaRequestKind.Sequence), CheckSequenceResult, timeout, cancellationToken);
     }
 
     /// <summary>The asynchronous twin of <see cref="ExecuteSequence"/>.</summary>
     public async Task ExecuteSequenceAsync(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
-        => CheckSequenceResult(
-            await PostPipelineAsync(BuildTextRequest(sql, HranaRequestKind.Sequence), timeout, cancellationToken).ConfigureAwait(false));
+        => await SendAsync(BuildTextRequest(sql, HranaRequestKind.Sequence), CheckSequenceResult, timeout, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Asks the server for the columns a statement would return, with a Hrana <c>describe</c> request: the statement is
@@ -499,19 +500,51 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// </summary>
     public HranaExecuteResult Describe(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
         => _syncSend
-            ? ParseDescribeResult(PostPipeline(BuildTextRequest(sql, HranaRequestKind.Describe), timeout, cancellationToken))
+            ? Send(BuildTextRequest(sql, HranaRequestKind.Describe), ParseDescribeResult, timeout, cancellationToken)
             : DescribeAsync(sql, timeout, cancellationToken).GetAwaiter().GetResult();
 
     /// <summary>The asynchronous twin of <see cref="Describe"/>.</summary>
     public async Task<HranaExecuteResult> DescribeAsync(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
-        => ParseDescribeResult(
-            await PostPipelineAsync(BuildTextRequest(sql, HranaRequestKind.Describe), timeout, cancellationToken).ConfigureAwait(false));
+        => await SendAsync(BuildTextRequest(sql, HranaRequestKind.Describe), ParseDescribeResult, timeout, cancellationToken).ConfigureAwait(false);
 
     // The requests that are only a SQL text, without parameters.
     private static HranaRequest BuildTextRequest(string sql, HranaRequestKind kind)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         return new HranaRequest([new HranaBatchStatement(sql)], kind);
+    }
+
+    /// <summary>
+    /// Sends a request and parses its answer, inside one span (#130). The parsing is part of it because the error of a
+    /// statement arrives with HTTP 200, so only the parser finds it.
+    /// </summary>
+    private async Task<T> SendAsync<T>(HranaRequest request, Func<PipelineResponse, T> parse, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        using var activity = TursoTracing.Start(request);
+        try
+        {
+            return parse(await PostPipelineAsync(request, timeout, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex)
+        {
+            TursoTracing.Fail(activity, ex);
+            throw;
+        }
+    }
+
+    /// <summary>The synchronous twin of <see cref="SendAsync"/>.</summary>
+    private T Send<T>(HranaRequest request, Func<PipelineResponse, T> parse, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        using var activity = TursoTracing.Start(request);
+        try
+        {
+            return parse(PostPipeline(request, timeout, cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            TursoTracing.Fail(activity, ex);
+            throw;
+        }
     }
 
     /// <summary>
@@ -1087,8 +1120,8 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         return outcome.Result;
     }
 
-    // The answer to a sequence says only whether it worked.
-    private static void CheckSequenceResult(PipelineResponse response)
+    // The answer to a sequence says only whether it worked: it throws, or returns true.
+    private static bool CheckSequenceResult(PipelineResponse response)
     {
         using var _ = response;
         var result = GetResults(response.Root, expectedCount: 1, response.Added)[response.Added.Skip];
@@ -1101,6 +1134,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
 
         ThrowIfTransactionLost(response);
+        return true;
     }
 
     // The columns of a description have the same shape as the ones of a result.
@@ -1513,6 +1547,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
             try
             {
+                using var activity = TursoTracing.StartClose();
                 using var cts = new CancellationTokenSource(CloseTimeout);
                 using var message = CreateCloseMessage(baton);
 
@@ -1553,6 +1588,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
             try
             {
+                using var activity = TursoTracing.StartClose();
                 using var cts = new CancellationTokenSource(CloseTimeout);
                 using var message = CreateCloseMessage(baton);
                 using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
@@ -1580,14 +1616,28 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(execution.Token, cancellationToken);
         linked.CancelAfter(limit);
         using var message = CreateCursorMessage(query);
+        var activity = TursoTracing.Start(new HranaRequest([query], HranaRequestKind.Cursor));
+        HranaCursor? cursor = null;
         try
         {
             var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
-            return await StartCursorAsync(response, limit, execution, linked.Token).ConfigureAwait(false);
+            cursor = await StartCursorAsync(response, limit, execution, linked.Token).ConfigureAwait(false);
+            return cursor;
         }
-        catch (OperationCanceledException ex) when (IsTimeout(linked, execution, cancellationToken))
+        catch (Exception ex)
         {
-            throw TimedOut(limit, ex);
+            var timedOut = ex is OperationCanceledException canceled && IsTimeout(linked, execution, cancellationToken) ? TimedOut(limit, canceled) : null;
+            TursoTracing.Fail(activity, timedOut ?? ex);
+            if (timedOut is not null)
+            {
+                throw timedOut;
+            }
+
+            throw;
+        }
+        finally
+        {
+            HandOver(activity, cursor);
         }
     }
 
@@ -1606,14 +1656,47 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(execution.Token);
         linked.CancelAfter(limit);
         using var message = CreateCursorMessage(query);
+        var parent = Activity.Current;
+        var activity = TursoTracing.Start(new HranaRequest([query], HranaRequestKind.Cursor));
+        HranaCursor? cursor = null;
         try
         {
             var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-            return StartCursorAsync(response, limit, execution, linked.Token).GetAwaiter().GetResult();
+            cursor = StartCursorAsync(response, limit, execution, linked.Token).GetAwaiter().GetResult();
+            return cursor;
         }
-        catch (OperationCanceledException ex) when (IsTimeout(linked, execution, CancellationToken.None))
+        catch (Exception ex)
         {
-            throw TimedOut(limit, ex);
+            var timedOut = ex is OperationCanceledException canceled && IsTimeout(linked, execution, CancellationToken.None) ? TimedOut(limit, canceled) : null;
+            TursoTracing.Fail(activity, timedOut ?? ex);
+            if (timedOut is not null)
+            {
+                throw timedOut;
+            }
+
+            throw;
+        }
+        finally
+        {
+            HandOver(activity, cursor);
+            if (activity is not null)
+            {
+                Activity.Current = parent; // an asynchronous method does it by itself when it returns
+            }
+        }
+    }
+
+    // The span of a cursor lasts until its reader ends, to show an answer that is cut half way. Without a cursor the
+    // query failed, or the ordinary request, which has a span of its own, takes over.
+    private static void HandOver(Activity? activity, HranaCursor? cursor)
+    {
+        if (cursor is null)
+        {
+            activity?.Stop();
+        }
+        else if (activity is not null)
+        {
+            cursor.Trace(activity);
         }
     }
 
@@ -1670,6 +1753,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     {
         try
         {
+            using var activity = TursoTracing.StartClose();
             using var cts = new CancellationTokenSource(CloseTimeout);
             using var message = CreateMessage(HranaRequestWriter.WriteClose(baton), uri);
             using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
