@@ -32,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
+- The logo of the README is visible on GitHub on every branch, and the README inside the packages has the absolute address that nuget.org needs (#82).
 - README (#82): an ASP.NET Core example, the `float` comparison among the known limits, all the cases in which `HranaException.IsTransient` is `true`, and links and a logo that also work on the NuGet page.
 - Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
