@@ -80,7 +80,9 @@ A few protocol details worth knowing before touching `EfTurso.Data`:
   no `PRAGMA` itself; `TursoTableRebuildMigrationTests` checks the rebuild against a real server, so run it
   when you change how commands, transactions or streams are sent.
 - A single `stmt` accepts **exactly one SQL statement**, never `;`-separated multi-statement
-  text; the server rejects it with `SQL_MANY_STATEMENTS`.
+  text; the server rejects it with `SQL_MANY_STATEMENTS`, before running any of it. `ExecuteNonQuery`
+  relies on that to send such a text again as a `sequence` request, which has no parameters and returns
+  neither rows nor counts (`CloudScriptTests` checks it on the server).
 - Values are wrapped with a type tag (64-bit integers travel as JSON strings to avoid
   precision loss), check the exact value-object shape before touching the encoder/decoder.
 

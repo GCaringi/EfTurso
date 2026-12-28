@@ -352,7 +352,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         bool wantRows)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-        return new HranaRequest([new HranaBatchStatement(sql, args, namedArgs, wantRows)], Chain: false);
+        return new HranaRequest([new HranaBatchStatement(sql, args, namedArgs, wantRows)], HranaRequestKind.Execute);
     }
 
     /// <summary>Executes one statement asynchronously and returns its parsed result.</summary>
@@ -404,7 +404,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return Array.Empty<HranaStatementOutcome>();
         }
 
-        var response = await PostPipelineAsync(new HranaRequest(statements, Chain: false), timeout, cancellationToken).ConfigureAwait(false);
+        var response = await PostPipelineAsync(new HranaRequest(statements, HranaRequestKind.Execute), timeout, cancellationToken).ConfigureAwait(false);
         return ParseBatchResult(response, statements.Count);
     }
 
@@ -462,7 +462,33 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             ArgumentException.ThrowIfNullOrWhiteSpace(statement.Sql, nameof(statements));
         }
 
-        return statements.Count == 0 ? null : new HranaRequest(statements, Chain: true);
+        return statements.Count == 0 ? null : new HranaRequest(statements, HranaRequestKind.Chain);
+    }
+
+    /// <summary>
+    /// Executes a script, a text with several statements, with one Hrana <c>sequence</c> request: the server splits the
+    /// text, runs the statements in order and stops at the first failure. It takes no parameters and returns nothing,
+    /// neither rows nor counts. Synchronous like <see cref="ExecuteStmt"/>.
+    /// </summary>
+    public void ExecuteSequence(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        if (!_syncSend)
+        {
+            ExecuteSequenceAsync(sql, timeout, cancellationToken).GetAwaiter().GetResult();
+            return;
+        }
+
+        CheckSequenceResult(PostPipeline(BuildSequenceRequest(sql), timeout, cancellationToken));
+    }
+
+    /// <summary>The asynchronous twin of <see cref="ExecuteSequence"/>.</summary>
+    public async Task ExecuteSequenceAsync(string sql, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        => CheckSequenceResult(await PostPipelineAsync(BuildSequenceRequest(sql), timeout, cancellationToken).ConfigureAwait(false));
+
+    private static HranaRequest BuildSequenceRequest(string sql)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        return new HranaRequest([new HranaBatchStatement(sql)], HranaRequestKind.Sequence);
     }
 
     /// <summary>
@@ -782,7 +808,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     // Whether the last statement is a COMMIT or a ROLLBACK.
     private static bool EndsTransaction(HranaRequest request)
-        => !request.Chain && request.Statements[^1].Sql is var sql && (IsRollback(sql) || IsCommit(sql));
+        => request.Kind == HranaRequestKind.Execute && request.Statements[^1].Sql is var sql && (IsRollback(sql) || IsCommit(sql));
 
     private static JsonElement? LastResult(JsonElement root)
         => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
@@ -1018,6 +1044,22 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
         ThrowIfTransactionLost(response);
         return outcome.Result;
+    }
+
+    // The answer to a sequence says only whether it worked.
+    private static void CheckSequenceResult(PipelineResponse response)
+    {
+        using var _ = response;
+        var result = GetResults(response.Root, expectedCount: 1, response.Added)[response.Added.Skip];
+        if (!IsResponseOfType(result, "sequence"))
+        {
+            var outcome = ParseResultEntry(result);
+            throw outcome.IsError && result.TryGetProperty("error"u8, out JsonElement _)
+                ? StatementError($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode, response)
+                : Malformed("the response is not a sequence result.");
+        }
+
+        ThrowIfTransactionLost(response);
     }
 
     private static List<HranaStatementOutcome> ParseBatchResult(PipelineResponse response, int expectedCount)
