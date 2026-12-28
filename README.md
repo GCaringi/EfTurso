@@ -173,6 +173,7 @@ Retries are **off by default**. Turn them on with `UseTurso(..., o => o.EnableRe
 | Timeouts (`TimeoutException`, the command timeout, the connect timeout) | Authentication and request errors: HTTP 400, 401, 403, 404 |
 | HTTP 408, 425, 429 and 5xx | Cancellation by your token or `DbCommand.Cancel()` (`OperationCanceledException`) |
 | A transaction that Turso Cloud rolled back because it was idle for too long | |
+| A transaction refused because another connection writes (`SQLITE_BUSY`, see [Transactions that read and then write](#transactions-that-read-and-then-write)) | |
 
 Each retry starts on a fresh server stream. EF retries the **whole unit of work**, so a transaction you open yourself has to go inside the strategy, as with any EF provider; the failed attempt's transaction is never committed, so its writes are not kept:
 
@@ -312,6 +313,36 @@ A server can ask for the next requests of a transaction to go to another address
 
 - **10 seconds without a request.** A pause of 9 seconds between two statements was fine; after 11 seconds the transaction had been rolled back. The next statement, or the `COMMIT`, throws a `HranaException` (`SQLITE_BUSY`, "the stream was idle for too long", or HTTP 404, "stream not found", after a longer pause) and nothing of the transaction is kept. Its `IsTransient` is `true`, so with `EnableRetryOnFailure` a transaction that runs inside the execution strategy starts again; one that always pauses for too long fails every time, until the retries run out. Do no slow work (calls to other services, long computations, waiting for a user) between the statements of a transaction. The time a statement takes does not count: single statements of 12 to 28 seconds, a `CREATE INDEX` included, completed.
 - **5 seconds for the whole transaction.** It was not enforced: transactions of up to 60 seconds committed, and so did one of 45 seconds while another connection was waiting to write. Do not rely on it, because Turso documents the limit and the other writers wait the whole time. Split large data migrations.
+
+#### Transactions that read and then write
+
+A transaction takes the write lock at its **first write**, so many of them can read at the same time. If it reads, another connection writes, and then it writes too, the server refuses that write at once: `HranaException` with `HranaCode` `SQLITE_BUSY`, "database is locked" (inside a `DbUpdateException` when it comes from `SaveChanges`). This protects your data: what the transaction read may no longer be true. Repeating only the statement does not help, because the whole transaction has to run again. There are two ways to handle it:
+
+- **Run it again**, when conflicts are rare. With `EnableRetryOnFailure` put the transaction inside the execution strategy, as shown in [Retries on transient failures](#retries-on-transient-failures): it starts again and reads the new values. Begin with `context.ChangeTracker.Clear()`, or EF Core keeps the values of the first attempt. Without the strategy catch the exception, roll back and start again yourself.
+- **Take the lock first**, for a short transaction that must not fail this way:
+
+  ```csharp
+  await using var tx = await db.Database.BeginImmediateTransactionAsync(); // BEGIN IMMEDIATE
+  var item = await db.Stock.SingleAsync(s => s.Id == id);
+  item.Quantity -= 1;
+  await db.SaveChangesAsync();
+  await tx.CommitAsync();
+  ```
+
+  The other writers, and the other transactions of this kind, wait until it ends; reads outside such transactions do not. It costs one request more. In ADO.NET it is `connection.BeginImmediateTransaction()`.
+
+  Keep it short, because the server does not refuse who waits (measured in December 2026):
+
+  | | Turso Cloud | Local `sqld` |
+  | --- | --- | --- |
+  | The transaction that holds the lock keeps sending requests | The others wait until it ends: 3 minutes in the longest test | After 5 seconds of somebody waiting it is cancelled (`TRANSACTION_TIMEOUT`) |
+  | It sends nothing | It is rolled back after 10 seconds | The same 5 seconds |
+
+  On Turso Cloud the wait is therefore limited by the client: the command timeout, or 100 seconds for `BeginImmediateTransaction`, then `TimeoutException`.
+
+`SaveChanges` without a transaction of your own is not affected, because it does not read first.
+
+#### When the transaction starts
 
 `BeginTransaction` sends nothing: the `BEGIN` goes to the server at the head of the first request of the transaction, in the same HTTP call, which saves one round trip per transaction. A transaction in which no statement runs costs no request at all, neither to begin nor to commit, roll back or dispose. The consequence is that a problem with the server (unreachable, wrong token) is reported by the first statement and not by `BeginTransaction`. On Turso Cloud a transaction with one `INSERT` took about 1.9 round trips instead of 2.6 (measured by the `#43 benchmark` of the cloud gate). The `COMMIT` still needs its own request: when it is sent the provider cannot know that it follows the last statement, and holding the last statement back to send the two together would delay its result and its error.
 
