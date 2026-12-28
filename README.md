@@ -329,7 +329,16 @@ A transaction takes the write lock at its **first write**, so many of them can r
   await tx.CommitAsync();
   ```
 
-  The other writers, and the other transactions of this kind, wait until it ends; reads outside such transactions do not. It costs one request more. Keep it well under 5 seconds: when somebody waits for longer than that, `sqld` cancels the transaction that holds the lock (`TRANSACTION_TIMEOUT`). In ADO.NET it is `connection.BeginImmediateTransaction()`.
+  The other writers, and the other transactions of this kind, wait until it ends; reads outside such transactions do not. It costs one request more. In ADO.NET it is `connection.BeginImmediateTransaction()`.
+
+  Keep it short, because the server does not refuse who waits (measured in December 2026):
+
+  | | Turso Cloud | Local `sqld` |
+  | --- | --- | --- |
+  | The transaction that holds the lock keeps sending requests | The others wait until it ends: 3 minutes in the longest test | After 5 seconds of somebody waiting it is cancelled (`TRANSACTION_TIMEOUT`) |
+  | It sends nothing | It is rolled back after 10 seconds | The same 5 seconds |
+
+  On Turso Cloud the wait is therefore limited by the client: the command timeout, or 100 seconds for `BeginImmediateTransaction`, then `TimeoutException`.
 
 `SaveChanges` without a transaction of your own is not affected, because it does not read first.
 
