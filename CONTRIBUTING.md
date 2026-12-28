@@ -179,8 +179,8 @@ integration and conformance tests are *skipped* with a message telling you to st
 **NativeAOT smoke test:** `EfTurso.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
 
 ```shell
-dotnet publish test/EfTurso.AotSmokeTest -c Release -o artifacts/aot
-artifacts/aot/EfTurso.AotSmokeTest
+dotnet publish test/EfTurso.AotSmokeTest -c Release -o bin/aot
+bin/aot/EfTurso.AotSmokeTest
 ```
 
 It needs the [prerequisites of NativeAOT](https://aka.ms/nativeaot-prerequisites) (a C++ toolchain; on Windows use a Developer Command Prompt). The CI runs it on every pull request.
