@@ -28,9 +28,9 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `FullJoin`, `MaxBy` and `MinBy` (new in EF Core 11) | Supported | Also with a `decimal` key, compared as a double. |
 | `Hour`, `Minute` and `Second` of a `TimeOnly` (new in EF Core 11) | Supported | |
 | Other members of `TimeOnly` (`Millisecond`, `AddHours`, `IsBetween`, `FromDateTime`, ...), an element of a `byte[]` by position | **Unsupported** | `The LINQ expression '...' could not be translated.` 16 tests pin this. |
-| `Regex.IsMatch` | **Unsupported** | The server answers `no such function: REGEXP` ([#247](https://github.com/GCaringi/EfTurso/issues/247)). Use `EF.Functions.Like`, or filter after `AsEnumerable()`. |
 | Set operations (`Union`, `Concat`, `Intersect`, `Except`) | Supported | Not inside a collection projection, see below. |
 | Raw SQL (`FromSql`, `ExecuteSql`) | Supported | Named parameters (`@name`, `:name`, `$name`) only; positional `?` is rejected. |
+| `Regex.IsMatch` | **Partial** | Works on Turso Cloud, which runs the pattern with PCRE2: the usual syntax gives the same results as .NET, but `\uXXXX` and `\p{IsGreek}` are refused, an emoji counts as one character, and a NULL text gives `false`. A local `sqld` has no such function and answers `no such function: REGEXP`: there use `EF.Functions.Like` or `EF.Functions.Glob`, or filter after `AsEnumerable()`. |
 | Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 36 conformance tests pin this. |
 | Collection projection after `Distinct` or `GroupBy` without the identifying columns | **Unsupported** | `Unable to translate a collection subquery in a projection since either parent or the subquery doesn't project necessary information...` Project the key of the outer entity too. |
 | Member access on a constructor call that has to be evaluated on the client | **Unsupported** | `The LINQ expression '...' could not be translated.` Call `AsEnumerable()` before the member access. |
