@@ -136,6 +136,21 @@ Settings and behavior you will want to know about once the first program runs.
 
 The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)).
 
+### Starting from an existing database
+
+`dotnet ef dbcontext scaffold` generates the entities and the context from the tables of a Turso database. The project needs the packages `EfTurso` and `Microsoft.EntityFrameworkCore.Design`:
+
+```shell
+dotnet user-secrets init
+dotnet user-secrets set ConnectionStrings:Turso "Server=https://<db>-<org>.turso.io;Token=<token>"
+dotnet ef dbcontext scaffold Name=ConnectionStrings:Turso EfTurso --output-dir Models
+```
+
+- Give the connection string by name, as above. If you write it in the command, **the token ends up in the generated code**; `--no-onconfiguring` avoids that too. A name is read from the configuration of the application, so it needs a project with a host (ASP.NET Core or a worker).
+- The result is the one of the Sqlite provider: tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`. The lock table of the migrations and the `libsql_` tables are left out.
+- To choose the CLR types, it reads up to 65,537 rows of each table, which count as rows read in your Turso plan. Use `--table` to limit it.
+- An index on an expression, a vector index included, cannot be scaffolded: the command stops and names it. Scaffold the other tables with `--table`.
+
 ### Migration lock
 
 `Database.Migrate()` takes a lock row in `__EFMigrationsLock` so two migrators never run at once. A lock that has not been touched for 5 minutes is assumed to belong to a migrator that crashed and is taken over, and its age is measured with the server clock. The lock is not renewed while a migration runs (measured on Turso Cloud, #95: a write from a second connection waits for an open write transaction, so a heartbeat on a second connection could not renew it; the timeout is the only protection), so if one of your migrations can take longer than 5 minutes (a backfill, an index on a large table), raise it with `MigrationsLockTimeout`, otherwise a second migrator would take the lock and run in parallel with the first. A single statement that takes longer than the command timeout (100 seconds by default) also needs a longer `CommandTimeout`.
