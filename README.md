@@ -261,6 +261,10 @@ A server can ask for the next requests of a transaction to go to another address
 - `System.Half` values can be parameters and are read with `GetFieldValue<Half>`. They are stored as `REAL`, like `float`. For entity properties see the [types table](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md#types).
 - `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);`
 
+#### Trimming and NativeAOT
+
+`EfTurso.Data` can be used in applications published with `PublishTrimmed` or `PublishAot`: the package declares it, the build checks it, and the CI runs a native executable against `sqld`. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
+
 ### Checking the database
 
 `Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet.
@@ -306,6 +310,7 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
   EfTurso.Data.Tests/
   EfTurso.Tests/
   EfTurso.FunctionalTests/
+  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Data
 ```
 
 ## Resources

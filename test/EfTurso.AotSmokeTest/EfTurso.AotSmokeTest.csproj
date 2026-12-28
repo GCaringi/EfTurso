@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A console application published with NativeAOT that uses EfTurso.Data against sqld (#154).
+    How to run it: CONTRIBUTING.md, "NativeAOT smoke test".
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PublishAot>true</PublishAot>
+    <!-- Any warning of the compiler, the trimmer or the AOT compiler fails the publish, with its details. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EfTurso.Data\EfTurso.Data.csproj" />
+    <!-- Analyze and compile the whole library, not only the members this program calls. -->
+    <TrimmerRootAssembly Include="EfTurso.Data" />
+  </ItemGroup>
+
+</Project>

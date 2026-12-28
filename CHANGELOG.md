@@ -7,17 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `EfTurso.Data` declares itself compatible with trimming and NativeAOT (#154): an application that uses the ADO.NET layer without EF Core can be published with `PublishAot` or `PublishTrimmed` and no warnings from this package. Every pull request publishes a native executable and runs it against sqld. The `EfTurso` package is not covered: EF Core itself does not fully support NativeAOT.
 - `System.Half` values in ADO.NET (#167): as command parameters, stored as `REAL` like `float` (`NaN` and the infinities as NULL), and with `GetFieldValue<Half>`. A parameter of this type was refused with "The parameter value type 'System.Half' is not supported".
 - `System.Half` entity properties (#167): EF Core 11 maps them on SQLite, but `SaveChanges` and queries failed on Turso. In a query compare them with a variable, not with a constant ([types table](docs/COMPATIBILITY.md#types)).
 
 ### Fixed
+- `TursoDataReader.GetFieldType` returns `object`, and no longer `DBNull`, for a column without a declared type whose first value is NULL (#154).
+- `TursoDataReader.GetFieldValue<T>` reads nullable enums (`GetFieldValue<MyEnum?>`), which threw an `InvalidCastException` (#154).
 - `TursoConnection.CloseAsync` and `DisposeAsync` no longer block a thread (#146). When a transaction was left open they ask the server to close its stream, and they waited for the answer synchronously, for up to 2 seconds with a slow or unreachable server. The request is now awaited, with the same limit. `await using` and the asynchronous methods of EF Core use them, so nothing changes in your code. `Close` and `Dispose` behave as before.
 - Internal: clearing the stream before a retry waits for a request that is still running on the same connection (#147). The answer of that request could bring back the stream just cleared. No such case is known: a retry normally starts after the failed request has ended.
 
 ### Changed
 - Reading results costs less memory and time (#15): the answer of the server is parsed once, from the bytes received, instead of twice from a copy as text, and the values are decoded without a temporary text for each one. Measured without a network, on 10,000 rows of 10 columns (3.6 MB): 4.4 MB allocated instead of 25.7, and 12 ms instead of 27. The values and the errors are the same, and `MaxResponseSize` works as before.
 - Sending commands costs less memory and time (#23): the request is written straight to the bytes that are sent, instead of going through a tree of JSON objects and a text. Measured without a network, a batch of 1,000 commands with 5 parameters allocates 2.4 MB instead of 11.1, and a command with a BLOB of 1 MB 1.3 MB instead of 10.7. The server receives the same requests, byte for byte.
-- Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it.
+- Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.

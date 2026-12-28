@@ -141,12 +141,40 @@ jobs:
           name: test-results-sqld
           path: TestResults/
 
+  # EfTurso.Data declares itself compatible with trimming and NativeAOT (#154). The analyzers check it at
+  # build time; this job publishes a real native executable (any warning fails it) and runs it.
+  aot-smoke:
+    name: NativeAOT smoke test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      sqld:
+        image: ghcr.io/tursodatabase/libsql-server:v0.24.32
+        ports:
+          - 8080:8080
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Publish as a native executable
+        run: dotnet publish test/EfTurso.AotSmokeTest -c Release -o "$RUNNER_TEMP/aot"
+
+      - name: Run it against sqld
+        run: |
+          curl -sf --retry 60 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+          "$RUNNER_TEMP/aot/EfTurso.AotSmokeTest"
+
   # The single status check to require for merging. It passes when the test jobs passed or were
   # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld]
+    needs: [changes, build-test, test-sqld, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
