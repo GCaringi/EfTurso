@@ -4,7 +4,7 @@ What works with EfTurso, what does not, and why. Read this before you hit an exc
 
 EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` and `Half` constants](#float-and-half-constants).
 
-This page is checked against the conformance suite: the official EF Core Northwind, update and translation test bases, run against a real server. Last full run on a local `sqld`: 28 December 2026 (.NET 11 line, after `11.0.1-alpha`), **3115 passed, 0 failed, 12 not executed** (11 skipped by EF Core or here, see [Tests that are not run](#tests-that-are-not-run)). Last full run of this line on Turso Cloud: 16 December 2026 (before `11.0.0-alpha.1`), **2351 passed, 0 failed, 9 not executed**; the suites added since then have not run there.
+This page is checked against the conformance suite: the official EF Core Northwind, update and translation test bases, run against Turso Cloud. Last full run on Turso Cloud: 28 December 2026 (`11.0.1-beta`), **3124 passed, 0 failed, 11 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
 ## Legend
 
@@ -137,7 +137,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 
 ## Tests that are not run
 
-The run of 28 December 2026 reports 12 tests as "not executed". One is a test of this repository that only makes sense on Turso Cloud. The other 11 are below. Each is skipped with the number of an issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The Turso Cloud run of 28 December 2026 reports 11 tests as "not executed". Each is skipped with the number of an issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |
