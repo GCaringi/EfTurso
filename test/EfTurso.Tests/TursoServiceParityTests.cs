@@ -35,6 +35,8 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         "Microsoft.EntityFrameworkCore.Migrations.IHistoryRepository",
         "Microsoft.EntityFrameworkCore.Query.IQueryTranslationPostprocessorFactory",
         "Microsoft.EntityFrameworkCore.Query.IQuerySqlGeneratorFactory",
+        // No REGEXP, a function the server does not have (#247).
+        "Microsoft.EntityFrameworkCore.Query.IMethodCallTranslatorProvider",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];
