@@ -5,7 +5,9 @@
 // "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
 #pragma warning disable EF1001
 
+using EfTurso.Scaffolding.Internal;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Scaffolding;
 using Microsoft.EntityFrameworkCore.Sqlite.Design.Internal;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,10 +19,18 @@ namespace EfTurso.Design.Internal;
 /// Everything that can be inherited from the Sqlite provider is
 /// reused as-is, so the Sqlite annotation/code generation (e.g. <c>Sqlite:Autoincrement</c>
 /// for integer primary keys) is preserved in generated migrations instead of being dropped.
+/// Only <c>dotnet ef dbcontext scaffold</c> needs its own services: one reads the schema through a Turso
+/// connection, the other writes <c>UseTurso</c> in the generated context (#152).
 /// </summary>
 public sealed class TursoDesignTimeServices : IDesignTimeServices
 {
     /// <inheritdoc />
     public void ConfigureDesignTimeServices(IServiceCollection serviceCollection)
-        => new SqliteDesignTimeServices().ConfigureDesignTimeServices(serviceCollection);
+    {
+        // The Sqlite services are added only where nothing is registered yet.
+        serviceCollection
+            .AddSingleton<IDatabaseModelFactory, TursoDatabaseModelFactory>()
+            .AddSingleton<IProviderConfigurationCodeGenerator, TursoCodeGenerator>();
+        new SqliteDesignTimeServices().ConfigureDesignTimeServices(serviceCollection);
+    }
 }

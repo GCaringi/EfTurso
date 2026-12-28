@@ -54,7 +54,7 @@ public class HranaBatchRequestTests
 
         var results = await client.ExecuteChainAsync(
         [
-            new HranaBatchStatement("INSERT INTO t VALUES (:v)", NamedArgs: [new NamedArg("v", JsonValue.Create("x"))]),
+            new HranaBatchStatement("INSERT INTO t VALUES (:v)", NamedArgs: [new NamedArg("v", HranaValue.Text("x"))]),
             new HranaBatchStatement("UPDATE t SET a = 1"),
             new HranaBatchStatement("SELECT 1", WantRows: true),
         ]);

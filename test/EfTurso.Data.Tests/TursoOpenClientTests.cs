@@ -16,24 +16,24 @@ public class TursoOpenClientTests
     }
 
     [Fact]
-    public void A_command_on_a_closed_connection_fails_before_any_request()
+    public async Task A_command_on_a_closed_connection_fails_before_any_request()
     {
         using var connection = new TursoConnection(Unreachable);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1";
 
         Assert.Throws<InvalidOperationException>(() => command.ExecuteNonQuery());
-        Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteScalarAsync()).GetAwaiter().GetResult();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteScalarAsync());
     }
 
     [Fact]
-    public void A_command_without_text_is_rejected_by_both_paths()
+    public async Task A_command_without_text_is_rejected_by_both_paths()
     {
         using var connection = new TursoConnection(Unreachable);
         connection.Open();
         using var command = connection.CreateCommand();
 
         Assert.Equal("CommandText is empty.", Assert.Throws<InvalidOperationException>(() => command.ExecuteNonQuery()).Message);
-        Assert.Equal("CommandText is empty.", Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteNonQueryAsync()).GetAwaiter().GetResult().Message);
+        Assert.Equal("CommandText is empty.", (await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteNonQueryAsync())).Message);
     }
 }

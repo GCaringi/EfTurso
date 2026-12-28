@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace EfTurso.Data;
 
 /// <summary>One statement of a longer SQL text, with the names of the parameters it uses (without the prefix).</summary>
@@ -12,8 +14,54 @@ internal readonly record struct SqlStatement(string Text, IReadOnlyCollection<st
 /// It knows nothing of the grammar, so it would cut the body of a <c>CREATE TRIGGER</c> in pieces. Use it only for
 /// <c>INSERT</c>, <c>UPDATE</c>, <c>DELETE</c> and <c>SELECT</c>.
 /// </remarks>
-internal static class SqlStatementSplitter
+internal static partial class SqlStatementSplitter
 {
+    // Comments, strings, quoted names and parameters are matched so that the words in them are not taken for keywords.
+    // replace( is the function; REPLACE INTO is a statement.
+    [GeneratedRegex("""--[^\n]*|/\*[\s\S]*?(?:\*/|$)|'[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\]|[@:$]\w+|replace\s*\(|(?<word>\w+)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Words();
+
+    /// <summary>
+    /// Whether the text is a <c>SELECT</c> or a <c>VALUES</c>, also after a <c>WITH</c>. When in doubt it says no. It
+    /// does not look for a second statement, which the server refuses.
+    /// </summary>
+    public static bool IsQuery(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var with = false;
+        for (var match = Words().Match(sql); match.Success; match = match.NextMatch())
+        {
+            var word = match.Groups["word"].ValueSpan;
+            if (word.IsEmpty)
+            {
+                continue;
+            }
+
+            if (!with)
+            {
+                if (Is(word, "SELECT") || Is(word, "VALUES"))
+                {
+                    return true;
+                }
+
+                if (!Is(word, "WITH"))
+                {
+                    return false;
+                }
+
+                with = true;
+            }
+            else if (Is(word, "INSERT") || Is(word, "UPDATE") || Is(word, "DELETE") || Is(word, "REPLACE"))
+            {
+                return false;
+            }
+        }
+
+        return with;
+
+        static bool Is(ReadOnlySpan<char> word, string keyword) => word.Equals(keyword, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The statements of <paramref name="sql"/> in order, without their semicolon and without empty ones.</summary>
     public static List<SqlStatement> Split(string sql)
     {

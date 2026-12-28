@@ -123,7 +123,7 @@ public class TursoDeferredBeginTests
     }
 
     [Fact]
-    public void A_transaction_without_statements_costs_no_request_to_commit_roll_back_or_dispose()
+    public async Task A_transaction_without_statements_costs_no_request_to_commit_roll_back_or_dispose()
     {
         var (connection, server) = Open();
         using var _ = connection;
@@ -131,7 +131,7 @@ public class TursoDeferredBeginTests
         connection.BeginTransaction().Commit();
         connection.BeginTransaction().Rollback();
         connection.BeginTransaction().Dispose();
-        connection.BeginTransactionAsync().AsTask().GetAwaiter().GetResult().CommitAsync().GetAwaiter().GetResult();
+        await (await connection.BeginTransactionAsync()).CommitAsync();
 
         Assert.Empty(server.Requests);
         Assert.Null(connection.CurrentTransaction); // each one finished

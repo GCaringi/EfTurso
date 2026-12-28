@@ -83,4 +83,50 @@ public class CloudConcurrentWriterTests(Xunit.Abstractions.ITestOutputHelper out
             Execute(first, $"DROP TABLE IF EXISTS {table}");
         }
     }
+
+    /// <summary>
+    /// Pins a limit (#245): a transaction starts without a lock, so if it only reads and another connection then
+    /// writes, its own write is refused at once. Rolling back and starting again works.
+    /// </summary>
+    [TursoFact]
+    public void A_transaction_that_has_read_cannot_write_after_another_connection_wrote()
+    {
+        var table = UniqueTableName;
+        using var first = new TursoConnection(TursoTestTarget.ConnectionString);
+        using var second = new TursoConnection(TursoTestTarget.ConnectionString);
+        first.Open();
+        second.Open();
+        try
+        {
+            Execute(first, $"CREATE TABLE {table} (id INTEGER PRIMARY KEY, value TEXT)");
+            Execute(first, $"INSERT INTO {table} VALUES (1, 'start')");
+
+            using (var transaction = first.BeginTransaction())
+            {
+                using (var read = first.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = $"SELECT value FROM {table}";
+                    Assert.Equal("start", read.ExecuteScalar());
+                }
+
+                Execute(second, $"UPDATE {table} SET value = 'second'");
+
+                var error = Assert.Throws<HranaException>(() => Execute(first, $"UPDATE {table} SET value = 'first'", transaction));
+                Assert.Equal("SQLITE_BUSY", error.HranaCode);
+                Assert.True(error.IsTransient);
+                transaction.Rollback();
+            }
+
+            using (var transaction = first.BeginTransaction())
+            {
+                Execute(first, $"UPDATE {table} SET value = 'first'", transaction);
+                transaction.Commit();
+            }
+        }
+        finally
+        {
+            Execute(first, $"DROP TABLE IF EXISTS {table}");
+        }
+    }
 }

@@ -36,6 +36,19 @@ public sealed class TursoTransaction : DbTransaction
         return transaction;
     }
 
+    // The transaction exists only once the server has accepted the BEGIN IMMEDIATE.
+    internal static TursoTransaction BeginImmediate(TursoConnection connection)
+    {
+        connection.GetOpenClient().BeginImmediate();
+        return connection.CurrentTransaction = new TursoTransaction(connection);
+    }
+
+    internal static async Task<TursoTransaction> BeginImmediateAsync(TursoConnection connection, CancellationToken cancellationToken)
+    {
+        await connection.GetOpenClient().BeginImmediateAsync(cancellationToken).ConfigureAwait(false);
+        return connection.CurrentTransaction = new TursoTransaction(connection);
+    }
+
     internal bool IsCompleted => _completed;
 
     // True while no statement has run in the transaction: its BEGIN is still waiting to travel with the first one (see
