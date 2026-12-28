@@ -1,4 +1,6 @@
-![EfTurso logo](assets/icon_96.png)
+<div align="center">
+
+<img src="assets/icon_final_512.png" alt="EfTurso" width="96" />
 
 # EfTurso
 
@@ -15,6 +17,8 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 > **Pre-release (`10.0.1-alpha`):** usable and tested against Turso Cloud, but the API may still change and it is not recommended for production yet. It follows [Semantic Versioning](#versioning): until the first stable `10.x` version, any release can contain breaking changes, listed in the [changelog](https://github.com/GCaringi/EfTurso/blob/master/CHANGELOG.md). What works and what does not is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md). Feedback and bug reports are very welcome.
 >
 > **Disclaimer:** community project, not officially affiliated with Turso. Built independently on the public Hrana protocol spec and the libSQL ecosystem.
+
+</div>
 
 ---
 

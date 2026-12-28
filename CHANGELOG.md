@@ -32,12 +32,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
-- The logo of the README is visible on GitHub on every branch, and the README inside the packages has the absolute address that nuget.org needs (#82).
+- The README inside the packages is plain Markdown with an absolute address for the logo, because nuget.org shows HTML as text and does not load relative images (#82).
 - README (#82): an ASP.NET Core example, the `float` comparison among the known limits, all the cases in which `HranaException.IsTransient` is `true`, and links and a logo that also work on the NuGet page.
 - Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
+- The test of the command timeout over the two requests of a script has more room for a slow machine: it failed once in CI (#82).
 - The streaming test of the cloud gate no longer fails with "database is locked" when other tests write to the same database, and a new test pins that limit of a transaction that reads before it writes (#245).
 - `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).
 - A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
