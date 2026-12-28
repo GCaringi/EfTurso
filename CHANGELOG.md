@@ -6,8 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [10.0.1-beta] - 2026-12-28
+
+The first public beta. The repository is public since this version.
+
 ### Added
-- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. Custom implementations of `ITursoRelationalConnection` have to add the two methods.
+- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. This is a breaking change only for custom implementations of `ITursoRelationalConnection`, which have to add the two methods.
 - Tracing (#130): a span for each request to the server, from the `ActivitySource` named `EfTurso`, with the kind of request, the number of statements and the error code of the server, which can arrive with HTTP 200. The SQL text, the values, the token and the error messages are never recorded. See "Tracing" in the README.
 - `Streaming=true` in the connection string (#145): the rows of a query are read from the server while the application reads them, so the memory used does not grow with the result and `MaxResponseSize` limits a single row. Off by default, because Turso Cloud interrupts a result nobody reads for about 10 seconds or more; see "Reading large results" in the README for this and the other limits.
 - `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
@@ -244,7 +248,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-beta...HEAD
+[10.0.1-beta]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...v10.0.1-beta
 [10.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v10.0.1-alpha
 [10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha
