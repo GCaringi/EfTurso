@@ -4,10 +4,21 @@ using System.Text.Json;
 namespace EfTurso.Data;
 
 /// <summary>
-/// The statements of one pipeline call: each one an <c>execute</c> request, or all of them the steps of one
-/// <c>batch</c> request that stops at the first failure (<paramref name="Chain"/>).
+/// The statements of one pipeline call and how they are sent.
 /// </summary>
-internal readonly record struct HranaRequest(IReadOnlyList<HranaBatchStatement> Statements, bool Chain);
+internal readonly record struct HranaRequest(IReadOnlyList<HranaBatchStatement> Statements, HranaRequestKind Kind);
+
+internal enum HranaRequestKind
+{
+    /// <summary>Each statement is an <c>execute</c> request.</summary>
+    Execute,
+
+    /// <summary>All of them are the steps of one <c>batch</c> request that stops at the first failure.</summary>
+    Chain,
+
+    /// <summary>The only "statement" is a script: a text with several statements, sent as one <c>sequence</c> request.</summary>
+    Sequence,
+}
 
 /// <summary>The request the client adds after the statements.</summary>
 internal enum HranaTrailer
@@ -53,16 +64,24 @@ internal static class HranaRequestWriter
                 WriteExecute(writer, Begin);
             }
 
-            if (request.Chain)
+            switch (request.Kind)
             {
-                WriteChain(writer, request.Statements);
-            }
-            else
-            {
-                for (var i = 0; i < request.Statements.Count; i++)
-                {
-                    WriteExecute(writer, request.Statements[i]);
-                }
+                case HranaRequestKind.Chain:
+                    WriteChain(writer, request.Statements);
+                    break;
+                case HranaRequestKind.Sequence:
+                    writer.WriteStartObject();
+                    writer.WriteString("type"u8, "sequence"u8);
+                    writer.WriteString("sql"u8, request.Statements[0].Sql);
+                    writer.WriteEndObject();
+                    break;
+                default:
+                    for (var i = 0; i < request.Statements.Count; i++)
+                    {
+                        WriteExecute(writer, request.Statements[i]);
+                    }
+
+                    break;
             }
 
             if (trailer != HranaTrailer.None)
@@ -88,7 +107,7 @@ internal static class HranaRequestWriter
     }
 
     /// <summary>The request that only closes a stream.</summary>
-    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], Chain: false), begin: false, HranaTrailer.Close);
+    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), begin: false, HranaTrailer.Close);
 
     private static void WriteExecute(Utf8JsonWriter writer, HranaBatchStatement statement)
     {

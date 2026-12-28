@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace EfTurso.Data;
@@ -129,10 +130,47 @@ public sealed class TursoCommand : DbCommand
         }
     }
 
+    /// <summary>
+    /// Runs the command and returns the number of rows it changed. A text with several statements (a script) works too,
+    /// if the command has no parameters: it stops at the first failure and, outside a transaction, what ran before stays
+    /// saved.
+    /// </summary>
+    /// <returns>The number of rows changed; -1 for a script, because the server does not report it.</returns>
     public override int ExecuteNonQuery()
     {
-        var result = ExecuteCore(wantRows: false);
-        return ToInt32(result.AffectedRowCount);
+        var sql = CommandText;
+        var started = Stopwatch.GetTimestamp();
+        return Execute((client, args, token) =>
+        {
+            try
+            {
+                return ToInt32(client.ExecuteStmt(sql, null, args, wantRows: false, Timeout, token).AffectedRowCount);
+            }
+            catch (HranaException ex) when (IsScript(ex, args))
+            {
+                client.ExecuteSequence(sql, TimeoutLeft(started), token);
+                return -1;
+            }
+        });
+    }
+
+    // The server refuses several statements in one execute request before it runs any of them, so the text can be sent
+    // again as a sequence. Asking the server is the only way that never gets it wrong: a semicolon can be in a string, in
+    // a comment or in the body of a trigger. A sequence has no parameters, so with them the error stays.
+    private static bool IsScript(HranaException ex, List<NamedArg> args)
+        => ex.HranaCode == "SQL_MANY_STATEMENTS" && args.Count == 0;
+
+    // CommandTimeout limits the execution, not each of its requests.
+    private TimeSpan TimeoutLeft(long started)
+    {
+        var limit = Timeout;
+        if (limit == System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            return limit;
+        }
+
+        var left = limit - Stopwatch.GetElapsedTime(started);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     public override object? ExecuteScalar()
@@ -218,10 +256,26 @@ public sealed class TursoCommand : DbCommand
         return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
     }
 
-    public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    /// <inheritdoc cref="ExecuteNonQuery" />
+    public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
-        var result = await ExecuteCoreAsync(wantRows: false, cancellationToken).ConfigureAwait(false);
-        return ToInt32(result.AffectedRowCount);
+        var sql = CommandText;
+        var started = Stopwatch.GetTimestamp();
+        return ExecuteAsync(
+            async (client, args, token) =>
+            {
+                try
+                {
+                    var result = await client.ExecuteStmtAsync(sql, null, args, wantRows: false, Timeout, token).ConfigureAwait(false);
+                    return ToInt32(result.AffectedRowCount);
+                }
+                catch (HranaException ex) when (IsScript(ex, args))
+                {
+                    await client.ExecuteSequenceAsync(sql, TimeoutLeft(started), token).ConfigureAwait(false);
+                    return -1;
+                }
+            },
+            cancellationToken);
     }
 
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
