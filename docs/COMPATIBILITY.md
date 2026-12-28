@@ -68,6 +68,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Nested or parallel transactions on one connection | Not available | SQLite has none; the provider rejects the second `BeginTransaction`. |
 | Optimistic concurrency with a concurrency token | Supported | As in the Sqlite provider. There is no database-generated row version (SQLite has none): maintain the token yourself. |
 | Concurrent writers | **Partial** | A write from a second connection waits for an open write transaction to finish (measured on Turso Cloud). A long transaction delays other writers. |
+| A transaction that reads and then writes, with another writer in between | **Partial** | The write is refused with `SQLITE_BUSY`. `EnableRetryOnFailure` runs the transaction again, and `BeginImmediateTransaction()` takes the lock first (README, "Transactions that read and then write"). |
 | Automatic retry of transient failures | Supported | Opt-in with `EnableRetryOnFailure`; see the README. |
 
 ## Migrations
@@ -90,7 +91,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `double` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
 | `float` | REAL | As `double`. **Partial** for queries: a comparison with a constant can give wrong rows, see [`float` and `Half` constants](#float-and-half-constants). |
 | `Half` | REAL | Entity properties, ADO.NET parameters and `GetFieldValue<Half>`. `NaN` and the infinities are stored as NULL. **Partial** for queries, with the same limit as `float`. |
-| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
+| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
 | `Guid` | TEXT | Upper case. |
 | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. |

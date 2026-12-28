@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using EfTurso.Data;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -16,6 +17,10 @@ namespace EfTurso.Infrastructure;
 /// </summary>
 public class TursoRelationalConnection : RelationalConnection, ITursoRelationalConnection
 {
+    // Set while BeginImmediateTransaction runs, so that the transaction EF Core begins in it is an immediate one. This
+    // keeps what EF Core does around it: logging, interceptors and the check for a transaction already open.
+    private bool _immediate;
+
     /// <summary>
     /// Creates a new Turso relational connection.
     /// </summary>
@@ -32,6 +37,73 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     /// <inheritdoc />
     public virtual void ResetStream()
         => (DbConnection as TursoConnection)?.ResetStream();
+
+    /// <inheritdoc />
+    public virtual IDbContextTransaction BeginImmediateTransaction()
+    {
+        _immediate = true;
+        try
+        {
+            return BeginTransaction();
+        }
+        finally
+        {
+            _immediate = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IDbContextTransaction> BeginImmediateTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        _immediate = true;
+        try
+        {
+            return await BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _immediate = false;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override DbTransaction ConnectionBeginTransaction(IsolationLevel isolationLevel)
+    {
+        if (!_immediate)
+        {
+            return base.ConnectionBeginTransaction(isolationLevel);
+        }
+
+        try
+        {
+            return ((TursoConnection)DbConnection).BeginImmediateTransaction();
+        }
+        catch
+        {
+            Close(); // EF Core has just opened it for the transaction, and only closes it with one
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask<DbTransaction> ConnectionBeginTransactionAsync(
+        IsolationLevel isolationLevel, CancellationToken cancellationToken = default)
+    {
+        if (!_immediate)
+        {
+            return await base.ConnectionBeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await ((TursoConnection)DbConnection).BeginImmediateTransactionAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await CloseAsync().ConfigureAwait(false); // see ConnectionBeginTransaction
+            throw;
+        }
+    }
 
     /// <inheritdoc />
     protected override DbConnection CreateDbConnection()

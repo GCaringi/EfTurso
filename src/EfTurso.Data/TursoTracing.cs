@@ -25,7 +25,7 @@ internal static class TursoTracing
         => Start(
             request.Kind switch
             {
-                HranaRequestKind.Execute => "execute",
+                HranaRequestKind.Execute or HranaRequestKind.BeginImmediate => "execute",
                 HranaRequestKind.Chain => "batch",
                 HranaRequestKind.Sequence => "sequence",
                 HranaRequestKind.Describe => "describe",

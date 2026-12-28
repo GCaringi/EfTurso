@@ -111,6 +111,50 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Starts a transaction that takes the write lock at once (#245). Unlike the plain <c>BEGIN</c>, this one is sent by
+    /// itself and its answer is checked before anything else: the server can well refuse it, because another connection
+    /// writes, and the statements after it in the same request would then run outside the transaction and be saved.
+    /// </summary>
+    public void BeginImmediate(CancellationToken cancellationToken = default)
+    {
+        if (!_syncSend)
+        {
+            BeginImmediateAsync(cancellationToken).GetAwaiter().GetResult();
+            return;
+        }
+
+        _keepStreamOpen = true;
+        try
+        {
+            Send(BeginImmediateRequest, ParseExecuteResult, timeout: null, cancellationToken);
+        }
+        catch
+        {
+            EndTransactionStream();
+            TryAbsorbRollback(CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>The asynchronous twin of <see cref="BeginImmediate"/>.</summary>
+    public async Task BeginImmediateAsync(CancellationToken cancellationToken = default)
+    {
+        _keepStreamOpen = true;
+        try
+        {
+            await SendAsync(BeginImmediateRequest, ParseExecuteResult, timeout: null, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            EndTransactionStream();
+            await TryAbsorbRollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static readonly HranaRequest BeginImmediateRequest = new([new HranaBatchStatement("BEGIN IMMEDIATE")], HranaRequestKind.BeginImmediate);
+
+    /// <summary>
     /// Whether the <c>BEGIN</c> of the current transaction has not been sent yet, because no statement has run in it.
     /// Committing, rolling back or abandoning such a transaction needs no request.
     /// </summary>
@@ -860,7 +904,8 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     private TransactionLoss FindTransactionLoss(JsonElement root, AddedRequests added, HranaRequest request)
     {
-        if (!_keepStreamOpen)
+        // A BEGIN IMMEDIATE that was refused: there was no transaction yet, so none is lost.
+        if (!_keepStreamOpen || (request.Kind == HranaRequestKind.BeginImmediate && FirstResult(root) is { } first && ParseResultEntry(first).IsError))
         {
             return TransactionLoss.None;
         }
@@ -884,6 +929,11 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     private static bool EndsTransaction(HranaRequest request)
         => request.Kind == HranaRequestKind.Execute && request.Statements[^1].Sql is var sql && (IsRollback(sql) || IsCommit(sql));
 
+    private static JsonElement? FirstResult(JsonElement root)
+        => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
+            ? results[0]
+            : null;
+
     private static JsonElement? LastResult(JsonElement root)
         => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
             ? results[results.GetArrayLength() - 1]
@@ -898,12 +948,15 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     // The exception for an error of a statement. SQLITE_BUSY together with a closed stream is how Turso Cloud reports
     // that it rolled back a transaction left idle for too long (#162). Neither of the two is enough alone: a busy
     // statement can leave the transaction open, and Added.Begin means that it began with this request.
+    // With the transaction still open, SQLITE_BUSY means that another connection writes (#245). When it is lost instead,
+    // the statements before this one may have been saved outside it, so running it again would not be safe.
     private static HranaException StatementError(
         string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null)
         => new(message, code)
         {
             FailedStatement = failedStatement,
             TransactionRolledBack = response is { Loss: TransactionLoss.StreamClosed, Added.Begin: false } && code == "SQLITE_BUSY",
+            TransactionBusy = response is { Loss: TransactionLoss.None, Added.AutocommitCheck: true } && code == "SQLITE_BUSY",
         };
 
     // Called after the results have been parsed, so that an error of the server (a constraint, a transaction timeout)

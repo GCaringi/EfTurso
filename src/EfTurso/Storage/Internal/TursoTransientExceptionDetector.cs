@@ -9,7 +9,8 @@ namespace EfTurso.Storage.Internal;
 /// from the upstream providers.
 ///
 /// Transient: network-level failures (DNS, refused, reset, TLS), HTTP timeouts, and the HTTP
-/// statuses 408/425/429/5xx. Permanent: Hrana pipeline/SQL errors (no status code), auth errors
+/// statuses 408/425/429/5xx, and a transaction that has to run again (<see cref="HranaException.IsTransient"/>).
+/// Permanent: the other Hrana pipeline/SQL errors (no status code), auth errors
 /// (401/403), malformed requests (400/404) and user-initiated cancellation.
 /// </summary>
 /// <remarks>
@@ -36,7 +37,7 @@ public static class TursoTransientExceptionDetector
             OperationCanceledException => false,
             TimeoutException => true,
 
-            // HTTP-level failures with specific statuses, and a transaction the server rolled back for inactivity.
+            // HTTP-level failures with specific statuses, and a transaction the server rolled back for inactivity or refused because of another writer.
             HranaException hranaException => hranaException.IsTransient,
 
             // Anything else is permanent.

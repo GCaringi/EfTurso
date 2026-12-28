@@ -13,6 +13,9 @@ internal enum HranaRequestKind
     /// <summary>Each statement is an <c>execute</c> request.</summary>
     Execute,
 
+    /// <summary>The only statement is the <c>BEGIN IMMEDIATE</c> of a transaction (#245). Sent like <see cref="Execute"/>.</summary>
+    BeginImmediate,
+
     /// <summary>All of them are the steps of one <c>batch</c> request that stops at the first failure.</summary>
     Chain,
 
