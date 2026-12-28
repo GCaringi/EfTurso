@@ -68,9 +68,16 @@ public class CloudStreamingTests
                 Assert.False(ex.IsTransient);
             }
 
-            // In a transaction the result is read whole, so another command can run while the reader is open.
+            // In a transaction the result is read whole, so another command can run while the reader is open. It writes
+            // first, to hold the write lock: the test classes that run in parallel write to the same database, and a
+            // transaction that has only read could no longer write after them (#245).
             await using (var transaction = (TursoTransaction)await connection.BeginTransactionAsync())
             {
+                await using (var update = new TursoCommand($"UPDATE {table} SET pad = pad WHERE id = 1", connection) { Transaction = transaction })
+                {
+                    Assert.Equal(1, await update.ExecuteNonQueryAsync());
+                }
+
                 await using var command = new TursoCommand($"SELECT id FROM {table}", connection) { Transaction = transaction };
                 await using (var reader = await command.ExecuteReaderAsync())
                 {

@@ -16,4 +16,13 @@ public interface ITursoRelationalConnection : IRelationalConnection
     /// session. The retry strategy calls it between attempts so a retry never replays a stale or closed stream.
     /// </summary>
     void ResetStream();
+
+    /// <summary>
+    /// Begins a transaction that takes the write lock at once. Applications use
+    /// <c>Database.BeginImmediateTransaction()</c>.
+    /// </summary>
+    IDbContextTransaction BeginImmediateTransaction();
+
+    /// <inheritdoc cref="BeginImmediateTransaction"/>
+    Task<IDbContextTransaction> BeginImmediateTransactionAsync(CancellationToken cancellationToken = default);
 }

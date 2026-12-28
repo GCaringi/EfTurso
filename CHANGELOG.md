@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. Custom implementations of `ITursoRelationalConnection` have to add the two methods.
 - Tracing (#130): a span for each request to the server, from the `ActivitySource` named `EfTurso`, with the kind of request, the number of statements and the error code of the server, which can arrive with HTTP 200. The SQL text, the values, the token and the error messages are never recorded. See "Tracing" in the README.
 - `Streaming=true` in the connection string (#145): the rows of a query are read from the server while the application reads them, so the memory used does not grow with the result and `MaxResponseSize` limits a single row. Off by default, because Turso Cloud interrupts a result nobody reads for about 10 seconds or more; see "Reading large results" in the README for this and the other limits.
 - `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
@@ -27,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Internal: clearing the stream before a retry waits for a request that is still running on the same connection (#147). The answer of that request could bring back the stream just cleared. No such case is known: a retry normally starts after the failed request has ended.
 
 ### Changed
+- A transaction refused because another connection writes (`SQLITE_BUSY`) is transient (#245): `HranaException.IsTransient` is `true`, and `EnableRetryOnFailure` runs again a transaction that is inside the execution strategy. Without the strategy the exception reaches the application as before. The README explains when it happens and what to do.
 - Reading results costs less memory and time (#15): the answer of the server is parsed once, from the bytes received, instead of twice from a copy as text, and the values are decoded without a temporary text for each one. Measured without a network, on 10,000 rows of 10 columns (3.6 MB): 4.4 MB allocated instead of 25.7, and 12 ms instead of 27. The values and the errors are the same, and `MaxResponseSize` works as before.
 - Sending commands costs less memory and time (#23): the request is written straight to the bytes that are sent, instead of going through a tree of JSON objects and a text. Measured without a network, a batch of 1,000 commands with 5 parameters allocates 2.4 MB instead of 11.1, and a command with a BLOB of 1 MB 1.3 MB instead of 10.7. The server receives the same requests, byte for byte.
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
@@ -36,6 +38,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Tests
 - The official EF Core suites for joins, aggregates and the translations of strings, `TimeOnly` and `byte[]` run too, with own tests for `FullJoin`, `MaxBy` and `MinBy` of EF Core 11 (#165).
+- The streaming test of the cloud gate no longer fails with "database is locked" when other tests write to the same database, and a new test pins that limit of a transaction that reads before it writes (#245).
 - `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).
 - A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
 

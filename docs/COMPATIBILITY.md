@@ -74,6 +74,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Nested or parallel transactions on one connection | Not available | SQLite has none; the provider rejects the second `BeginTransaction`. |
 | Optimistic concurrency with a concurrency token | Supported | As in the Sqlite provider. There is no database-generated row version (SQLite has none): maintain the token yourself. |
 | Concurrent writers | **Partial** | A write from a second connection waits for an open write transaction to finish (measured on Turso Cloud). A long transaction delays other writers. |
+| A transaction that reads and then writes, with another writer in between | **Partial** | The write is refused with `SQLITE_BUSY`. `EnableRetryOnFailure` runs the transaction again, and `BeginImmediateTransaction()` takes the lock first (README, "Transactions that read and then write"). |
 | Automatic retry of transient failures | Supported | Opt-in with `EnableRetryOnFailure`; see the README. |
 
 ## Migrations
