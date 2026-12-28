@@ -63,6 +63,26 @@ public class TursoProviderCloudTests
     }
 
     [TursoFact]
+    public async Task ExecuteSqlRaw_runs_a_script()
+    {
+        using var db = CreateContext();
+        try
+        {
+            await TursoTestStore.DropAllTablesAsync(ConnectionString);
+
+            // The script of the whole model, as "dotnet ef dbcontext script" writes it.
+            var affected = await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+
+            Assert.Equal(-1, affected);
+            Assert.Empty(await db.Users.Include(u => u.Posts).ToListAsync());
+        }
+        finally
+        {
+            await CleanupDatabaseAsync();
+        }
+    }
+
+    [TursoFact]
     public async Task SimpleSelect_Where_And_OrderBy_Work()
     {
         using var db = CreateContext();

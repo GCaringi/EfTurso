@@ -204,6 +204,19 @@ public class TursoDataReaderContractTests
         Assert.Equal(TimeSpan.FromHours(36), reader.GetFieldValue<TimeSpan>(0));
     }
 
+    [Fact]
+    public void Half_is_read_from_REAL_and_INTEGER_values_and_from_NULL_only_when_nullable()
+    {
+        var reader = Reader(["real", "integer", "null"], [0.5, 2L, null]);
+        reader.Read();
+
+        Assert.Equal((Half)0.5, reader.GetFieldValue<Half>(0));
+        Assert.Equal((Half)0.5, reader.GetFieldValue<Half?>(0));
+        Assert.Equal((Half)2, reader.GetFieldValue<Half>(1));
+        Assert.Null(reader.GetFieldValue<Half?>(2));
+        Assert.Throws<InvalidCastException>(() => reader.GetFieldValue<Half>(2));
+    }
+
     // ---- GetOrdinal
 
     [Fact]
