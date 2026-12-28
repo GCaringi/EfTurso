@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace EfTurso.Data;
@@ -129,10 +130,47 @@ public sealed class TursoCommand : DbCommand
         }
     }
 
+    /// <summary>
+    /// Runs the command and returns the number of rows it changed. A text with several statements (a script) works too,
+    /// if the command has no parameters: it stops at the first failure and, outside a transaction, what ran before stays
+    /// saved.
+    /// </summary>
+    /// <returns>The number of rows changed; -1 for a script, because the server does not report it.</returns>
     public override int ExecuteNonQuery()
     {
-        var result = ExecuteCore(wantRows: false);
-        return ToInt32(result.AffectedRowCount);
+        var sql = CommandText;
+        var started = Stopwatch.GetTimestamp();
+        return Execute((client, args, token) =>
+        {
+            try
+            {
+                return ToInt32(client.ExecuteStmt(sql, null, args, wantRows: false, Timeout, token).AffectedRowCount);
+            }
+            catch (HranaException ex) when (IsScript(ex, args))
+            {
+                client.ExecuteSequence(sql, TimeoutLeft(started), token);
+                return -1;
+            }
+        });
+    }
+
+    // The server refuses several statements in one execute request before it runs any of them, so the text can be sent
+    // again as a sequence. Asking the server is the only way that never gets it wrong: a semicolon can be in a string, in
+    // a comment or in the body of a trigger. A sequence has no parameters, so with them the error stays.
+    private static bool IsScript(HranaException ex, List<NamedArg> args)
+        => ex.HranaCode == "SQL_MANY_STATEMENTS" && args.Count == 0;
+
+    // CommandTimeout limits the execution, not each of its requests.
+    private TimeSpan TimeoutLeft(long started)
+    {
+        var limit = Timeout;
+        if (limit == System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            return limit;
+        }
+
+        var left = limit - Stopwatch.GetElapsedTime(started);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     public override object? ExecuteScalar()
@@ -192,20 +230,36 @@ public sealed class TursoCommand : DbCommand
         });
     }
 
+    /// <summary>
+    /// Runs the command and returns its rows. With <see cref="CommandBehavior.SchemaOnly"/> the statement is not run: the
+    /// server only parses it, and the reader has the columns and no rows.
+    /// </summary>
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
+        if ((behavior & CommandBehavior.SchemaOnly) != 0)
+        {
+            return ToReader(Execute((client, _, token) => client.Describe(CommandText, Timeout, token)), behavior);
+        }
+
         if (SeveralStatements() is { } statements)
         {
             var results = Execute((client, args, token) => client.ExecuteChain(Bind(statements, args), Timeout, token));
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        var result = ExecuteCore(wantRows: true);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+        return OpenCursor(behavior) ?? ToReader(ExecuteCore(wantRows: true), behavior);
     }
 
+    /// <inheritdoc cref="ExecuteDbDataReader" />
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
+        if ((behavior & CommandBehavior.SchemaOnly) != 0)
+        {
+            return ToReader(
+                await ExecuteAsync((client, _, token) => client.DescribeAsync(CommandText, Timeout, token), cancellationToken).ConfigureAwait(false),
+                behavior);
+        }
+
         if (SeveralStatements() is { } statements)
         {
             var results = await ExecuteAsync(
@@ -214,22 +268,85 @@ public sealed class TursoCommand : DbCommand
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+        return await OpenCursorAsync(behavior, cancellationToken).ConfigureAwait(false)
+            ?? ToReader(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
     }
 
-    public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    // Streaming=true (#145). Only for a query: a write must not depend on whether its rows are read to the end. And only
+    // outside a transaction, where a cursor would block the other commands (sqld) or lose the transaction (Turso Cloud).
+    private bool CanStream
+        => Connection is { Streaming: true, CurrentTransaction: null } && SqlStatementSplitter.IsQuery(CommandText);
+
+    // Null when the command cannot be streamed.
+    private TursoDataReader? OpenCursor(CommandBehavior behavior)
     {
-        var result = await ExecuteCoreAsync(wantRows: false, cancellationToken).ConfigureAwait(false);
-        return ToInt32(result.AffectedRowCount);
+        if (!CanStream)
+        {
+            return null;
+        }
+
+        var (client, args) = PrepareExecution();
+        var execution = StartCursorExecution();
+        var cursor = client.OpenCursor(new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution);
+        return cursor is null ? null : new TursoDataReader(cursor, cursor.Read(), ConnectionToClose(behavior));
+    }
+
+    private async Task<TursoDataReader?> OpenCursorAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+    {
+        if (!CanStream)
+        {
+            return null;
+        }
+
+        var (client, args) = PrepareExecution();
+        var execution = StartCursorExecution();
+        var cursor = await client.OpenCursorAsync(
+            new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution, cancellationToken).ConfigureAwait(false);
+        return cursor is null
+            ? null
+            : new TursoDataReader(cursor, await cursor.ReadAsync(cancellationToken).ConfigureAwait(false), ConnectionToClose(behavior));
+    }
+
+    // Cancel() has to work while the rows are read too, so the source outlives this call. It has no timer: nothing to
+    // dispose, and cancelling it after the end does nothing.
+    private CancellationTokenSource StartCursorExecution()
+    {
+        var execution = new CancellationTokenSource();
+        Volatile.Write(ref _execution, execution);
+        return execution;
+    }
+
+    private TursoDataReader ToReader(HranaExecuteResult result, CommandBehavior behavior)
+        => new(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+
+    /// <inheritdoc cref="ExecuteNonQuery" />
+    public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    {
+        var sql = CommandText;
+        var started = Stopwatch.GetTimestamp();
+        return ExecuteAsync(
+            async (client, args, token) =>
+            {
+                try
+                {
+                    var result = await client.ExecuteStmtAsync(sql, null, args, wantRows: false, Timeout, token).ConfigureAwait(false);
+                    return ToInt32(result.AffectedRowCount);
+                }
+                catch (HranaException ex) when (IsScript(ex, args))
+                {
+                    await client.ExecuteSequenceAsync(sql, TimeoutLeft(started), token).ConfigureAwait(false);
+                    return -1;
+                }
+            },
+            cancellationToken);
     }
 
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
         => FirstValue(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false));
 
-    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. The other
-    // behaviors are hints (SingleRow, SequentialAccess) or unsupported (SchemaOnly and KeyInfo still run
-    // the statement and return its rows).
+    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. SchemaOnly
+    // does not run the statement. The others are hints (SingleRow, SequentialAccess), and so is KeyInfo: the server does
+    // not say which table a column comes from, so the reader cannot know the keys.
     private TursoConnection? ConnectionToClose(CommandBehavior behavior)
         => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
 
@@ -336,7 +453,7 @@ public sealed class TursoCommand : DbCommand
                     $"Parameter '{parameter.ParameterName}' has direction {parameter.Direction}; only Input parameters are supported.");
             }
 
-            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), HranaHttpClient.EncodeValue(parameter.Value)));
+            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), TursoValueBinder.Bind(parameter.Value)));
         }
 
         return namedArgs;

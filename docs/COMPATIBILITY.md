@@ -2,9 +2,9 @@
 
 What works with EfTurso, what does not, and why. Read this before you hit an exception.
 
-EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL.
+EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` and `Half` constants](#float-and-half-constants).
 
-This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against a real server. Last full run on a local `sqld`: 16 December 2026 (.NET 11 line, `11.0.0-alpha.1`), **2350 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)). The .NET 11 line has not had a full run on Turso Cloud yet.
+This page is checked against the conformance suite: the official EF Core Northwind, update and translation test bases, run against Turso Cloud. Last full run on Turso Cloud: 28 December 2026 (`11.0.1-beta`), **3124 passed, 0 failed, 11 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
 ## Legend
 
@@ -24,9 +24,13 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `Where`, `OrderBy`, `Skip`/`Take`, `Distinct`, `Contains`, string, math and date functions | Supported | 424 `Where` conformance tests, 390 `Select` tests. |
 | Projections, anonymous types, `Select` into DTOs | Supported | |
-| Joins, `GroupJoin`, `SelectMany` over a navigation | Supported | |
+| Joins, `GroupJoin`, `SelectMany` over a navigation | Supported | 140 join tests. |
+| `FullJoin`, `MaxBy` and `MinBy` (new in EF Core 11) | Supported | Also with a `decimal` key, compared as a double. |
+| `Hour`, `Minute` and `Second` of a `TimeOnly` (new in EF Core 11) | Supported | |
+| Other members of `TimeOnly` (`Millisecond`, `AddHours`, `IsBetween`, `FromDateTime`, ...), an element of a `byte[]` by position | **Unsupported** | `The LINQ expression '...' could not be translated.` 16 tests pin this. |
 | Set operations (`Union`, `Concat`, `Intersect`, `Except`) | Supported | Not inside a collection projection, see below. |
 | Raw SQL (`FromSql`, `ExecuteSql`) | Supported | Named parameters (`@name`, `:name`, `$name`) only; positional `?` is rejected. |
+| `Regex.IsMatch` | **Partial** | Works on Turso Cloud, which runs the pattern with PCRE2: the usual syntax gives the same results as .NET, but `\uXXXX` and `\p{IsGreek}` are refused, an emoji counts as one character, and a NULL text gives `false`. A local `sqld` has no such function and answers `no such function: REGEXP`: there use `EF.Functions.Like` or `EF.Functions.Glob`, or filter after `AsEnumerable()`. |
 | Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 36 conformance tests pin this. |
 | Collection projection after `Distinct` or `GroupBy` without the identifying columns | **Unsupported** | `Unable to translate a collection subquery in a projection since either parent or the subquery doesn't project necessary information...` Project the key of the outer entity too. |
 | Member access on a constructor call that has to be evaluated on the client | **Unsupported** | `The LINQ expression '...' could not be translated.` Call `AsEnumerable()` before the member access. |
@@ -47,6 +51,8 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `GroupBy` with `Count`, `Sum`, `Average`, `Min`, `Max` over `int`, `long`, `double` | Supported | 560 conformance tests. |
 | The same aggregates over `decimal` | **Partial** | Evaluated as doubles (`CAST(x AS REAL)`), about 15 significant digits. See [Types](#types). |
+| `string.Join` and `string.Concat` over a group | Supported | With an `OrderBy` inside the group the values are read and joined on the client, because the SQL parser of `sqld` refuses `group_concat(... ORDER BY ...)`. So it works in the final `Select`, and in a `Where` it fails with `could not be translated`. |
+| `GroupBy` with the first row of each group, then other operators | Supported | |
 | `GroupBy` followed by a correlated subquery or a collection (11 shapes) | **Unsupported** | APPLY. |
 
 ## Bulk operations
@@ -68,6 +74,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Nested or parallel transactions on one connection | Not available | SQLite has none; the provider rejects the second `BeginTransaction`. |
 | Optimistic concurrency with a concurrency token | Supported | As in the Sqlite provider. There is no database-generated row version (SQLite has none): maintain the token yourself. |
 | Concurrent writers | **Partial** | A write from a second connection waits for an open write transaction to finish (measured on Turso Cloud). A long transaction delays other writers. |
+| A transaction that reads and then writes, with another writer in between | **Partial** | The write is refused with `SQLITE_BUSY`. `EnableRetryOnFailure` runs the transaction again, and `BeginImmediateTransaction()` takes the lock first (README, "Transactions that read and then write"). |
 | Automatic retry of transient failures | Supported | Opt-in with `EnableRetryOnFailure`; see the README. |
 
 ## Migrations
@@ -75,6 +82,9 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Area | Status | Notes |
 | --- | --- | --- |
 | `Database.Migrate()` / `MigrateAsync()`, `dotnet ef migrations`, `dotnet ef database update` | Supported | Design-time services included. |
+| `dotnet ef database update <name> --add` | **Partial** | Works for the first migration. With EF Core 11.0.1 the next ones create every table again and fail with `table "..." already exists`, with the Sqlite provider of EF Core too (README, "Migration commands"). |
+| `--connection` and `migrations remove --offline` | Supported | With a Turso connection string. `database drop` is refused, as `EnsureDeleted` is. |
+| `dotnet ef dbcontext scaffold` (database first) | Supported | Tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`, with the CLR types the Sqlite provider chooses. Not for a table with an index on an expression or a vector index: the command stops and names it (README, "Starting from an existing database"). |
 | Migration lock | Supported | One migrator at a time, with a configurable timeout (README, "Migration lock"). |
 | Operations SQLite cannot do in place (changing a column, dropping a column, adding a foreign key to an existing table) | Supported | EF rebuilds the table; checked against a real server, including that a failure half way is rolled back. |
 | `EnsureCreated`, `EnsureDeleted` | **Partial** | `EnsureCreated` works. `EnsureDeleted` and `Database.Delete()` throw: delete a Turso Cloud database from the dashboard or the CLI. |
@@ -86,26 +96,48 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, enums | INTEGER | |
 | `ulong` | INTEGER | Values above `long.MaxValue` are stored as their two's complement. |
-| `double`, `float` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
-| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
+| `double` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
+| `float` | REAL | As `double`. **Partial** for queries: a comparison with a constant can give wrong rows, see [`float` and `Half` constants](#float-and-half-constants). |
+| `Half` | REAL | Entity properties, ADO.NET parameters and `GetFieldValue<Half>`. `NaN` and the infinities are stored as NULL. **Partial** for queries, with the same limit as `float`. |
+| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
 | `Guid` | TEXT | Upper case. |
 | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. |
 | `byte[]` | BLOB | |
 | Any other CLR type | Not available | `The parameter value type '...' is not supported by the Turso provider.` Use a value converter. |
 
+### `float` and `Half` constants
+
+SQLite has no single precision type: `SaveChanges` stores `0.1f` as the double `0.10000000149011612`. EF Core writes a `float` constant with the digits of a float, `0.1`, which is another double. The two are not equal, and no error tells you:
+
+```csharp
+context.Samples.Where(s => s.Value == 0.1f)                // wrong: finds no row
+context.Samples.Where(s => s.Value == value)               // right: a variable is sent as a parameter
+context.Samples.Where(s => s.Value == EF.Parameter(0.1f))  // right
+```
+
+- `!=`, `<=`, `>` and an inline list (`new[] { 0.1f, 0.3f }.Contains(s.Value)`) are affected too. Constants that are exact in binary, such as `0.5f`, are not.
+- `Half` behaves in the same way: `(Half)0.1` is stored as `0.0999755859375` and written as `0.099975586`.
+- `HasData` and `HasDefaultValue` store the constant, `0.1`. For those rows it is the other way round: the constant finds them, the variable does not.
+- A `double` property has none of this. For a `float` or a `Half`, compare with a range instead of `==` when the rows may come from both ways.
+
+This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half` properties only exist in 11). [dotnet/efcore#39758](https://github.com/dotnet/efcore/issues/39758) reports the same difference for JSON columns.
+
 ## ADO.NET (`EfTurso.Data`)
 
 | Area | Status | Notes |
 | --- | --- | --- |
 | Text commands, parameters by name, readers, batches (`DbBatch`) | Supported | |
+| Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
+| `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
+| `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
 | `ChangeDatabase` | Not available | One database per connection string. |
 | Positional `?` parameters | Not available | Use `@name`, `:name` or `$name`. |
 
 ## Tests that are not run
 
-The run of 16 December 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The Turso Cloud run of 28 December 2026 reports 11 tests as "not executed". Each is skipped with the number of an issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |
@@ -114,9 +146,10 @@ The run of 16 December 2026 reports 9 tests as "not executed". Each is skipped w
 | `GroupBy_with_group_key_being_navigation_with_complex_projection` | [dotnet/efcore#29014](https://github.com/dotnet/efcore/issues/29014): expanding navigations on a grouping key | EF Core test base |
 | `Delete_GroupBy_Where_Select` | [dotnet/efcore#28525](https://github.com/dotnet/efcore/issues/28525): bulk delete on the result of `First` in a projection | EF Core test base |
 | `Delete_GroupBy_Where_Select_2`, `Update_Where_GroupBy_First_set_constant_2` | [dotnet/efcore#26753](https://github.com/dotnet/efcore/issues/26753): property binding on the entity returned by `grouping.First` | EF Core test base |
+| `Join_with_key_selectors_being_nested_anonymous_objects`, `GroupJoin_aggregate_nested_anonymous_key_selectors` | [dotnet/efcore#35028](https://github.com/dotnet/efcore/issues/35028): invalid SQL for a join on nested anonymous keys. The issue is closed, but EF Core 11.0.1 still skips the tests | EF Core test base |
 | `Update_with_cross_join_left_join_set_constant`, `Update_with_two_inner_joins` | [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886): SQLite generates invalid SQL when the predicate of a left join uses a column of the table being updated | this repository, as the Sqlite provider's own tests do |
 
-The first seven are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
+All but the last two are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
 
 ## Keeping this page in step with the tests
 

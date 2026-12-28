@@ -91,11 +91,23 @@ public sealed class HranaException : DbException
     internal bool TransactionRolledBack { get; init; }
 
     /// <summary>
-    /// Whether retrying the operation can succeed: true for the HTTP statuses 408, 425, 429 and 5xx, and for a
-    /// transaction that the server rolled back because it was idle for too long (more than 10 seconds between two
-    /// requests on Turso Cloud), which has to run again from the start. Any other SQL error reported by the server
+    /// The server refused a statement of a transaction, or its <c>BEGIN IMMEDIATE</c>, because of another connection that
+    /// writes (#245). The statement did not run and the transaction can be rolled back, so running the whole transaction
+    /// again is safe. Set by the client, which knows that the transaction is still open.
+    /// </summary>
+    internal bool TransactionBusy { get; init; }
+
+    /// <summary>The answer to a query read with <c>Streaming=true</c> ended before the last row (#145).</summary>
+    internal bool Interrupted { get; init; }
+
+    /// <summary>
+    /// Whether retrying the operation can succeed: true for the HTTP statuses 408, 425, 429 and 5xx, for the result of
+    /// a query with <c>Streaming=true</c> that was interrupted, and for two cases in which a
+    /// transaction has to run again from the start: the server rolled it back because it was idle for too long (more than
+    /// 10 seconds between two requests on Turso Cloud), or refused one of its statements because another connection
+    /// writes (<c>SQLITE_BUSY</c>, "database is locked"). Repeating only the statement does not help. Any other SQL error reported by the server
     /// (<see cref="HranaCode"/>), authentication errors and malformed requests are permanent.
     /// </summary>
     public override bool IsTransient
-        => TransactionRolledBack || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
+        => TransactionRolledBack || TransactionBusy || Interrupted || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
 }

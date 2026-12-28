@@ -183,6 +183,27 @@ public sealed class TursoConnection : DbConnection
         SetState(ConnectionState.Closed);
     }
 
+    /// <summary>
+    /// Closes the connection without blocking the thread. If a transaction was left open, the server is asked to drop
+    /// its stream and the answer is awaited for at most 2 seconds; a failure is ignored, because the server
+    /// discards an abandoned stream by itself. The connection is already closed when this method returns its task.
+    /// </summary>
+    public override async Task CloseAsync()
+    {
+        // Everything of this connection is cleared before the await: it can be opened again meanwhile, and what comes
+        // after the await must not touch the new client.
+        var client = _client;
+        CurrentTransaction = null;
+        _client = null;
+        _serverVersion = null;
+        SetState(ConnectionState.Closed);
+
+        if (client is not null)
+        {
+            await client.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
     // Moves to a new state and raises StateChange, as ADO.NET connections do. No event when nothing changes.
     private void SetState(ConnectionState newState)
     {
@@ -212,6 +233,7 @@ public sealed class TursoConnection : DbConnection
         }
 
         var builder = Parsed;
+        var streaming = builder.Streaming;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
         {
@@ -227,8 +249,12 @@ public sealed class TursoConnection : DbConnection
                 builder.MaxResponseSize,
                 builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
                 builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
+        Streaming = streaming;
         SetState(ConnectionState.Open);
     }
+
+    /// <summary>Whether the open connection has <c>Streaming=true</c>.</summary>
+    internal bool Streaming { get; private set; }
 
     /// <summary>Tells the client its transaction is over, if the connection still has one.</summary>
     internal void EndTransactionStreamIfOpen() => _client?.EndTransactionStream();
@@ -293,6 +319,32 @@ public sealed class TursoConnection : DbConnection
         return ValueTask.FromResult<DbTransaction>(TursoTransaction.Begin(this));
     }
 
+    /// <summary>
+    /// Begins a transaction that takes the write lock at once (<c>BEGIN IMMEDIATE</c>), for one that reads and then writes
+    /// what depends on it. A transaction of <c>BeginTransaction</c> takes the lock at its first write, which fails with
+    /// <c>SQLITE_BUSY</c> if another connection has written since its first read. This one cannot fail that way, but the
+    /// other writers wait until it ends, so keep it short. It costs one request more.
+    /// </summary>
+    /// <exception cref="HranaException">
+    /// The server refused it, for example with <c>SQLITE_BUSY</c>, because another connection holds the lock.
+    /// No transaction is open then.
+    /// </exception>
+    public TursoTransaction BeginImmediateTransaction()
+    {
+        EnsureOpen();
+        ThrowIfTransactionPending();
+        return TursoTransaction.BeginImmediate(this);
+    }
+
+    /// <inheritdoc cref="BeginImmediateTransaction"/>
+    public async Task<TursoTransaction> BeginImmediateTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureOpen();
+        ThrowIfTransactionPending();
+        return await TursoTransaction.BeginImmediateAsync(this, cancellationToken).ConfigureAwait(false);
+    }
+
     protected override DbCommand CreateDbCommand()
         => new TursoCommand { Connection = this };
 
@@ -310,5 +362,14 @@ public sealed class TursoConnection : DbConnection
             Close();
         }
         base.Dispose(disposing);
+    }
+
+    /// <summary>Closes the connection like <see cref="CloseAsync"/>, then releases it.</summary>
+    public override async ValueTask DisposeAsync()
+    {
+        await CloseAsync().ConfigureAwait(false);
+
+        // Runs Dispose, which finds the connection closed and sends nothing.
+        await base.DisposeAsync().ConfigureAwait(false);
     }
 }

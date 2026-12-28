@@ -301,7 +301,6 @@ public class TursoLostStreamTests
     }
 
     [Theory]
-    [InlineData("SQLITE_BUSY", 0, 2)] // busy, but the stream and its transaction are still there
     [InlineData("SQLITE_CONSTRAINT", 2, 2)] // the stream is lost, but a retry would fail on the constraint again
     [InlineData("SQLITE_BUSY", 1, 1)] // the first request: no transaction was open yet
     public void Other_errors_inside_a_transaction_stay_permanent(string code, int losesStreamAt, int failingRequest)

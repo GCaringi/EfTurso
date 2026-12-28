@@ -7,6 +7,12 @@ on:
     branches: [dev-net11, rc/net11, stable-net11]
   workflow_dispatch:
 
+env:
+  # A test that hangs stops the test host after 3 minutes without progress. The run then names the test
+  # that was running and leaves a dump, instead of waiting 6 hours for the limit of GitHub.
+  # The whole suite takes less than 4 minutes. The tests get no secret here, so a dump can be uploaded.
+  HANG_ARGS: --blame-hang --blame-hang-timeout 3m --blame-hang-dump-type full
+
 jobs:
   # Decides whether the test jobs are needed: documentation-only changes skip them. The filter is
   # "anything but documentation" (not just src/), so test, build and workflow changes are tested too.
@@ -43,6 +49,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -57,10 +64,10 @@ jobs:
         run: dotnet build EfTurso.slnx --no-restore -c Release
 
       - name: Unit tests (no cloud credentials — cloud-gated tests skip)
-        run: dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release
+        run: dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
       - name: EF Core provider unit tests (retry strategy, no cloud)
-        run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
+        run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
       - name: Pack and check that EfTurso depends on its exact version of EfTurso.Data
         run: |
@@ -68,11 +75,20 @@ jobs:
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 
+      - name: Upload the diagnostics of a hang
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-unit
+          path: TestResults/
+          if-no-files-found: ignore
+
   test-sqld:
     name: Full suite (local sqld)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       TURSO_TEST_TARGET: local
     services:
@@ -114,7 +130,7 @@ jobs:
       - name: Unit, provider and conformance tests against sqld
         run: |
           for project in EfTurso.Data.Tests EfTurso.Tests EfTurso.FunctionalTests; do
-            dotnet test test/$project --no-build -c Release --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
+            dotnet test test/$project --no-build -c Release $HANG_ARGS --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
           done
           exit ${failed:-0}
 
@@ -123,14 +139,42 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-sqld
-          path: TestResults/*.trx
+          path: TestResults/
+
+  # EfTurso.Data declares itself compatible with trimming and NativeAOT (#154). The analyzers check it at
+  # build time; this job publishes a real native executable (any warning fails it) and runs it.
+  aot-smoke:
+    name: NativeAOT smoke test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      sqld:
+        image: ghcr.io/tursodatabase/libsql-server:v0.24.32
+        ports:
+          - 8080:8080
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Publish as a native executable
+        run: dotnet publish test/EfTurso.AotSmokeTest -c Release -o "$RUNNER_TEMP/aot"
+
+      - name: Run it against sqld
+        run: |
+          curl -sf --retry 60 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+          "$RUNNER_TEMP/aot/EfTurso.AotSmokeTest"
 
   # The single status check to require for merging. It passes when the test jobs passed or were
   # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld]
+    needs: [changes, build-test, test-sqld, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
