@@ -49,6 +49,22 @@ internal sealed class PooledBuffer : IBufferWriter<byte>, IDisposable
         Length += count;
     }
 
+    /// <summary>Drops the first bytes, which have been used, and moves the others to the start.</summary>
+    public void RemoveHead(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Length);
+        if (count == 0)
+        {
+            return;
+        }
+
+        var left = Length - count;
+        Array.AsSpan(count, left).CopyTo(Array);
+        Array.AsSpan(left, count).Clear(); // Dispose erases only up to Length
+        Length = left;
+    }
+
     private void Grow(int needed)
     {
         var old = Array;

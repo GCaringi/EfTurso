@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `Streaming=true` in the connection string (#145): the rows of a query are read from the server while the application reads them, so the memory used does not grow with the result and `MaxResponseSize` limits a single row. Off by default, because Turso Cloud interrupts a result nobody reads for about 10 seconds or more; see "Reading large results" in the README for this and the other limits.
 - `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
 - `dotnet ef dbcontext scaffold` works with a Turso connection string (#152). It failed with "Connection string keyword 'server' is not supported". The generated context calls `UseTurso`, and collations and `AUTOINCREMENT` keys are kept.
 - Scripts, SQL texts with several statements, run with `ExecuteNonQuery` and with `ExecuteSqlRaw` of EF Core (#153), for example the output of `dotnet ef migrations script`. They failed with "SQL string contains more than one statement". The command must have no parameters, and the result is `-1`: the server does not report how many rows a script changes.

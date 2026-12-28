@@ -23,6 +23,8 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     private Dictionary<string, int>? _ordinals;
     private int _position = -1;
     private bool _closed;
+    private readonly HranaCursor? _cursor; // only with Streaming=true
+    private bool _cursorOnRow;
 
     internal TursoDataReader(
         IReadOnlyList<string> columns,
@@ -45,6 +47,14 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         _connectionToClose = connectionToClose;
         (_columns, _declaredTypes, _rows) = Describe(resultSets[0]);
     }
+
+    /// <summary>
+    /// A reader that takes the rows from the server while they are read. The first one has been read already, because
+    /// <see cref="HasRows"/> and <see cref="GetFieldType"/> need it: it is the only one in the result set.
+    /// </summary>
+    internal TursoDataReader(HranaCursor cursor, bool hasRow, DbConnection? connectionToClose)
+        : this([new ReaderResultSet(cursor.Columns, cursor.DeclaredTypes, hasRow ? [cursor.Row] : [])], -1, connectionToClose)
+        => _cursor = cursor;
 
     private static (IReadOnlyList<string>, IReadOnlyList<string?>, IReadOnlyList<IReadOnlyList<object?>>) Describe(ReaderResultSet set)
         => (set.Columns, set.DeclaredTypes ?? Array.Empty<string?>(), set.Rows);
@@ -87,6 +97,7 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         }
 
         _closed = true;
+        _cursor?.Dispose();
         _connectionToClose?.Close();
     }
 
@@ -98,6 +109,11 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         if (_closed)
         {
             throw new InvalidOperationException("Invalid attempt to read from a closed reader.");
+        }
+
+        if (_cursorOnRow)
+        {
+            return _cursor!.Row;
         }
 
         if (_position < 0 || _position >= _rows.Count)
@@ -274,6 +290,11 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
     private Type GetSchemaType(int ordinal)
     {
+        if (_cursor is not null)
+        {
+            return typeof(object); // most values have not been read yet
+        }
+
         bool hasLong = false, hasDouble = false, hasText = false, hasBlob = false;
         foreach (var row in _rows)
         {
@@ -790,7 +811,25 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
             throw new InvalidOperationException("Invalid attempt to call Read when the reader is closed.");
         }
 
-        // Stay one past the end once the rows ran out instead of counting up for ever.
+        return MoveNext() || (_cursor is not null && Continue(_cursor.Read()));
+    }
+
+    /// <summary>
+    /// Moves to the next row. The rows are in memory already, so it completes at once; with <c>Streaming=true</c> it may
+    /// have to wait for the server.
+    /// </summary>
+    public override Task<bool> ReadAsync(CancellationToken cancellationToken)
+        => _cursor is null || _closed || cancellationToken.IsCancellationRequested
+            ? base.ReadAsync(cancellationToken)
+            : ReadCursorAsync(_cursor, cancellationToken);
+
+    private async Task<bool> ReadCursorAsync(HranaCursor cursor, CancellationToken cancellationToken)
+        => MoveNext() || Continue(await cursor.ReadAsync(cancellationToken).ConfigureAwait(false));
+
+    // Moves among the rows in memory. Stays one past the end once they ran out instead of counting up for ever.
+    private bool MoveNext()
+    {
+        _cursorOnRow = false;
         if (_position < _rows.Count)
         {
             _position++;
@@ -798,6 +837,8 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
 
         return _position < _rows.Count;
     }
+
+    private bool Continue(bool hasRow) => _cursorOnRow = hasRow;
 }
 
 /// <summary>One result set of a reader: the columns, their declared types and the rows.</summary>
