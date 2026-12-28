@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace EfTurso.Data;
@@ -38,6 +39,7 @@ internal sealed class HranaCursor : IDisposable
     private bool _completed;
     private Exception? _failure;
     private int _disposed;
+    private Activity? _activity;
 
     /// <param name="client">The client that sent the request.</param>
     /// <param name="response">The answer, with a success status and the body not read yet. The cursor disposes it.</param>
@@ -57,6 +59,18 @@ internal sealed class HranaCursor : IDisposable
 
     /// <summary>The row of the last <see cref="ReadAsync"/> that returned true.</summary>
     public IReadOnlyList<object?> Row { get; private set; } = [];
+
+    /// <summary>Takes over the span of the request, which has started well: it ends with the cursor.</summary>
+    public void Trace(Activity activity)
+    {
+        _activity = activity;
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            EndTrace(); // the connection was closed in the meantime
+        }
+    }
+
+    private void EndTrace() => TursoTracing.StopDetached(Interlocked.Exchange(ref _activity, null));
 
     /// <summary>Reads up to the columns. Throws the error of the server when the query did not start.</summary>
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -274,6 +288,7 @@ internal sealed class HranaCursor : IDisposable
         _bufferLost |= _reading;
         _reading = false;
         _failure ??= exception;
+        TursoTracing.Fail(_activity, exception);
         Dispose();
         return exception;
     }
@@ -309,6 +324,7 @@ internal sealed class HranaCursor : IDisposable
         }
 
         _response.Dispose();
+        EndTrace();
         _client.CursorEnded(this, _baton, _streamUri);
     }
 }
