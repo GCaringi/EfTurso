@@ -67,7 +67,7 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IHistoryRepository, TursoHistoryRepository>()
             .TryAdd<IRelationalQueryStringFactory, SqliteQueryStringFactory>()
             .TryAdd<IQueryCompilationContextFactory, SqliteQueryCompilationContextFactory>()
-            .TryAdd<IMethodCallTranslatorProvider, TursoMethodCallTranslatorProvider>()
+            .TryAdd<IMethodCallTranslatorProvider, SqliteMethodCallTranslatorProvider>()
             .TryAdd<IAggregateMethodCallTranslatorProvider, SqliteAggregateMethodCallTranslatorProvider>()
             .TryAdd<IMemberTranslatorProvider, SqliteMemberTranslatorProvider>()
             .TryAdd<IQuerySqlGeneratorFactory, TursoQuerySqlGeneratorFactory>()

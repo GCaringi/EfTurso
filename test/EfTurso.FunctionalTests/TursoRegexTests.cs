@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace EfTurso.FunctionalTests;
 
 /// <summary>
-/// <c>Regex.IsMatch</c> in a query (#247). SQLite has the <c>REGEXP</c> operator but not the function behind it, and
-/// neither does the server. Tagged CloudSmoke because it relies on what the server has, and sqld is not Turso Cloud.
+/// <c>Regex.IsMatch</c> in a query (#247). The Sqlite provider writes it with the <c>REGEXP</c> operator, and the function
+/// behind it is up to the server: Turso Cloud has one (PCRE2), sqld has none.
 /// </summary>
 [Collection("Cloud")]
 [Trait("Category", "CloudSmoke")]
@@ -31,7 +31,7 @@ public class TursoRegexTests
     }
 
     [TursoFact]
-    public async Task A_filter_is_refused_before_the_server_and_a_projection_runs_on_the_client()
+    public async Task It_runs_on_Turso_Cloud_and_sqld_refuses_it()
     {
         await using var context = new WordContext();
         await context.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS regex_words");
@@ -40,19 +40,19 @@ public class TursoRegexTests
         {
             await context.Database.ExecuteSqlRawAsync("INSERT INTO regex_words VALUES (1, 'Apple'), (2, 'Banana')");
 
-            // Why the provider does not translate it. If this ever works, the translation can come back.
-            var server = await Assert.ThrowsAsync<HranaException>(
-                () => context.Database.ExecuteSqlRawAsync("SELECT Id FROM regex_words WHERE Text REGEXP '^A'"));
-            Assert.Contains("REGEXP", server.Message, StringComparison.OrdinalIgnoreCase);
+            var query = context.Words.Where(w => Regex.IsMatch(w.Text, "^A")).Select(w => w.Id);
+            if (TursoTestTarget.IsCloud)
+            {
+                Assert.Equal([1], await query.ToListAsync());
+                Assert.Equal([true, false], await context.Words.OrderBy(w => w.Id).Select(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<HranaException>(() => query.ToListAsync());
+                Assert.Contains("no such function: REGEXP", error.Message, StringComparison.Ordinal);
+            }
 
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => context.Words.Where(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());
-            Assert.Contains("Regex.IsMatch", error.Message, StringComparison.Ordinal);
-            Assert.Contains("AsEnumerable", error.Message, StringComparison.Ordinal);
-
-            Assert.Equal([true, false], await context.Words.OrderBy(w => w.Id).Select(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());
-
-            // What the compatibility page suggests instead.
+            // What the compatibility page suggests for sqld.
             Assert.Equal([1], await context.Words.Where(w => EF.Functions.Like(w.Text, "A%")).Select(w => w.Id).ToListAsync());
             Assert.Equal([1], await context.Words.Where(w => EF.Functions.Glob(w.Text, "A*")).Select(w => w.Id).ToListAsync());
         }

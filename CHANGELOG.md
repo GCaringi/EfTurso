@@ -17,7 +17,6 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `System.Half` values in ADO.NET (#167): as command parameters, stored as `REAL` like `float` (`NaN` and the infinities as NULL), and with `GetFieldValue<Half>`. A parameter of this type was refused with "The parameter value type 'System.Half' is not supported".
 
 ### Fixed
-- `Regex.IsMatch` in a query no longer fails on the server with `no such function: REGEXP` (#247). In the last `Select` it runs on the client; anywhere else EF Core refuses the query with an error that names the method and suggests `AsEnumerable()`.
 - Ordering by a `decimal` works (#243): `OrderBy`, `ThenBy` and the first rows of each group. It failed on the server with "no such collation sequence: EF_DECIMAL". The values are compared as doubles, so two that differ only after about 15 significant digits come in no particular order.
 - `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158): a `DELETE` was applied, and a query sent all its rows. The server now only describes it. A `TursoBatch` refuses this behavior.
 - `TursoDataReader.GetFieldType` uses the declared type of the column when the result has no rows (#158), for example `string` for `VARCHAR(20)`. It returned `object`.
@@ -33,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
 
 ### Documentation
+- Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
