@@ -1,5 +1,6 @@
 using EfTurso.Data;
 using EfTurso.FunctionalTests.TestUtilities;
+using EfTurso.TestInfrastructure;
 
 namespace Microsoft.EntityFrameworkCore.Query.Translations;
 
@@ -21,13 +22,21 @@ public class TursoStringTranslationsTest : StringTranslationsRelationalTestBase<
     public override Task Join_non_aggregate()
         => AssertTranslationFailed(base.Join_non_aggregate);
 
-    // The server has no REGEXP function (#247).
+    // Turso Cloud has a REGEXP function, sqld has none (#247).
     public override Task Regex_IsMatch()
-        => AssertNoRegexp(base.Regex_IsMatch);
+        => AssertRegexp(base.Regex_IsMatch);
 
     public override Task Regex_IsMatch_constant_input()
-        => AssertNoRegexp(base.Regex_IsMatch_constant_input);
+        => AssertRegexp(base.Regex_IsMatch_constant_input);
 
-    private static async Task AssertNoRegexp(Func<Task> test)
-        => Assert.Contains("REGEXP", (await Assert.ThrowsAsync<HranaException>(test)).Message, StringComparison.OrdinalIgnoreCase);
+    private static async Task AssertRegexp(Func<Task> test)
+    {
+        if (TursoTestTarget.IsCloud)
+        {
+            await test();
+            return;
+        }
+
+        Assert.Contains("no such function: REGEXP", (await Assert.ThrowsAsync<HranaException>(test)).Message, StringComparison.Ordinal);
+    }
 }

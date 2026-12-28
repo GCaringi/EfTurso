@@ -35,6 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Documentation
 - README, "Migration commands" (#166): what the new options of `dotnet ef` in EF Core 11 do with Turso, how the token is kept out of the output, the upgrade from EF Core 10, and a bug of `database update --add` in EF Core 11.0.1 with the way out.
+- Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
