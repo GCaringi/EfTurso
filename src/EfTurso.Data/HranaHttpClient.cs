@@ -51,6 +51,11 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     private Uri PipelineUri => _pipelineUri ?? new Uri("/v3/pipeline", UriKind.Relative);
 
+    private Uri CursorUri => _pipelineUri is null ? new Uri("/v3/cursor", UriKind.Relative) : new Uri(_pipelineUri, "cursor");
+
+    // The cursors that are still open, to end them with the client.
+    private readonly ConcurrentDictionary<HranaCursor, bool> _cursors = new();
+
     // Where the server asked to send the next requests of the open stream (the base_url of a response, #144), or null
     // for the configured server. It belongs to the stream of _baton: a new stream starts from the configured server.
     private Uri? _streamUri;
@@ -63,6 +68,8 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     private readonly bool _syncSend;
     private readonly string? _token;
     private readonly int _maxResponseSize;
+
+    internal int MaxResponseSize => _maxResponseSize;
 
     // Guards the read-send-write sequence around _baton: without it, two overlapping pipeline
     // calls on the same instance could both read the same baton before either writes the new one,
@@ -264,7 +271,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
     // What the decompression streams of .NET throw for a body that is not in the format its Content-Encoding says
     // (a faulty proxy, for example): InvalidDataException, but InvalidOperationException for brotli.
-    private static bool IsCorruptCompression(Exception ex)
+    internal static bool IsCorruptCompression(Exception ex)
         => ex is InvalidDataException or (InvalidOperationException and not ObjectDisposedException);
 
     // An error status says enough without its body: it is reported as usual, so that a 503 is still retried.
@@ -313,7 +320,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         return body;
     }
 
-    private HranaException ResponseTooLarge()
+    internal HranaException ResponseTooLarge()
         => new($"The server response is larger than the limit of {_maxResponseSize} bytes (connection string key MaxResponseSize).");
 
     /// <summary>
@@ -570,7 +577,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         return linked;
     }
 
-    private static TimeoutException TimedOut(TimeSpan limit, OperationCanceledException inner)
+    internal static TimeoutException TimedOut(TimeSpan limit, OperationCanceledException inner)
         => new($"The request to the server did not complete within {limit.TotalSeconds:0.###} seconds.", inner);
 
     private async Task<PipelineResponse> PostPipelineCoreAsync(HranaRequest request, CancellationToken cancellationToken)
@@ -667,12 +674,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     // ROLLBACK ends the transaction, so there is nothing to ask after it.
     private byte[] BuildRequestBody(HranaRequest request, out AddedRequests added)
     {
-        if (_broken)
-        {
-            throw new InvalidOperationException(
-                "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
-        }
-
+        ThrowIfBroken();
         added = new AddedRequests(Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
         var trailer = added.AutocommitCheck ? HranaTrailer.AutocommitCheck
             : _keepStreamOpen ? HranaTrailer.None
@@ -680,9 +682,18 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         return HranaRequestWriter.Write(_baton, request, added.Begin, trailer);
     }
 
-    private HttpRequestMessage CreateMessage(byte[] json)
+    private void ThrowIfBroken()
     {
-        var message = new HttpRequestMessage(HttpMethod.Post, StreamUri)
+        if (_broken)
+        {
+            throw new InvalidOperationException(
+                "The transaction stream was lost after a failed request; roll back or close the connection before running more statements.");
+        }
+    }
+
+    private HttpRequestMessage CreateMessage(byte[] json, Uri? uri = null)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, uri ?? StreamUri)
         {
             Content = new ByteArrayContent(json) { Headers = { ContentType = new MediaTypeHeaderValue("application/json", "utf-8") } },
         };
@@ -709,22 +720,27 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
     }
 
+    private static HranaException HttpError(HttpResponseMessage response, HranaResponseBody body, bool transactionRolledBack = false)
+    {
+        var text = body.Text;
+        return new HranaException(
+            $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(text)}",
+            (int)response.StatusCode,
+            text,
+            ReadRetryAfter(response.Headers.RetryAfter))
+        {
+            TransactionRolledBack = transactionRolledBack,
+        };
+    }
+
     // Returns whether a transaction that should still be open is gone.
     private TransactionLoss CheckResponse(HttpResponseMessage response, HranaResponseBody body, AddedRequests added, HranaRequest request)
     {
         if (!response.IsSuccessStatusCode)
         {
-            var text = body.Text;
-            throw new HranaException(
-                $"Hrana HTTP {(int)response.StatusCode}: {ExtractHttpError(text)}",
-                (int)response.StatusCode,
-                text,
-                ReadRetryAfter(response.Headers.RetryAfter))
-            {
-                // _baton is still the one that was sent: a 404 to it means that the server no longer knows the stream
-                // of the open transaction. Without a baton it means that there is no such database.
-                TransactionRolledBack = response.StatusCode == HttpStatusCode.NotFound && _keepStreamOpen && _baton is not null,
-            };
+            // _baton is still the one that was sent: a 404 to it means that the server no longer knows the stream
+            // of the open transaction. Without a baton it means that there is no such database.
+            throw HttpError(response, body, response.StatusCode == HttpStatusCode.NotFound && _keepStreamOpen && _baton is not null);
         }
 
         // The baton can change on every response while a stream stays open, and it becomes
@@ -776,6 +792,15 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     // is accepted, as the protocol requires: the server that chose it already has the token. Returns what is wrong.
     private string? UpdateStreamUri(JsonElement root)
     {
+        var problem = ReadBaseUrl(root, out var uri);
+        _streamUri = uri ?? _streamUri;
+        return problem;
+    }
+
+    /// <summary>The pipeline address in the <c>base_url</c> of an answer, if there is one. Returns what is wrong with it.</summary>
+    internal string? ReadBaseUrl(JsonElement root, out Uri? pipelineUri)
+    {
+        pipelineUri = null;
         if (!root.TryGetProperty("base_url", out var baseUrl) || baseUrl.ValueKind == JsonValueKind.Null)
         {
             return null;
@@ -796,7 +821,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return "It uses http, but the connection uses https.";
         }
 
-        _streamUri = PipelineUriOf(uri);
+        pipelineUri = PipelineUriOf(uri);
         return null;
     }
 
@@ -984,7 +1009,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// A malformed server response. The message never contains the response body (it can hold data); the
     /// underlying exception, when there is one, is kept as the inner exception.
     /// </summary>
-    private static HranaException Malformed(string detail, Exception? inner = null)
+    internal static HranaException Malformed(string detail, Exception? inner = null)
         => inner is null
             ? new HranaException($"Malformed Hrana response: {detail}")
             : new HranaException($"Malformed Hrana response: {detail}", inner);
@@ -1152,7 +1177,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>The message and the <c>error.code</c> (e.g. SQLITE_CONSTRAINT) of a Hrana error object.</summary>
-    private static (string Message, string? Code) ReadError(JsonElement error)
+    internal static (string Message, string? Code) ReadError(JsonElement error)
     {
         var message = "unknown pipeline error";
         string? code = null;
@@ -1174,7 +1199,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Parses the <c>result</c> object of one executed statement (columns, rows, counts).</summary>
-    private static HranaExecuteResult ParseStatementResult(JsonElement result)
+    internal static HranaExecuteResult ParseStatementResult(JsonElement result)
     {
         var columns = new List<string>();
         var declaredTypes = new List<string?>();
@@ -1200,14 +1225,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             var rowIndex = 0;
             foreach (var row in rowArray.EnumerateArray())
             {
-                var values = new object?[RequireArray(row, "a row").GetArrayLength()];
-                var column = 0;
-                foreach (var value in row.EnumerateArray())
-                {
-                    values[column++] = DecodeValue(value);
-                }
-
-                rows[rowIndex++] = values;
+                rows[rowIndex++] = DecodeRow(row);
             }
         }
 
@@ -1307,6 +1325,18 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
 
         ThrowIfTransactionLost(pipeline);
         return results;
+    }
+
+    internal static object?[] DecodeRow(JsonElement row)
+    {
+        var values = new object?[RequireArray(row, "a row").GetArrayLength()];
+        var column = 0;
+        foreach (var value in row.EnumerateArray())
+        {
+            values[column++] = DecodeValue(value);
+        }
+
+        return values;
     }
 
     private static JsonElement RequireArray(JsonElement element, string what)
@@ -1538,6 +1568,128 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Runs a query whose rows are read while the application asks for them (#145). Only outside a transaction: the
+    /// cursor gets a stream of its own.
+    /// </summary>
+    /// <returns>The cursor, or null when the server cannot run it: the caller uses <see cref="ExecuteStmtAsync"/>.</returns>
+    public async Task<HranaCursor?> OpenCursorAsync(
+        HranaBatchStatement query, TimeSpan? timeout, CancellationTokenSource execution, CancellationToken cancellationToken)
+    {
+        var limit = ResolveTimeout(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(execution.Token, cancellationToken);
+        linked.CancelAfter(limit);
+        using var message = CreateCursorMessage(query);
+        try
+        {
+            var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            return await StartCursorAsync(response, limit, execution, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (IsTimeout(linked, execution, cancellationToken))
+        {
+            throw TimedOut(limit, ex);
+        }
+    }
+
+    /// <summary>
+    /// The synchronous twin of <see cref="OpenCursorAsync"/>. The request is synchronous; for the body see
+    /// <see cref="HranaCursor.Read"/>.
+    /// </summary>
+    public HranaCursor? OpenCursor(HranaBatchStatement query, TimeSpan? timeout, CancellationTokenSource execution)
+    {
+        if (!_syncSend)
+        {
+            return OpenCursorAsync(query, timeout, execution, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        var limit = ResolveTimeout(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(execution.Token);
+        linked.CancelAfter(limit);
+        using var message = CreateCursorMessage(query);
+        try
+        {
+            var response = _httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            return StartCursorAsync(response, limit, execution, linked.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException ex) when (IsTimeout(linked, execution, CancellationToken.None))
+        {
+            throw TimedOut(limit, ex);
+        }
+    }
+
+    private static bool IsTimeout(CancellationTokenSource linked, CancellationTokenSource execution, CancellationToken cancellationToken)
+        => linked.IsCancellationRequested && !execution.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+
+    private HttpRequestMessage CreateCursorMessage(HranaBatchStatement query)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query.Sql);
+        ThrowIfBroken();
+        return CreateMessage(HranaRequestWriter.WriteCursor(query), CursorUri);
+    }
+
+    private async Task<HranaCursor?> StartCursorAsync(
+        HttpResponseMessage response, TimeSpan limit, CancellationTokenSource execution, CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+            {
+                // 404: the server has no cursors. 500: sqld answers this way to a text that it cannot parse, without the
+                // error code. The pipeline gives the result or the right error, and running a query twice is harmless.
+                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.InternalServerError)
+                {
+                    return null;
+                }
+
+                using var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                throw HttpError(response, body);
+            }
+        }
+
+        var cursor = new HranaCursor(this, response, limit, execution);
+        _cursors.TryAdd(cursor, true);
+        await cursor.StartAsync(cancellationToken).ConfigureAwait(false); // it disposes itself when it fails
+        return cursor;
+    }
+
+    /// <summary>
+    /// A cursor has ended. Its request cannot carry a <c>close</c>, so its stream is closed with a request of its own.
+    /// Nobody waits for it: it would double the time of a small query, and the stream expires anyway.
+    /// </summary>
+    internal void CursorEnded(HranaCursor cursor, string? baton, Uri? streamUri)
+    {
+        _cursors.TryRemove(cursor, out _);
+        if (baton is not null)
+        {
+            _ = CloseCursorStreamAsync(baton, streamUri ?? PipelineUri);
+        }
+    }
+
+    private async Task CloseCursorStreamAsync(string baton, Uri uri)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(CloseTimeout);
+            using var message = CreateMessage(HranaRequestWriter.WriteClose(baton), uri);
+            using var response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // nobody waits for this task, and a handler of the application can throw anything
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Best effort: the stream expires on the server anyway.
+        }
+    }
+
+    private void EndCursors()
+    {
+        foreach (var cursor in _cursors.Keys)
+        {
+            cursor.ConnectionClosed();
+        }
+    }
+
     private HttpRequestMessage CreateCloseMessage(string baton)
         => CreateMessage(HranaRequestWriter.WriteClose(baton));
 
@@ -1553,6 +1705,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return;
         }
 
+        EndCursors();
         await CloseStreamBestEffortAsync().ConfigureAwait(false);
         _baton = null; // without _streamLock, as in Dispose
     }
@@ -1565,6 +1718,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
             return;
         }
 
+        EndCursors();
         CloseStreamBestEffort();
 
         // Without _streamLock on purpose: a request in flight may hold it, and Dispose must not wait for it. A

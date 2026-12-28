@@ -21,6 +21,9 @@ internal enum HranaRequestKind
 
     /// <summary>The only statement is not run: the server says which columns it would return.</summary>
     Describe,
+
+    /// <summary>The only statement is a query whose rows are streamed. For <c>/v3/cursor</c>, not for the pipeline.</summary>
+    Cursor,
 }
 
 /// <summary>The request the client adds after the statements.</summary>
@@ -35,7 +38,7 @@ internal enum HranaTrailer
     AutocommitCheck,
 }
 
-/// <summary>Writes the JSON body of the pipeline requests straight to UTF-8.</summary>
+/// <summary>Writes the JSON body of the pipeline and cursor requests straight to UTF-8.</summary>
 internal static class HranaRequestWriter
 {
     // The server reads the base64 of a BLOB only if it has no escape sequence (#182), and the default encoder writes "+"
@@ -61,40 +64,15 @@ internal static class HranaRequestWriter
         {
             writer.WriteStartObject();
             writer.WriteString("baton"u8, baton);
-            writer.WriteStartArray("requests"u8);
-            if (begin)
+            if (request.Kind == HranaRequestKind.Cursor)
             {
-                WriteExecute(writer, Begin);
+                WriteSteps(writer, request.Statements);
+            }
+            else
+            {
+                WriteRequests(writer, request, begin, trailer);
             }
 
-            switch (request.Kind)
-            {
-                case HranaRequestKind.Chain:
-                    WriteChain(writer, request.Statements);
-                    break;
-                case HranaRequestKind.Sequence or HranaRequestKind.Describe:
-                    writer.WriteStartObject();
-                    writer.WriteString("type"u8, request.Kind == HranaRequestKind.Sequence ? "sequence"u8 : "describe"u8);
-                    writer.WriteString("sql"u8, request.Statements[0].Sql);
-                    writer.WriteEndObject();
-                    break;
-                default:
-                    for (var i = 0; i < request.Statements.Count; i++)
-                    {
-                        WriteExecute(writer, request.Statements[i]);
-                    }
-
-                    break;
-            }
-
-            if (trailer != HranaTrailer.None)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("type"u8, trailer == HranaTrailer.Close ? "close"u8 : "get_autocommit"u8);
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
             writer.WriteEndObject();
             writer.Flush();
 
@@ -109,8 +87,53 @@ internal static class HranaRequestWriter
         }
     }
 
+    /// <summary>The body of a <c>/v3/cursor</c> request, which has room for one batch and nothing else.</summary>
+    public static byte[] WriteCursor(HranaBatchStatement query)
+        => Write(null, new HranaRequest([query], HranaRequestKind.Cursor), begin: false, HranaTrailer.None);
+
     /// <summary>The request that only closes a stream.</summary>
     public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), begin: false, HranaTrailer.Close);
+
+    private static void WriteRequests(Utf8JsonWriter writer, HranaRequest request, bool begin, HranaTrailer trailer)
+    {
+        writer.WriteStartArray("requests"u8);
+        if (begin)
+        {
+            WriteExecute(writer, Begin);
+        }
+
+        switch (request.Kind)
+        {
+            case HranaRequestKind.Chain:
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "batch"u8);
+                WriteSteps(writer, request.Statements);
+                writer.WriteEndObject();
+                break;
+            case HranaRequestKind.Sequence or HranaRequestKind.Describe:
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, request.Kind == HranaRequestKind.Sequence ? "sequence"u8 : "describe"u8);
+                writer.WriteString("sql"u8, request.Statements[0].Sql);
+                writer.WriteEndObject();
+                break;
+            default:
+                for (var i = 0; i < request.Statements.Count; i++)
+                {
+                    WriteExecute(writer, request.Statements[i]);
+                }
+
+                break;
+        }
+
+        if (trailer != HranaTrailer.None)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type"u8, trailer == HranaTrailer.Close ? "close"u8 : "get_autocommit"u8);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
 
     private static void WriteExecute(Utf8JsonWriter writer, HranaBatchStatement statement)
     {
@@ -120,10 +143,8 @@ internal static class HranaRequestWriter
         writer.WriteEndObject();
     }
 
-    private static void WriteChain(Utf8JsonWriter writer, IReadOnlyList<HranaBatchStatement> statements)
+    private static void WriteSteps(Utf8JsonWriter writer, IReadOnlyList<HranaBatchStatement> statements)
     {
-        writer.WriteStartObject();
-        writer.WriteString("type"u8, "batch"u8);
         writer.WriteStartObject("batch"u8);
         writer.WriteStartArray("steps"u8);
         for (var i = 0; i < statements.Count; i++)
@@ -142,7 +163,6 @@ internal static class HranaRequestWriter
         }
 
         writer.WriteEndArray();
-        writer.WriteEndObject();
         writer.WriteEndObject();
     }
 

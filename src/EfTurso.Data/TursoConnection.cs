@@ -233,6 +233,7 @@ public sealed class TursoConnection : DbConnection
         }
 
         var builder = Parsed;
+        var streaming = builder.Streaming;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
         {
@@ -248,8 +249,12 @@ public sealed class TursoConnection : DbConnection
                 builder.MaxResponseSize,
                 builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
                 builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
+        Streaming = streaming;
         SetState(ConnectionState.Open);
     }
+
+    /// <summary>Whether the open connection has <c>Streaming=true</c>.</summary>
+    internal bool Streaming { get; private set; }
 
     /// <summary>Tells the client its transaction is over, if the connection still has one.</summary>
     internal void EndTransactionStreamIfOpen() => _client?.EndTransactionStream();
