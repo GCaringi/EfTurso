@@ -134,7 +134,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 
 ## Tests that are not run
 
-The run of 28 December 2026 reports 12 tests as "not executed". One is a test of this repository that only makes sense on Turso Cloud. The other 11 are below. Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The run of 28 December 2026 reports 12 tests as "not executed". One is a test of this repository that only makes sense on Turso Cloud. The other 11 are below. Each is skipped with the number of an issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ The run of 28 December 2026 reports 12 tests as "not executed". One is a test of
 | `GroupBy_with_group_key_being_navigation_with_complex_projection` | [dotnet/efcore#29014](https://github.com/dotnet/efcore/issues/29014): expanding navigations on a grouping key | EF Core test base |
 | `Delete_GroupBy_Where_Select` | [dotnet/efcore#28525](https://github.com/dotnet/efcore/issues/28525): bulk delete on the result of `First` in a projection | EF Core test base |
 | `Delete_GroupBy_Where_Select_2`, `Update_Where_GroupBy_First_set_constant_2` | [dotnet/efcore#26753](https://github.com/dotnet/efcore/issues/26753): property binding on the entity returned by `grouping.First` | EF Core test base |
-| `Join_with_key_selectors_being_nested_anonymous_objects`, `GroupJoin_aggregate_nested_anonymous_key_selectors` | [dotnet/efcore#35028](https://github.com/dotnet/efcore/issues/35028) | EF Core test base |
+| `Join_with_key_selectors_being_nested_anonymous_objects`, `GroupJoin_aggregate_nested_anonymous_key_selectors` | [dotnet/efcore#35028](https://github.com/dotnet/efcore/issues/35028): invalid SQL for a join on nested anonymous keys. The issue is closed, but EF Core 11.0.1 still skips the tests | EF Core test base |
 | `Update_with_cross_join_left_join_set_constant`, `Update_with_two_inner_joins` | [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886): SQLite generates invalid SQL when the predicate of a left join uses a column of the table being updated | this repository, as the Sqlite provider's own tests do |
 
 All but the last two are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
