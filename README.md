@@ -189,7 +189,7 @@ With retries on, `EnsureCreated()` / `EnsureCreatedAsync()` with a seeding deleg
 
 One risk remains: if a timeout or a lost connection hits the `COMMIT` itself, the server may have committed already, and running the unit of work again can duplicate a non-idempotent write. Make such writes idempotent (a unique key, `INSERT OR IGNORE`, an upsert) when you enable retries.
 
-Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB). Commands have their own limit, see the next section.
+Connection string keys that tune the connection (all optional): `ConnectTimeout` (seconds to open a connection, default no limit of its own), `ConnectionLifetime` (seconds a pooled connection is reused, default 120, `0` = for ever) and `MaxResponseSize` (bytes, default 64 MiB; it limits the decompressed size). Responses are compressed when the server supports it: Turso Cloud uses gzip. There is nothing to configure. Commands have their own limit, see the next section.
 
 ### Saving many rows
 
@@ -224,6 +224,7 @@ Rules:
 - Set the client's `Timeout` longer than your command timeouts (`HttpClient` defaults to 100 seconds), or it ends a long command before the provider's own timeout does.
 - Still applied: the token (sent with every request), `MaxResponseSize`, the command timeout, cancellation and the `https` rule (`http` only for loopback).
 - No longer applied: `ConnectionLifetime` and `ConnectTimeout`, because they belong to the handler. Configure them on your `SocketsHttpHandler` (`PooledConnectionLifetime`, `ConnectTimeout`).
+- Compressed responses are up to your handler too: they are off unless you set `AutomaticDecompression = DecompressionMethods.All` on it. Large results are then several times smaller on the network.
 - Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests of a transaction: a handler that resends a request cannot know which statements are safe to repeat.
 
 ### Command timeout and cancellation
