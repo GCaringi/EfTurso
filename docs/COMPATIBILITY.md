@@ -4,7 +4,7 @@ What works with EfTurso, what does not, and why. Read this before you hit an exc
 
 EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 10.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` constants](#float-constants).
 
-This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 22 November 2026 (0.0.7-alpha), **2243 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
+This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against Turso Cloud. Last full run on Turso Cloud: 28 December 2026 (`10.0.1-beta`), **2264 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
 ## Legend
 
@@ -129,7 +129,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 
 ## Tests that are not run
 
-The Turso Cloud run of 22 November 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The Turso Cloud run of 28 December 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |
