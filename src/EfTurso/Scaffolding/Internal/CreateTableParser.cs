@@ -1,0 +1,160 @@
+namespace EfTurso.Scaffolding.Internal;
+
+/// <summary>
+/// Reads from the text of a <c>CREATE TABLE</c> the two facts about its columns that no <c>PRAGMA</c> gives:
+/// <c>AUTOINCREMENT</c> and the collation. The Sqlite provider asks the native library for them, which a remote
+/// database does not have.
+/// </summary>
+/// <remarks>
+/// The text comes from <c>sqlite_master</c>, so SQLite has already accepted it: the parser relies on that and does not
+/// look for errors. <c>COLLATE</c> and <c>AUTOINCREMENT</c> are reserved words, so without quotes they are never names.
+/// </remarks>
+internal static class CreateTableParser
+{
+    internal readonly record struct ColumnFacts(string? Collation, bool AutoIncrement);
+
+    private enum TokenKind
+    {
+        /// <summary>A keyword, a name without quotes or a number.</summary>
+        Word,
+
+        /// <summary>A name or a string in quotes; the text is without them.</summary>
+        Quoted,
+
+        Symbol,
+    }
+
+    // Depth is how many parentheses are open around the token: 1 for the columns and the constraints of the table.
+    private readonly record struct Token(TokenKind Kind, string Text, int Depth)
+    {
+        public bool Is(string keyword) => Kind == TokenKind.Word && Text.Equals(keyword, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The columns that have a <c>COLLATE</c> or an <c>AUTOINCREMENT</c>, by name.</summary>
+    public static Dictionary<string, ColumnFacts> Parse(string sql)
+    {
+        var facts = new Dictionary<string, ColumnFacts>(StringComparer.OrdinalIgnoreCase);
+        var definition = new List<Token>();
+        foreach (var token in Tokenize(sql))
+        {
+            if (token is { Kind: TokenKind.Symbol, Depth: 1, Text: "," or ")" })
+            {
+                AddDefinition(definition, facts);
+                definition.Clear();
+                if (token.Text == ")")
+                {
+                    break; // what follows are the options of the table
+                }
+            }
+            else if (token.Depth > 0 && token is not { Kind: TokenKind.Symbol, Depth: 1, Text: "(" })
+            {
+                definition.Add(token);
+            }
+        }
+
+        return facts;
+    }
+
+    // One column, or one or more constraints of the table.
+    private static void AddDefinition(List<Token> tokens, Dictionary<string, ColumnFacts> facts)
+    {
+        if (tokens.Count == 0)
+        {
+            return;
+        }
+
+        var first = tokens[0];
+        if (first.Is("CONSTRAINT") || first.Is("PRIMARY") || first.Is("UNIQUE") || first.Is("CHECK") || first.Is("FOREIGN"))
+        {
+            // PRIMARY KEY (id AUTOINCREMENT): SQLite allows it for a single column.
+            var primary = tokens.FindIndex(t => t.Depth == 1 && t.Is("PRIMARY"));
+            if (primary >= 0 && primary + 3 < tokens.Count && tokens.Exists(t => t.Is("AUTOINCREMENT")))
+            {
+                var name = tokens[primary + 3].Text; // after PRIMARY, KEY and the parenthesis
+                facts[name] = facts.GetValueOrDefault(name) with { AutoIncrement = true };
+            }
+
+            return;
+        }
+
+        // Only depth 1: a COLLATE inside the expression of a default, a check or a generated column is not of the column.
+        var collate = tokens.FindLastIndex(t => t.Depth == 1 && t.Is("COLLATE"));
+        var collation = collate >= 0 && collate + 1 < tokens.Count ? tokens[collate + 1].Text : null;
+        var autoIncrement = tokens.Exists(t => t.Depth == 1 && t.Is("AUTOINCREMENT"));
+        if (collation is not null || autoIncrement)
+        {
+            facts[first.Text] = new ColumnFacts(collation, autoIncrement);
+        }
+    }
+
+    // A parenthesis has the depth of what it encloses.
+    private static IEnumerable<Token> Tokenize(string sql)
+    {
+        var depth = 0;
+        var i = 0;
+        while (i < sql.Length)
+        {
+            var c = sql[i];
+            var start = i;
+            if (char.IsWhiteSpace(c))
+            {
+                i++;
+            }
+            else if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+            {
+                i = EndOf(sql, "\n", i + 2);
+            }
+            else if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
+            {
+                i = EndOf(sql, "*/", i + 2);
+            }
+            else if (c is '\'' or '"' or '`')
+            {
+                i = EndOf(sql, c.ToString(), i + 1);
+                while (i < sql.Length && sql[i] == c)
+                {
+                    i = EndOf(sql, c.ToString(), i + 1); // a doubled quote is a quote inside the text
+                }
+
+                yield return new Token(TokenKind.Quoted, sql[(start + 1)..(i - 1)].Replace(new string(c, 2), c.ToString(), StringComparison.Ordinal), depth);
+            }
+            else if (c == '[')
+            {
+                i = EndOf(sql, "]", i + 1);
+                yield return new Token(TokenKind.Quoted, sql[(start + 1)..(i - 1)], depth);
+            }
+            else if (IsNameCharacter(c))
+            {
+                while (i < sql.Length && IsNameCharacter(sql[i]))
+                {
+                    i++;
+                }
+
+                yield return new Token(TokenKind.Word, sql[start..i], depth);
+            }
+            else
+            {
+                i++;
+                if (c == '(')
+                {
+                    depth++;
+                }
+
+                yield return new Token(TokenKind.Symbol, c.ToString(), depth);
+                if (c == ')')
+                {
+                    depth--;
+                }
+            }
+        }
+    }
+
+    private static int EndOf(string sql, string terminator, int from)
+    {
+        var end = sql.IndexOf(terminator, from, StringComparison.Ordinal);
+        return end < 0 ? sql.Length : end + terminator.Length;
+    }
+
+    private static bool IsNameCharacter(char c)
+        => char.IsAsciiLetterOrDigit(c) || c is '_' or '$' || c >= 0x80;
+}

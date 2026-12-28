@@ -6,6 +6,47 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [10.0.1-beta] - 2026-12-28
+
+The first public beta. The repository is public since this version.
+
+### Added
+- `Database.BeginImmediateTransaction()` and `TursoConnection.BeginImmediateTransaction()`, with their `Async` versions (#245): a transaction that takes the write lock at once, for one that reads and then writes what depends on it. `BeginTransaction` works as before. This is a breaking change only for custom implementations of `ITursoRelationalConnection`, which have to add the two methods.
+- Tracing (#130): a span for each request to the server, from the `ActivitySource` named `EfTurso`, with the kind of request, the number of statements and the error code of the server, which can arrive with HTTP 200. The SQL text, the values, the token and the error messages are never recorded. See "Tracing" in the README.
+- `Streaming=true` in the connection string (#145): the rows of a query are read from the server while the application reads them, so the memory used does not grow with the result and `MaxResponseSize` limits a single row. Off by default, because Turso Cloud interrupts a result nobody reads for about 10 seconds or more; see "Reading large results" in the README for this and the other limits.
+- `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
+- `dotnet ef dbcontext scaffold` works with a Turso connection string (#152). It failed with "Connection string keyword 'server' is not supported". The generated context calls `UseTurso`, and collations and `AUTOINCREMENT` keys are kept.
+- Scripts, SQL texts with several statements, run with `ExecuteNonQuery` and with `ExecuteSqlRaw` of EF Core (#153), for example the output of `dotnet ef migrations script`. They failed with "SQL string contains more than one statement". The command must have no parameters, and the result is `-1`: the server does not report how many rows a script changes.
+- `EfTurso.Data` declares itself compatible with trimming and NativeAOT (#154): an application that uses the ADO.NET layer without EF Core can be published with `PublishAot` or `PublishTrimmed` and no warnings from this package. Every pull request publishes a native executable and runs it against sqld. The `EfTurso` package is not covered: EF Core itself does not fully support NativeAOT.
+- `System.Half` values in ADO.NET (#167): as command parameters, stored as `REAL` like `float` (`NaN` and the infinities as NULL), and with `GetFieldValue<Half>`. A parameter of this type was refused with "The parameter value type 'System.Half' is not supported".
+
+### Fixed
+- Ordering by a `decimal` works (#243): `OrderBy`, `ThenBy` and the first rows of each group. It failed on the server with "no such collation sequence: EF_DECIMAL". The values are compared as doubles, so two that differ only after about 15 significant digits come in no particular order.
+- `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158): a `DELETE` was applied, and a query sent all its rows. The server now only describes it. A `TursoBatch` refuses this behavior.
+- `TursoDataReader.GetFieldType` uses the declared type of the column when the result has no rows (#158), for example `string` for `VARCHAR(20)`. It returned `object`.
+- `TursoDataReader.GetFieldType` returns `object`, and no longer `DBNull`, for a column without a declared type whose first value is NULL (#154).
+- `TursoDataReader.GetFieldValue<T>` reads nullable enums (`GetFieldValue<MyEnum?>`), which threw an `InvalidCastException` (#154).
+- `TursoConnection.CloseAsync` and `DisposeAsync` no longer block a thread (#146). When a transaction was left open they ask the server to close its stream, and they waited for the answer synchronously, for up to 2 seconds with a slow or unreachable server. The request is now awaited, with the same limit. `await using` and the asynchronous methods of EF Core use them, so nothing changes in your code. `Close` and `Dispose` behave as before.
+- Internal: clearing the stream before a retry waits for a request that is still running on the same connection (#147). The answer of that request could bring back the stream just cleared. No such case is known: a retry normally starts after the failed request has ended.
+
+### Changed
+- A transaction refused because another connection writes (`SQLITE_BUSY`) is transient (#245): `HranaException.IsTransient` is `true`, and `EnableRetryOnFailure` runs again a transaction that is inside the execution strategy. Without the strategy the exception reaches the application as before. The README explains when it happens and what to do.
+- Reading results costs less memory and time (#15): the answer of the server is parsed once, from the bytes received, instead of twice from a copy as text, and the values are decoded without a temporary text for each one. Measured without a network, on 10,000 rows of 10 columns (3.6 MB): 4.4 MB allocated instead of 25.7, and 12 ms instead of 27. The values and the errors are the same, and `MaxResponseSize` works as before.
+- Sending commands costs less memory and time (#23): the request is written straight to the bytes that are sent, instead of going through a tree of JSON objects and a text. Measured without a network, a batch of 1,000 commands with 5 parameters allocates 2.4 MB instead of 11.1, and a command with a BLOB of 1 MB 1.3 MB instead of 10.7. The server receives the same requests, byte for byte.
+- Responses travel compressed (#150): the client of the provider now asks for it, and Turso Cloud answers with gzip. A result of 1,000 rows and 5 columns went from 183 to 24 KB on the network. `MaxResponseSize` still limits the decompressed size. With your own `HttpClient` nothing changes: set `AutomaticDecompression` on its handler to have it. An answer that cannot be decompressed is a `HranaException`, like any other malformed answer.
+
+### Documentation
+- The README inside the packages is plain Markdown with an absolute address for the logo, because nuget.org shows HTML as text and does not load relative images (#82).
+- README (#82): an ASP.NET Core example, the `float` comparison among the known limits, all the cases in which `HranaException.IsTransient` is `true`, and links and a logo that also work on the NuGet page.
+- Compatibility page: `Regex.IsMatch` in a query works on Turso Cloud and not on a local `sqld`, and where the patterns differ from .NET (#247).
+- Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
+
+### Tests
+- The test of the command timeout over the two requests of a script has more room for a slow machine: it failed once in CI (#82).
+- The streaming test of the cloud gate no longer fails with "database is locked" when other tests write to the same database, and a new test pins that limit of a transaction that reads before it writes (#245).
+- `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).
+- A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
+
 ## [10.0.1-alpha] - 2026-12-17
 
 ### Changed
@@ -207,7 +248,8 @@ First public alpha.
 - Some aggregates over `GroupBy` fail with `no such function: ef_sum` (#7).
 - Depends on EF Core internals; only EF Core 10.x is supported.
 
-[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...HEAD
+[Unreleased]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-beta...HEAD
+[10.0.1-beta]: https://github.com/GCaringi/EfTurso/compare/v10.0.1-alpha...v10.0.1-beta
 [10.0.1-alpha]: https://github.com/GCaringi/EfTurso/compare/v10.0.0-alpha.1...v10.0.1-alpha
 [10.0.0-alpha.1]: https://github.com/GCaringi/EfTurso/compare/v0.0.7-alpha...v10.0.0-alpha.1
 [0.0.7-alpha]: https://github.com/GCaringi/EfTurso/compare/v0.0.6-alpha...v0.0.7-alpha

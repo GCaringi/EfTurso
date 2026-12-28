@@ -23,6 +23,7 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     internal const string MaxResponseSizeKey = "MaxResponseSize";
     internal const string ConnectionLifetimeKey = "ConnectionLifetime";
     internal const string ConnectTimeoutKey = "ConnectTimeout";
+    internal const string StreamingKey = "Streaming";
 
     private const string MaskedToken = "********";
 
@@ -98,6 +99,22 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     {
         get => GetInt(ConnectTimeoutKey, allowZero: true);
         set => SetValue(ConnectTimeoutKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Whether the rows of a query are read from the server while the application reads them, instead of all before the
+    /// first one (default <see langword="false"/>). For large results: the memory used does not grow with them, and
+    /// <see cref="MaxResponseSize"/> limits a single row. The rows must be read without long pauses, because Turso Cloud
+    /// interrupts a result nobody reads for about 10 seconds. It has no effect inside a transaction.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is neither <c>true</c> nor <c>false</c>.</exception>
+    public bool Streaming
+    {
+        get => GetValue(StreamingKey) is { } text
+            && (bool.TryParse(text, out var value)
+                ? value
+                : throw new ArgumentException($"'{StreamingKey}' must be true or false, not '{text}'.", StreamingKey));
+        set => SetValue(StreamingKey, value ? "true" : null);
     }
 
     /// <inheritdoc />
@@ -202,8 +219,13 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
             return ConnectTimeoutKey;
         }
 
+        if (key.Equals(StreamingKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return StreamingKey;
+        }
+
         throw new ArgumentException(
-            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime and ConnectTimeout.",
+            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime, ConnectTimeout and Streaming.",
             nameof(keyword));
     }
 }
