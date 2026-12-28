@@ -1,11 +1,12 @@
 using System.Data.Common;
-using System.Runtime.CompilerServices;
 using EfTurso.Data;
 
 // Runs the main paths of EfTurso.Data as a NativeAOT executable (#154). Exit code 0 when everything works.
 // The server is a local sqld: TURSO_LOCAL_URL, or http://localhost:8080.
 
-if (RuntimeFeature.IsDynamicCodeSupported)
+// Set by the host of a normal .NET program. RuntimeFeature.IsDynamicCodeSupported is no help here: PublishAot makes it
+// false for "dotnet run" too.
+if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not null)
 {
     Console.Error.WriteLine("This is not a NativeAOT build: publish the project and run the published executable.");
     return 2;

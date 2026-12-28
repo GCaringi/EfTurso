@@ -264,6 +264,20 @@ public sealed class TursoDataReader : DbDataReader
         };
     public override object GetValue(int ordinal) => this[ordinal];
 
+    // A boxed number can be unboxed as an enum but not as a nullable enum, which needs a boxed enum. The number is
+    // read with the same range checks as for the enum that is not nullable.
+    private object GetEnum(Type enumType, int ordinal)
+        => Enum.ToObject(enumType, Type.GetTypeCode(enumType) switch
+        {
+            TypeCode.Byte => GetByte(ordinal),
+            TypeCode.SByte => checked((sbyte)GetInt64(ordinal)),
+            TypeCode.Int16 => GetInt16(ordinal),
+            TypeCode.UInt16 => checked((ushort)GetInt64(ordinal)),
+            TypeCode.Int32 => GetInt32(ordinal),
+            TypeCode.UInt32 => checked((uint)GetInt64(ordinal)),
+            _ => GetInt64(ordinal),
+        });
+
     /// <summary>
     /// Reads the column value converted to <typeparamref name="T"/>, mirroring
     /// <c>Microsoft.Data.Sqlite.SqliteValueReader.GetFieldValue</c>. libSQL/Hrana returns integers
@@ -391,6 +405,11 @@ public sealed class TursoDataReader : DbDataReader
         var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
         if (type.IsEnum)
         {
+            if (Nullable.GetUnderlyingType(typeof(T)) is not null)
+            {
+                return (T)GetEnum(type, ordinal);
+            }
+
             type = Enum.GetUnderlyingType(type);
         }
 

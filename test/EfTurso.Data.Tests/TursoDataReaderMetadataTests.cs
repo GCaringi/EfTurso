@@ -82,4 +82,40 @@ public class TursoDataReaderMetadataTests
         Assert.Equal(typeof(double), reader.GetFieldType(1));
         Assert.Equal(typeof(string), reader.GetFieldType(2));
     }
+
+    private enum Level
+    {
+        High = 2,
+    }
+
+    private enum SmallLevel : byte
+    {
+        High = 2,
+    }
+
+    private enum BigLevel : ulong
+    {
+        Top = ulong.MaxValue,
+    }
+
+    [Fact]
+    public void GetFieldValue_reads_enums_and_nullable_enums()
+    {
+        using var reader = new TursoDataReader(
+            new[] { "level", "nothing", "tooBig", "top" },
+            null,
+            new IReadOnlyList<object?>[] { new object?[] { 2L, DBNull.Value, 300L, -1L } });
+        Assert.True(reader.Read());
+
+        Assert.Equal(Level.High, reader.GetFieldValue<Level>(0));
+        Assert.Equal(Level.High, reader.GetFieldValue<Level?>(0));
+        Assert.Equal(SmallLevel.High, reader.GetFieldValue<SmallLevel?>(0));
+        Assert.Equal(BigLevel.Top, reader.GetFieldValue<BigLevel>(3));
+        Assert.Equal(BigLevel.Top, reader.GetFieldValue<BigLevel?>(3));
+        Assert.Null(reader.GetFieldValue<Level?>(1));
+
+        // A value that the enum cannot hold is refused in the same way with and without the "?".
+        Assert.Throws<OverflowException>(() => reader.GetFieldValue<SmallLevel>(2));
+        Assert.Throws<OverflowException>(() => reader.GetFieldValue<SmallLevel?>(2));
+    }
 }
