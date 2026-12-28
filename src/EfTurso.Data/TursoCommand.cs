@@ -230,20 +230,36 @@ public sealed class TursoCommand : DbCommand
         });
     }
 
+    /// <summary>
+    /// Runs the command and returns its rows. With <see cref="CommandBehavior.SchemaOnly"/> the statement is not run: the
+    /// server only parses it, and the reader has the columns and no rows.
+    /// </summary>
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
+        if ((behavior & CommandBehavior.SchemaOnly) != 0)
+        {
+            return ToReader(Execute((client, _, token) => client.Describe(CommandText, Timeout, token)), behavior);
+        }
+
         if (SeveralStatements() is { } statements)
         {
             var results = Execute((client, args, token) => client.ExecuteChain(Bind(statements, args), Timeout, token));
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        var result = ExecuteCore(wantRows: true);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+        return ToReader(ExecuteCore(wantRows: true), behavior);
     }
 
+    /// <inheritdoc cref="ExecuteDbDataReader" />
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
+        if ((behavior & CommandBehavior.SchemaOnly) != 0)
+        {
+            return ToReader(
+                await ExecuteAsync((client, _, token) => client.DescribeAsync(CommandText, Timeout, token), cancellationToken).ConfigureAwait(false),
+                behavior);
+        }
+
         if (SeveralStatements() is { } statements)
         {
             var results = await ExecuteAsync(
@@ -252,9 +268,11 @@ public sealed class TursoCommand : DbCommand
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        var result = await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false);
-        return new TursoDataReader(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+        return ToReader(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
     }
+
+    private TursoDataReader ToReader(HranaExecuteResult result, CommandBehavior behavior)
+        => new(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
 
     /// <inheritdoc cref="ExecuteNonQuery" />
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
@@ -281,9 +299,9 @@ public sealed class TursoCommand : DbCommand
     public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
         => FirstValue(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false));
 
-    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. The other
-    // behaviors are hints (SingleRow, SequentialAccess) or unsupported (SchemaOnly and KeyInfo still run
-    // the statement and return its rows).
+    // CommandBehavior.CloseConnection: the reader closes the connection when it is closed. SchemaOnly
+    // does not run the statement. The others are hints (SingleRow, SequentialAccess), and so is KeyInfo: the server does
+    // not say which table a column comes from, so the reader cannot know the keys.
     private TursoConnection? ConnectionToClose(CommandBehavior behavior)
         => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
 
