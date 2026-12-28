@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `System.Half` entity properties (#167): EF Core 11 maps them on SQLite, but `SaveChanges` and queries failed on Turso. In a query compare them with a variable, not with a constant ([types table](docs/COMPATIBILITY.md#types)).
 
 ### Fixed
+- `string.Join` and `string.Concat` over an ordered group work on EF Core 11 (#165). They were sent as `group_concat(... ORDER BY ...)`, which the SQL parser of the server refuses. The values are now read in order and joined on the client, as on EF Core 10.
 - Ordering by a `decimal` works (#243): `OrderBy`, `ThenBy` and the first rows of each group. It failed on the server with "no such collation sequence: EF_DECIMAL". The values are compared as doubles, so two that differ only after about 15 significant digits come in no particular order.
 - `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158): a `DELETE` was applied, and a query sent all its rows. The server now only describes it. A `TursoBatch` refuses this behavior.
 - `TursoDataReader.GetFieldType` uses the declared type of the column when the result has no rows (#158), for example `string` for `VARCHAR(20)`. It returned `object`.
@@ -34,6 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Compatibility page: comparing a `float` property with a constant can give wrong rows without an error, and what to write instead (#221). It is a limit of the Sqlite provider of EF Core.
 
 ### Tests
+- The official EF Core suites for joins, aggregates and the translations of strings, `TimeOnly` and `byte[]` run too, with own tests for `FullJoin`, `MaxBy` and `MinBy` of EF Core 11 (#165).
 - `UnitTest1.cs` is split into one file per test class, and the tests no longer block on async calls where they can await them (#147).
 - A test that hangs no longer keeps the CI job busy for 6 hours without saying which one it is (#212): the run stops after 3 minutes without progress, names the test and uploads a dump. The test of `Cancel()` on a synchronous command waits for the command to reach the server instead of waiting 300 milliseconds: when the command started later than that, the test never ended.
 

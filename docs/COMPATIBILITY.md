@@ -4,7 +4,7 @@ What works with EfTurso, what does not, and why. Read this before you hit an exc
 
 EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` and `Half` constants](#float-and-half-constants).
 
-This page is checked against the conformance suite: the official EF Core Northwind and update test bases, run against a real server. Last full run on a local `sqld`: 16 December 2026 (.NET 11 line, `11.0.0-alpha.1`), **2350 passed, 0 failed, 9 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)). The .NET 11 line has not had a full run on Turso Cloud yet.
+This page is checked against the conformance suite: the official EF Core Northwind, update and translation test bases, run against a real server. Last full run on a local `sqld`: 28 December 2026 (.NET 11 line, after `11.0.1-alpha`), **3115 passed, 0 failed, 12 not executed** (11 skipped by EF Core or here, see [Tests that are not run](#tests-that-are-not-run)). The .NET 11 line has not had a full run on Turso Cloud yet.
 
 ## Legend
 
@@ -24,7 +24,11 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `Where`, `OrderBy`, `Skip`/`Take`, `Distinct`, `Contains`, string, math and date functions | Supported | 424 `Where` conformance tests, 390 `Select` tests. |
 | Projections, anonymous types, `Select` into DTOs | Supported | |
-| Joins, `GroupJoin`, `SelectMany` over a navigation | Supported | |
+| Joins, `GroupJoin`, `SelectMany` over a navigation | Supported | 140 join tests. |
+| `FullJoin`, `MaxBy` and `MinBy` (new in EF Core 11) | Supported | Also with a `decimal` key, compared as a double. |
+| `Hour`, `Minute` and `Second` of a `TimeOnly` (new in EF Core 11) | Supported | |
+| Other members of `TimeOnly` (`Millisecond`, `AddHours`, `IsBetween`, `FromDateTime`, ...), an element of a `byte[]` by position | **Unsupported** | `The LINQ expression '...' could not be translated.` 16 tests pin this. |
+| `Regex.IsMatch` | **Unsupported** | The server answers `no such function: REGEXP` ([#247](https://github.com/GCaringi/EfTurso/issues/247)). Use `EF.Functions.Like`, or filter after `AsEnumerable()`. |
 | Set operations (`Union`, `Concat`, `Intersect`, `Except`) | Supported | Not inside a collection projection, see below. |
 | Raw SQL (`FromSql`, `ExecuteSql`) | Supported | Named parameters (`@name`, `:name`, `$name`) only; positional `?` is rejected. |
 | Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 36 conformance tests pin this. |
@@ -47,6 +51,8 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | --- | --- | --- |
 | `GroupBy` with `Count`, `Sum`, `Average`, `Min`, `Max` over `int`, `long`, `double` | Supported | 560 conformance tests. |
 | The same aggregates over `decimal` | **Partial** | Evaluated as doubles (`CAST(x AS REAL)`), about 15 significant digits. See [Types](#types). |
+| `string.Join` and `string.Concat` over a group | Supported | With an `OrderBy` inside the group the values are read and joined on the client, because the SQL parser of `sqld` refuses `group_concat(... ORDER BY ...)`. So it works in the final `Select`, and in a `Where` it fails with `could not be translated`. |
+| `GroupBy` with the first row of each group, then other operators | Supported | |
 | `GroupBy` followed by a correlated subquery or a collection (11 shapes) | **Unsupported** | APPLY. |
 
 ## Bulk operations
@@ -128,7 +134,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 
 ## Tests that are not run
 
-The run of 16 December 2026 reports 9 tests as "not executed". Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
+The run of 28 December 2026 reports 12 tests as "not executed". One is a test of this repository that only makes sense on Turso Cloud. The other 11 are below. Each is skipped with the number of an open issue of `dotnet/efcore`. Nobody knows whether these queries would work on Turso, because they are never executed; the cases below are not claimed to be supported.
 
 | Test | Skipped because | Skipped by |
 | --- | --- | --- |
@@ -137,9 +143,10 @@ The run of 16 December 2026 reports 9 tests as "not executed". Each is skipped w
 | `GroupBy_with_group_key_being_navigation_with_complex_projection` | [dotnet/efcore#29014](https://github.com/dotnet/efcore/issues/29014): expanding navigations on a grouping key | EF Core test base |
 | `Delete_GroupBy_Where_Select` | [dotnet/efcore#28525](https://github.com/dotnet/efcore/issues/28525): bulk delete on the result of `First` in a projection | EF Core test base |
 | `Delete_GroupBy_Where_Select_2`, `Update_Where_GroupBy_First_set_constant_2` | [dotnet/efcore#26753](https://github.com/dotnet/efcore/issues/26753): property binding on the entity returned by `grouping.First` | EF Core test base |
+| `Join_with_key_selectors_being_nested_anonymous_objects`, `GroupJoin_aggregate_nested_anonymous_key_selectors` | [dotnet/efcore#35028](https://github.com/dotnet/efcore/issues/35028) | EF Core test base |
 | `Update_with_cross_join_left_join_set_constant`, `Update_with_two_inner_joins` | [dotnet/efcore#28886](https://github.com/dotnet/efcore/issues/28886): SQLite generates invalid SQL when the predicate of a left join uses a column of the table being updated | this repository, as the Sqlite provider's own tests do |
 
-The first seven are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
+All but the last two are skipped inside EF Core's own test assemblies (the numbers are in `Microsoft.EntityFrameworkCore.Specification.Tests`), so they are bugs of EF Core and not limits of EfTurso. I did not run another provider to check that it skips them too.
 
 ## Keeping this page in step with the tests
 
