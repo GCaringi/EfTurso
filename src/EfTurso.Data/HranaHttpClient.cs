@@ -247,12 +247,33 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         var body = new HranaResponseBody();
         int read;
-        while ((read = await stream.ReadAsync(body.GetFreeSpace(), cancellationToken).ConfigureAwait(false)) > 0)
+        try
         {
-            AcceptRead(body, read);
+            while ((read = await stream.ReadAsync(body.GetFreeSpace(), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                AcceptRead(body, read);
+            }
+        }
+        catch (Exception ex) when (IsCorruptCompression(ex))
+        {
+            ThrowIfBodyIsNeeded(response, ex);
         }
 
         return body;
+    }
+
+    // What the decompression streams of .NET throw for a body that is not in the format its Content-Encoding says
+    // (a faulty proxy, for example): InvalidDataException, but InvalidOperationException for brotli.
+    private static bool IsCorruptCompression(Exception ex)
+        => ex is InvalidDataException or (InvalidOperationException and not ObjectDisposedException);
+
+    // An error status says enough without its body: it is reported as usual, so that a 503 is still retried.
+    private static void ThrowIfBodyIsNeeded(HttpResponseMessage response, Exception ex)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            throw Malformed("the body cannot be decompressed.", ex);
+        }
     }
 
     private void AcceptRead(HranaResponseBody body, int read)
@@ -276,10 +297,17 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
         using var stream = response.Content.ReadAsStream(cancellationToken);
         var body = new HranaResponseBody();
         int read;
-        while ((read = stream.Read(body.GetFreeSpace().Span)) > 0)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            AcceptRead(body, read);
+            while ((read = stream.Read(body.GetFreeSpace().Span)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                AcceptRead(body, read);
+            }
+        }
+        catch (Exception ex) when (IsCorruptCompression(ex))
+        {
+            ThrowIfBodyIsNeeded(response, ex);
         }
 
         return body;

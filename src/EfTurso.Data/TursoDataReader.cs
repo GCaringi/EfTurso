@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace EfTurso.Data;
@@ -180,6 +181,7 @@ public sealed class TursoDataReader : DbDataReader
     /// <summary>Enumerates the remaining rows (as <see cref="DbDataRecord" />), not the values of one row.</summary>
     public override IEnumerator GetEnumerator() => new DbEnumerator(this);
 
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
     public override Type GetFieldType(int ordinal)
     {
         var declaredType = _declaredTypes.Count > ordinal ? _declaredTypes[ordinal] : null;
@@ -201,12 +203,16 @@ public sealed class TursoDataReader : DbDataReader
         // EF Core's buffered reader (used when a retrying execution strategy is configured) calls
         // GetFieldType/GetDataTypeName BEFORE any row is read (position == -1), so the type must
         // never come from the current row. Infer from the first row's value instead; with no rows
-        // (or a null first value) the type is unknowable, so report object.
-        return _rows.Count > 0
-            && _rows[0].Count > ordinal
-            && _rows[0][ordinal] is { } firstValue
-                ? firstValue.GetType()
-                : typeof(object);
+        // (or a null first value) the type is unknowable, so report object. The types are written out,
+        // instead of calling GetType(), so that the trimmer knows which ones can be returned.
+        return (_rows.Count > 0 && _rows[0].Count > ordinal ? _rows[0][ordinal] : null) switch
+        {
+            long => typeof(long),
+            double => typeof(double),
+            string => typeof(string),
+            byte[] => typeof(byte[]),
+            _ => typeof(object),
+        };
     }
 
     public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
@@ -257,6 +263,20 @@ public sealed class TursoDataReader : DbDataReader
             var other => Convert.ToString(other, CultureInfo.InvariantCulture)!,
         };
     public override object GetValue(int ordinal) => this[ordinal];
+
+    // A boxed number can be unboxed as an enum but not as a nullable enum, which needs a boxed enum. The number is
+    // read with the same range checks as for the enum that is not nullable.
+    private object GetEnum(Type enumType, int ordinal)
+        => Enum.ToObject(enumType, Type.GetTypeCode(enumType) switch
+        {
+            TypeCode.Byte => GetByte(ordinal),
+            TypeCode.SByte => checked((sbyte)GetInt64(ordinal)),
+            TypeCode.Int16 => GetInt16(ordinal),
+            TypeCode.UInt16 => checked((ushort)GetInt64(ordinal)),
+            TypeCode.Int32 => GetInt32(ordinal),
+            TypeCode.UInt32 => checked((uint)GetInt64(ordinal)),
+            _ => GetInt64(ordinal),
+        });
 
     /// <summary>
     /// Reads the column value converted to <typeparamref name="T"/>, mirroring
@@ -385,6 +405,11 @@ public sealed class TursoDataReader : DbDataReader
         var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
         if (type.IsEnum)
         {
+            if (Nullable.GetUnderlyingType(typeof(T)) is not null)
+            {
+                return (T)GetEnum(type, ordinal);
+            }
+
             type = Enum.GetUnderlyingType(type);
         }
 
