@@ -247,7 +247,7 @@ public sealed class TursoCommand : DbCommand
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        return ToReader(ExecuteCore(wantRows: true), behavior);
+        return OpenCursor(behavior) ?? ToReader(ExecuteCore(wantRows: true), behavior);
     }
 
     /// <inheritdoc cref="ExecuteDbDataReader" />
@@ -268,7 +268,52 @@ public sealed class TursoCommand : DbCommand
             return TursoBatch.ToReader(results, Connection, behavior);
         }
 
-        return ToReader(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
+        return await OpenCursorAsync(behavior, cancellationToken).ConfigureAwait(false)
+            ?? ToReader(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
+    }
+
+    // Streaming=true (#145). Only for a query: a write must not depend on whether its rows are read to the end. And only
+    // outside a transaction, where a cursor would block the other commands (sqld) or lose the transaction (Turso Cloud).
+    private bool CanStream
+        => Connection is { Streaming: true, CurrentTransaction: null } && SqlStatementSplitter.IsQuery(CommandText);
+
+    // Null when the command cannot be streamed.
+    private TursoDataReader? OpenCursor(CommandBehavior behavior)
+    {
+        if (!CanStream)
+        {
+            return null;
+        }
+
+        var (client, args) = PrepareExecution();
+        var execution = StartCursorExecution();
+        var cursor = client.OpenCursor(new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution);
+        return cursor is null ? null : new TursoDataReader(cursor, cursor.Read(), ConnectionToClose(behavior));
+    }
+
+    private async Task<TursoDataReader?> OpenCursorAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+    {
+        if (!CanStream)
+        {
+            return null;
+        }
+
+        var (client, args) = PrepareExecution();
+        var execution = StartCursorExecution();
+        var cursor = await client.OpenCursorAsync(
+            new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution, cancellationToken).ConfigureAwait(false);
+        return cursor is null
+            ? null
+            : new TursoDataReader(cursor, await cursor.ReadAsync(cancellationToken).ConfigureAwait(false), ConnectionToClose(behavior));
+    }
+
+    // Cancel() has to work while the rows are read too, so the source outlives this call. It has no timer: nothing to
+    // dispose, and cancelling it after the end does nothing.
+    private CancellationTokenSource StartCursorExecution()
+    {
+        var execution = new CancellationTokenSource();
+        Volatile.Write(ref _execution, execution);
+        return execution;
     }
 
     private TursoDataReader ToReader(HranaExecuteResult result, CommandBehavior behavior)

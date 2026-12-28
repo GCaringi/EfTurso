@@ -30,12 +30,14 @@ internal sealed class HranaResponseBody : IDisposable
     /// <exception cref="JsonException">The body is not valid JSON.</exception>
     public JsonElement Parse()
     {
-        // The JSON reader does not check that the texts are valid UTF-8 and fails later, when one is read. Decoding
-        // replaces the invalid bytes with U+FFFD, so the value is readable. No known server sends such a body.
-        var utf8 = Utf8.IsValid(_buffer.Written.Span) ? _buffer.Written : Encoding.UTF8.GetBytes(Text);
-        _document = JsonDocument.Parse(utf8);
+        _document = JsonDocument.Parse(ValidUtf8(_buffer.Written));
         return _document.RootElement;
     }
+
+    // The JSON reader does not check that the texts are valid UTF-8 and fails later, when one is read. Decoding
+    // replaces the invalid bytes with U+FFFD, so the value is readable. No known server sends such a body.
+    internal static ReadOnlyMemory<byte> ValidUtf8(ReadOnlyMemory<byte> json)
+        => Utf8.IsValid(json.Span) ? json : Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(json.Span));
 
     public JsonElement Root => (_document ?? throw new InvalidOperationException("The body has not been parsed.")).RootElement;
 

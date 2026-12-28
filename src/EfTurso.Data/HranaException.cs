@@ -90,12 +90,16 @@ public sealed class HranaException : DbException
     /// </summary>
     internal bool TransactionRolledBack { get; init; }
 
+    /// <summary>The answer to a query read with <c>Streaming=true</c> ended before the last row (#145).</summary>
+    internal bool Interrupted { get; init; }
+
     /// <summary>
-    /// Whether retrying the operation can succeed: true for the HTTP statuses 408, 425, 429 and 5xx, and for a
+    /// Whether retrying the operation can succeed: true for the HTTP statuses 408, 425, 429 and 5xx, for the result of
+    /// a query with <c>Streaming=true</c> that was interrupted, and for a
     /// transaction that the server rolled back because it was idle for too long (more than 10 seconds between two
     /// requests on Turso Cloud), which has to run again from the start. Any other SQL error reported by the server
     /// (<see cref="HranaCode"/>), authentication errors and malformed requests are permanent.
     /// </summary>
     public override bool IsTransient
-        => TransactionRolledBack || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
+        => TransactionRolledBack || Interrupted || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
 }

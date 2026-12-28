@@ -119,6 +119,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 | Area | Status | Notes |
 | --- | --- | --- |
 | Text commands, parameters by name, readers, batches (`DbBatch`) | Supported | |
+| Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
 | `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
 | `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
