@@ -1,4 +1,4 @@
-![EfTurso logo](https://raw.githubusercontent.com/GCaringi/EfTurso/master/assets/icon_96.png)
+![EfTurso logo](assets/icon_96.png)
 
 # EfTurso
 
