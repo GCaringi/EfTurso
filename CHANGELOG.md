@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TursoDataReader.GetColumnSchema` and `GetSchemaTable` (#158), so that `DataTable.Load` and the tools that inspect a result work.
 - `dotnet ef dbcontext scaffold` works with a Turso connection string (#152). It failed with "Connection string keyword 'server' is not supported". The generated context calls `UseTurso`, and collations and `AUTOINCREMENT` keys are kept.
 - Scripts, SQL texts with several statements, run with `ExecuteNonQuery` and with `ExecuteSqlRaw` of EF Core (#153), for example the output of `dotnet ef migrations script`. They failed with "SQL string contains more than one statement". The command must have no parameters, and the result is `-1`: the server does not report how many rows a script changes.
 - `EfTurso.Data` declares itself compatible with trimming and NativeAOT (#154): an application that uses the ADO.NET layer without EF Core can be published with `PublishAot` or `PublishTrimmed` and no warnings from this package. Every pull request publishes a native executable and runs it against sqld. The `EfTurso` package is not covered: EF Core itself does not fully support NativeAOT.
@@ -14,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `System.Half` entity properties (#167): EF Core 11 maps them on SQLite, but `SaveChanges` and queries failed on Turso. In a query compare them with a variable, not with a constant ([types table](docs/COMPATIBILITY.md#types)).
 
 ### Fixed
+- `ExecuteReader(CommandBehavior.SchemaOnly)` no longer runs the statement (#158): a `DELETE` was applied, and a query sent all its rows. The server now only describes it. A `TursoBatch` refuses this behavior.
+- `TursoDataReader.GetFieldType` uses the declared type of the column when the result has no rows (#158), for example `string` for `VARCHAR(20)`. It returned `object`.
 - `TursoDataReader.GetFieldType` returns `object`, and no longer `DBNull`, for a column without a declared type whose first value is NULL (#154).
 - `TursoDataReader.GetFieldValue<T>` reads nullable enums (`GetFieldValue<MyEnum?>`), which threw an `InvalidCastException` (#154).
 - `TursoConnection.CloseAsync` and `DisposeAsync` no longer block a thread (#146). When a transaction was left open they ask the server to close its stream, and they waited for the answer synchronously, for up to 2 seconds with a slow or unreachable server. The request is now awaited, with the same limit. `await using` and the asynchronous methods of EF Core use them, so nothing changes in your code. `Close` and `Dispose` behave as before.

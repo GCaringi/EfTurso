@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.ObjectModel;
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -8,7 +10,7 @@ namespace EfTurso.Data;
 /// <summary>
 /// <see cref="DbDataReader"/> implementation for Turso/libSQL query results.
 /// </summary>
-public sealed class TursoDataReader : DbDataReader
+public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
 {
     // The result sets of the batch (one for a plain command); the fields below describe the current one.
     private readonly IReadOnlyList<ReaderResultSet> _resultSets;
@@ -200,6 +202,12 @@ public sealed class TursoDataReader : DbDataReader
                 return typeof(byte[]);
         }
 
+        // Without rows no value can contradict the declared type, so it decides as it does in SQLite.
+        if (_rows.Count == 0 && declaredType is not null)
+        {
+            return TypeOfAffinity(declaredType);
+        }
+
         // EF Core's buffered reader (used when a retrying execution strategy is configured) calls
         // GetFieldType/GetDataTypeName BEFORE any row is read (position == -1), so the type must
         // never come from the current row. Infer from the first row's value instead; with no rows
@@ -213,6 +221,148 @@ public sealed class TursoDataReader : DbDataReader
             byte[] => typeof(byte[]),
             _ => typeof(object),
         };
+    }
+
+    // The rules of https://sqlite.org/datatype3.html#determination_of_column_affinity, in their order. A column of any
+    // other type (DECIMAL, DATETIME, BOOLEAN, ...) has the NUMERIC affinity and may hold numbers or text.
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
+    private static Type TypeOfAffinity(string declaredType)
+    {
+        if (Has("INT"))
+        {
+            return typeof(long);
+        }
+
+        if (Has("CHAR") || Has("CLOB") || Has("TEXT"))
+        {
+            return typeof(string);
+        }
+
+        if (Has("BLOB"))
+        {
+            return typeof(byte[]);
+        }
+
+        return Has("REAL") || Has("FLOA") || Has("DOUB") ? typeof(double) : typeof(object);
+
+        bool Has(string part) => declaredType.Contains(part, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Describes the columns of the current result set: name, position, CLR type and declared type. The server does not
+    /// say which table a column comes from, so everything that depends on it (keys, nullability, ...) is
+    /// <see langword="null"/>. The type is <see cref="object"/> when the values of the column have different types.
+    /// </summary>
+    public ReadOnlyCollection<DbColumn> GetColumnSchema()
+    {
+        if (_closed)
+        {
+            throw new InvalidOperationException("Invalid attempt to read the schema of a closed reader.");
+        }
+
+        var columns = new DbColumn[FieldCount];
+        for (var i = 0; i < columns.Length; i++)
+        {
+            columns[i] = new TursoColumn(GetName(i), i, GetSchemaType(i), GetDataTypeName(i));
+        }
+
+        return Array.AsReadOnly(columns);
+    }
+
+    // DataTable.Load converts every value to this type, and a 2.5 converted to long becomes 2 without an error. SQLite
+    // does not enforce the declared type, so all the values decide, and not the first one as in GetFieldType.
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
+    private Type GetSchemaType(int ordinal)
+    {
+        bool hasLong = false, hasDouble = false, hasText = false, hasBlob = false;
+        foreach (var row in _rows)
+        {
+            switch (row[ordinal])
+            {
+                case long:
+                    hasLong = true;
+                    break;
+                case double:
+                    hasDouble = true;
+                    break;
+                case string:
+                    hasText = true;
+                    break;
+                case byte[]:
+                    hasBlob = true;
+                    break;
+            }
+        }
+
+        return (hasLong, hasDouble, hasText, hasBlob) switch
+        {
+            (false, false, false, false) => GetFieldType(ordinal),
+            (true, false, false, false) => typeof(long),
+            (false, true, false, false) => typeof(double),
+            (false, false, true, false) => typeof(string),
+            (false, false, false, true) => typeof(byte[]),
+            _ => typeof(object),
+        };
+    }
+
+    /// <summary>
+    /// The same description as <see cref="GetColumnSchema"/> in the form that <c>DataTable.Load</c> and older tools use:
+    /// one row per column. <see langword="null"/> when the statement returns no columns.
+    /// </summary>
+    public override DataTable? GetSchemaTable()
+    {
+        var columns = GetColumnSchema();
+        if (columns.Count == 0)
+        {
+            return null;
+        }
+
+        var table = new DataTable("SchemaTable") { Locale = CultureInfo.InvariantCulture };
+        table.Columns.Add(SchemaTableColumn.ColumnName, typeof(string));
+        table.Columns.Add(SchemaTableColumn.ColumnOrdinal, typeof(int));
+        table.Columns.Add(SchemaTableColumn.ColumnSize, typeof(int));
+        table.Columns.Add(SchemaTableColumn.NumericPrecision, typeof(short));
+        table.Columns.Add(SchemaTableColumn.NumericScale, typeof(short));
+        AddTypeColumn(table);
+        table.Columns.Add("DataTypeName", typeof(string));
+        table.Columns.Add(SchemaTableColumn.AllowDBNull, typeof(bool));
+        table.Columns.Add(SchemaTableColumn.IsKey, typeof(bool));
+        table.Columns.Add(SchemaTableColumn.IsUnique, typeof(bool));
+        table.Columns.Add(SchemaTableColumn.BaseColumnName, typeof(string));
+        table.Columns.Add(SchemaTableColumn.BaseTableName, typeof(string));
+        foreach (var column in columns)
+        {
+            // What is not set stays DBNull: unknown.
+            var row = table.NewRow();
+            row[SchemaTableColumn.ColumnName] = column.ColumnName;
+            row[SchemaTableColumn.ColumnOrdinal] = column.ColumnOrdinal;
+            row[SchemaTableColumn.ColumnSize] = column.ColumnSize;
+            row[SchemaTableColumn.DataType] = column.DataType;
+            row["DataTypeName"] = column.DataTypeName;
+            table.Rows.Add(row);
+        }
+
+        return table;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "The column holds references to types and never creates a Type.")]
+    private static void AddTypeColumn(DataTable table)
+        => table.Columns.Add(SchemaTableColumn.DataType, typeof(Type));
+
+    private sealed class TursoColumn : DbColumn
+    {
+        public TursoColumn(
+            string name,
+            int ordinal,
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)] Type type,
+            string typeName)
+        {
+            ColumnName = name;
+            ColumnOrdinal = ordinal;
+            ColumnSize = -1; // no limit: DataTable.Load takes a missing size as a maximum length of 0
+            DataType = type;
+            DataTypeName = typeName;
+        }
     }
 
     public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
