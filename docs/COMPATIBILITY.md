@@ -90,7 +90,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `double` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
 | `float` | REAL | As `double`. **Partial** for queries: a comparison with a constant can give wrong rows, see [`float` constants](#float-constants). |
 | `Half` | REAL | **Partial**: ADO.NET parameters and `GetFieldValue<Half>` only, with `NaN` and the infinities stored as NULL. EF Core 10 does not map entity properties of this type (EF Core 11 does): add a conversion, `HasConversion(v => (double)v, v => (Half)v)`. |
-| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
+| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
 | `Guid` | TEXT | Upper case. |
 | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. |
