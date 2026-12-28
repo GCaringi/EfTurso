@@ -1,19 +1,25 @@
 <Project>
 
   <!--
-    The README of the packages. The logo has a relative path in README.md, so GitHub shows it on every branch and also
-    while the repository is private. nuget.org shows only images with an absolute address, so the copy that goes into the
-    package gets one, on the tag of the version. The build fails if the logo is not found, for example after a rename.
+    The README of the packages. On GitHub the header is centered with HTML and the logo has a relative path. nuget.org
+    shows HTML as text and only loads images with an absolute address, so the copy that goes into the package has no HTML
+    and gets the logo from the tag of the version. icon_96.png is the same logo at the size to show: Markdown cannot set
+    one. The build fails if the header is not the expected one, for example after a rename.
   -->
   <Target Name="AddPackageReadme" BeforeTargets="_GetPackageFiles">
     <PropertyGroup>
-      <_ReadmeLogo>](assets/icon_96.png)</_ReadmeLogo>
+      <_ReadmeOpen>&lt;div align="center"&gt;</_ReadmeOpen>
+      <_ReadmeClose>&lt;/div&gt;</_ReadmeClose>
+      <_ReadmeLogo>&lt;img src="assets/icon_final_512.png" alt="EfTurso" width="96" /&gt;</_ReadmeLogo>
       <_ReadmeText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../README.md'))</_ReadmeText>
       <_PackageReadme>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)README.md</_PackageReadme>
     </PropertyGroup>
-    <Error Condition="!$(_ReadmeText.Contains('$(_ReadmeLogo)'))" Text="README.md does not contain the logo '$(_ReadmeLogo)'." />
+    <Error Condition="!$(_ReadmeText.Contains('$(_ReadmeOpen)')) Or !$(_ReadmeText.Contains('$(_ReadmeClose)')) Or !$(_ReadmeText.Contains('$(_ReadmeLogo)'))"
+           Text="The header of README.md has changed: update AddPackageReadme in src/Directory.Build.targets, or nuget.org shows HTML as text." />
     <PropertyGroup>
-      <_ReadmeText>$(_ReadmeText.Replace('$(_ReadmeLogo)', '](https://raw.githubusercontent.com/GCaringi/EfTurso/v$(PackageVersion)/assets/icon_96.png)'))</_ReadmeText>
+      <_ReadmeText>$(_ReadmeText.Replace('$(_ReadmeOpen)', ''))</_ReadmeText>
+      <_ReadmeText>$(_ReadmeText.Replace('$(_ReadmeClose)', ''))</_ReadmeText>
+      <_ReadmeText>$(_ReadmeText.Replace('$(_ReadmeLogo)', '![EfTurso](https://raw.githubusercontent.com/GCaringi/EfTurso/v$(PackageVersion)/assets/icon_96.png)').TrimStart())</_ReadmeText>
     </PropertyGroup>
     <WriteLinesToFile File="$(_PackageReadme)" Lines="$([MSBuild]::Escape($(_ReadmeText)))" Overwrite="true" Encoding="UTF-8" />
     <ItemGroup>
