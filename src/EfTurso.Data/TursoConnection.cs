@@ -319,6 +319,32 @@ public sealed class TursoConnection : DbConnection
         return ValueTask.FromResult<DbTransaction>(TursoTransaction.Begin(this));
     }
 
+    /// <summary>
+    /// Begins a transaction that takes the write lock at once (<c>BEGIN IMMEDIATE</c>), for one that reads and then writes
+    /// what depends on it. A transaction of <c>BeginTransaction</c> takes the lock at its first write, which fails with
+    /// <c>SQLITE_BUSY</c> if another connection has written since its first read. This one cannot fail that way, but the
+    /// other writers wait until it ends, so keep it short. It costs one request more.
+    /// </summary>
+    /// <exception cref="HranaException">
+    /// The server refused it, for example with <c>SQLITE_BUSY</c>, because another connection holds the lock.
+    /// No transaction is open then.
+    /// </exception>
+    public TursoTransaction BeginImmediateTransaction()
+    {
+        EnsureOpen();
+        ThrowIfTransactionPending();
+        return TursoTransaction.BeginImmediate(this);
+    }
+
+    /// <inheritdoc cref="BeginImmediateTransaction"/>
+    public async Task<TursoTransaction> BeginImmediateTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureOpen();
+        ThrowIfTransactionPending();
+        return await TursoTransaction.BeginImmediateAsync(this, cancellationToken).ConfigureAwait(false);
+    }
+
     protected override DbCommand CreateDbCommand()
         => new TursoCommand { Connection = this };
 
