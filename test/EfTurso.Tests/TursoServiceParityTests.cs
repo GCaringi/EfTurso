@@ -35,6 +35,8 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         "Microsoft.EntityFrameworkCore.Migrations.IHistoryRepository",
         "Microsoft.EntityFrameworkCore.Query.IQueryTranslationPostprocessorFactory",
         "Microsoft.EntityFrameworkCore.Query.IQuerySqlGeneratorFactory",
+        // No ORDER BY inside group_concat, which the parser of the server refuses (#165).
+        "Microsoft.EntityFrameworkCore.Query.IAggregateMethodCallTranslatorProvider",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];
