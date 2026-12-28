@@ -262,6 +262,32 @@ Rules:
 - Compressed responses are up to your handler too: they are off unless you set `AutomaticDecompression = DecompressionMethods.All` on it. Large results are then several times smaller on the network.
 - Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests of a transaction: a handler that resends a request cannot know which statements are safe to repeat.
 
+### Tracing
+
+The provider emits a span for each request it sends to the server, with the standard tracing API of .NET (`ActivitySource`), so OpenTelemetry, Application Insights and similar tools can show it. Add the source `EfTurso`:
+
+```csharp
+services.AddOpenTelemetry().WithTracing(t => t
+    .AddSource("EfTurso")
+    .AddHttpClientInstrumentation()); // optional: the HTTP span under each request
+```
+
+The spans add what the HTTP span cannot say, because every request is a `POST` to the same address and an error of a statement can arrive with HTTP 200:
+
+| | |
+|---|---|
+| Name | `turso execute`, `turso batch` (`SaveChanges` with several rows, `TursoBatch`), `turso sequence` (scripts), `turso describe`, `turso cursor` (`Streaming=true`) or `turso close` |
+| `db.system.name` | `turso` |
+| `turso.request.kind` | The second word of the name |
+| `db.operation.batch.size` | The number of statements, when there are at least two |
+| `db.response.status_code` | The error code of the server for a statement, such as `SQLITE_CONSTRAINT` |
+| `error.type` | That code, or the HTTP status, or the type of the exception. The status of the span is then `Error` |
+
+- **Never recorded:** the SQL text, the values of the parameters, the token and the messages of the errors, which can contain some of them. The HTTP span of .NET records the address of the server.
+- A `turso cursor` span lasts until the reader ends, so it includes the time your code takes to read the rows.
+- A script run with `ExecuteNonQuery` gives two spans, and the first one is marked as failed: it is the first attempt, which the server refuses because the text has several statements.
+- When nothing listens to the source, no span is created.
+
 ### Command timeout and cancellation
 
 Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
