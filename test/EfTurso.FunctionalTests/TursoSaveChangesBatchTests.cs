@@ -136,7 +136,7 @@ public class TursoSaveChangesBatchTests
             var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
 
             Assert.Same(duplicate, Assert.Single(ex.Entries).Entity);
-            Assert.StartsWith("SQLITE_CONSTRAINT", Assert.IsType<HranaException>(ex.InnerException).HranaCode, StringComparison.Ordinal);
+            Assert.StartsWith("SQLITE_CONSTRAINT", Assert.IsAssignableFrom<TursoException>(ex.InnerException).SqliteCode, StringComparison.Ordinal);
             await using var check = CreateContext();
             Assert.Equal(0, await check.Authors.CountAsync());
         });

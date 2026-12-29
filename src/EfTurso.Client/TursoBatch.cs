@@ -9,7 +9,7 @@ namespace EfTurso.Client;
 /// <remarks>
 /// All the statements go to the server in <b>one request</b> (a Hrana <c>batch</c>): each step runs only if the
 /// previous one succeeded, so the batch stops at the first failure. The statements before it have run, the ones after
-/// it have not, and a <see cref="HranaException" /> names the index of the failed one. A statement that does not
+/// it have not, and a <see cref="TursoException" /> names the index of the failed one. A statement that does not
 /// parse fails the batch too, but whether the statements before it ran depends on the server (a local sqld rejects
 /// the whole batch first, Turso Cloud runs the earlier ones). Like any other command, a batch is not
 /// atomic unless it runs in a transaction. <see cref="Timeout" /> and <see cref="Cancel" /> apply to the batch as a
@@ -184,7 +184,7 @@ public sealed class TursoBatch : DbBatch
 
     // Checks everything that can be checked without a request (connection, transaction, statements, parameters) and
     // builds the statements, so a mistake fails before anything is sent.
-    private (HranaHttpClient Client, List<TursoBatchCommand> Commands, List<HranaBatchStatement> Statements) Validate(bool wantRows)
+    private (ITursoClient Client, List<TursoBatchCommand> Commands, List<HranaBatchStatement> Statements) Validate(bool wantRows)
     {
         var connection = _connection ?? throw new InvalidOperationException("The batch has no connection.");
         var client = connection.GetOpenClient();

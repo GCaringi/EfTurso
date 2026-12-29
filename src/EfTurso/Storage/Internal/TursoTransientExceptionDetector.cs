@@ -9,7 +9,7 @@ namespace EfTurso.Storage.Internal;
 /// from the upstream providers.
 ///
 /// Transient: network-level failures (DNS, refused, reset, TLS), HTTP timeouts, and the HTTP
-/// statuses 408/425/429/5xx, and a transaction that has to run again (<see cref="HranaException.IsTransient"/>).
+/// statuses 408/425/429/5xx, and a transaction that has to run again (<see cref="TursoException.IsTransient"/>).
 /// Permanent: the other Hrana pipeline/SQL errors (no status code), auth errors
 /// (401/403), malformed requests (400/404) and user-initiated cancellation.
 /// </summary>

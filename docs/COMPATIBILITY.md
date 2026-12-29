@@ -2,7 +2,9 @@
 
 What works with EfTurso, what does not, and why. Read this before you hit an exception.
 
-EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` and `Half` constants](#float-and-half-constants).
+The page is about Turso Cloud. The same conformance suite also runs on a [local SQLite file](https://github.com/GCaringi/EfTurso/blob/stable-net11/README.md#local-sqlite-files) on every pull request, with the same limits; where a file differs, the row says so.
+
+EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` constants](#float-constants).
 
 This page is checked against the conformance suite: the official EF Core Northwind, update and translation test bases, run against Turso Cloud. Last full run on Turso Cloud: 28 December 2026 (`11.0.1-beta`), **3124 passed, 0 failed, 11 not executed** (skipped, see [Tests that are not run](#tests-that-are-not-run)).
 
@@ -30,7 +32,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Other members of `TimeOnly` (`Millisecond`, `AddHours`, `IsBetween`, `FromDateTime`, ...), an element of a `byte[]` by position | **Unsupported** | `The LINQ expression '...' could not be translated.` 16 tests pin this. |
 | Set operations (`Union`, `Concat`, `Intersect`, `Except`) | Supported | Not inside a collection projection, see below. |
 | Raw SQL (`FromSql`, `ExecuteSql`) | Supported | Named parameters (`@name`, `:name`, `$name`) only; positional `?` is rejected. |
-| `Regex.IsMatch` | **Partial** | Works on Turso Cloud, which runs the pattern with PCRE2: the usual syntax gives the same results as .NET, but `\uXXXX` and `\p{IsGreek}` are refused, an emoji counts as one character, and a NULL text gives `false`. A local `sqld` has no such function and answers `no such function: REGEXP`: there use `EF.Functions.Like` or `EF.Functions.Glob`, or filter after `AsEnumerable()`. |
+| `Regex.IsMatch` | **Partial** | Works on Turso Cloud, which runs the pattern with PCRE2: the usual syntax gives the same results as .NET, but `\uXXXX` and `\p{IsGreek}` are refused, an emoji counts as one character, and a NULL text gives `false`. A local `sqld` has no such function and answers `no such function: REGEXP`: there use `EF.Functions.Like` or `EF.Functions.Glob`, or filter after `AsEnumerable()`. A local file uses the regular expressions of .NET, and a NULL text gives `false` too. |
 | Correlated collection or `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` | **Unsupported** | `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite with an explicit `Join`, or load in two queries. 36 conformance tests pin this. |
 | Collection projection after `Distinct` or `GroupBy` without the identifying columns | **Unsupported** | `Unable to translate a collection subquery in a projection since either parent or the subquery doesn't project necessary information...` Project the key of the outer entity too. |
 | Member access on a constructor call that has to be evaluated on the client | **Unsupported** | `The LINQ expression '...' could not be translated.` Call `AsEnumerable()` before the member access. |
@@ -123,12 +125,12 @@ context.Samples.Where(s => s.Value == EF.Parameter(0.1f))  // right
 
 This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half` properties only exist in 11). [dotnet/efcore#39758](https://github.com/dotnet/efcore/issues/39758) reports the same difference for JSON columns.
 
-## ADO.NET (`EfTurso.Client`)
+## ADO.NET (`EfTurso.Client` and `EfTurso.Data`)
 
 | Area | Status | Notes |
 | --- | --- | --- |
 | Text commands, parameters by name, readers, batches (`DbBatch`) | Supported | |
-| Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
+| Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. No effect on a local file. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
 | `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
 | `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |

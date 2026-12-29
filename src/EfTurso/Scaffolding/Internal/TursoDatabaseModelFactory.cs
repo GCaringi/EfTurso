@@ -8,6 +8,7 @@
 using System.Data;
 using System.Data.Common;
 using EfTurso.Client;
+using EfTurso.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -38,7 +39,7 @@ public class TursoDatabaseModelFactory(
     /// <inheritdoc />
     public override DatabaseModel Create(string connectionString, DatabaseModelFactoryOptions options)
     {
-        using var connection = new TursoConnection(connectionString);
+        using var connection = new TursoConnection(connectionString, SqliteEngine.Instance);
         return Create(connection, options);
     }
 
@@ -60,7 +61,7 @@ public class TursoDatabaseModelFactory(
         {
             ThrowForExpressionIndexes(connection, options);
             var model = base.Create(connection, options);
-            model.DatabaseName = GetDatabaseName(connection.DataSource);
+            model.DatabaseName = GetDatabaseName(connection);
             foreach (var table in model.Tables.Where(t => IsInternal(t.Name)).ToList())
             {
                 model.Tables.Remove(table);
@@ -110,6 +111,11 @@ public class TursoDatabaseModelFactory(
 
     // The name of the context comes from here. A Turso host is "database-organization.turso.io", possibly with the region
     // in the middle: its first label. The host of a local sqld says nothing about the database.
+    private static string GetDatabaseName(DbConnection connection)
+        => connection is TursoConnection { LocalPath: { } path }
+            ? Path.GetFileNameWithoutExtension(path) is { Length: > 0 } name && path != ":memory:" ? name : "Main"
+            : GetDatabaseName(connection.DataSource);
+
     internal static string GetDatabaseName(string host)
         => Uri.CheckHostName(host) == UriHostNameType.Dns && host.IndexOf('.', StringComparison.Ordinal) is > 0 and var dot
             ? host[..dot]

@@ -76,7 +76,7 @@ public class TursoConcurrentWriteTests
                 stock.Quantity -= 1;
 
                 var error = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
-                Assert.Equal("SQLITE_BUSY", Assert.IsType<HranaException>(error.InnerException).HranaCode);
+                Assert.Equal("SQLITE_BUSY", Assert.IsAssignableFrom<TursoException>(error.InnerException).SqliteCode);
             }
 
             Assert.Equal(7, await QuantityAsync());
@@ -121,7 +121,8 @@ public class TursoConcurrentWriteTests
                 : context.Database.BeginImmediateTransaction())
             {
                 var stock = await context.Stocks.SingleAsync();
-                sale = SellAsync(3);
+                // A local file has no asynchronous wait: it would block this thread.
+                sale = TursoTestTarget.IsSqlite ? Task.Run(() => SellAsync(3)) : SellAsync(3);
                 Assert.NotSame(sale, await Task.WhenAny(sale, Task.Delay(TimeSpan.FromMilliseconds(500))));
                 Assert.Equal(10, await QuantityAsync()); // reading outside a transaction does not wait
 

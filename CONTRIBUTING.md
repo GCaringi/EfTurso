@@ -36,7 +36,7 @@ SQL for common cases.
 Everything else, vector search, embedded replicas, database-per-tenant/branching, is
 future work, not v1.
 
-**Target:** libSQL via **Turso Cloud**, reached through the **Hrana** protocol.
+**Target:** libSQL via **Turso Cloud**, reached through the **Hrana** protocol, and local SQLite files.
 **Not a target (for now):** "Turso Database" (the from-scratch Rust engine): it's still
 in beta with concurrent writes not yet stable. Building on a moving base isn't worth the
 risk at this stage; this gets re-evaluated once that engine is stable.
@@ -67,6 +67,9 @@ EfTurso.Client                            (ADO.NET provider: TursoConnection /
 HranaHttpClient  →  POST https://<db>-<org>.turso.io/v3/pipeline  →  Turso Cloud
 ```
 
+With `Data Source=app.db` the last step is `SqliteClient`, in `EfTurso.Data`, which calls the native SQLite library. Both
+implement `ITursoClient`, so everything above them is the same code.
+
 A few protocol details worth knowing before touching `EfTurso.Client`:
 
 - Hrana's `/v3/pipeline` endpoint is stateful only within **a single HTTP call**: session
@@ -93,10 +96,12 @@ behavior against Turso Cloud with `curl` first, then encode it, don't guess at t
 
 ```text
 /src
-  EfTurso.Client/                      # ADO.NET layer (System.Data.Common)
+  EfTurso.Client/                      # ADO.NET layer (System.Data.Common), for servers
+  EfTurso.Data/                        # the same ADO.NET layer on local SQLite files
   EfTurso/          # EF Core provider
 /test
   EfTurso.Client.Tests/
+  EfTurso.Data.Tests/
   EfTurso.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
   EfTurso.Tests/
 ```
@@ -176,9 +181,15 @@ On Windows, `test/run-local-tests.ps1` does all three steps and always tears the
 re-runs). If no server answers at `http://localhost:8080` (override with `TURSO_LOCAL_URL`), the
 integration and conformance tests are *skipped* with a message telling you to start it.
 
+**On a local SQLite file** (no server; CI runs it on every push and PR too):
+
+```shell
+TURSO_TEST_TARGET=sqlite dotnet test test/EfTurso.FunctionalTests
+```
+
 **The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
 
-**NativeAOT smoke test:** `EfTurso.Client` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
+**NativeAOT smoke test:** `EfTurso.Client` and `EfTurso.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
 
 ```shell
 dotnet publish test/EfTurso.AotSmokeTest -c Release -o bin/aot

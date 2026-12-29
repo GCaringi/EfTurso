@@ -57,6 +57,7 @@ public class TursoMigrationCommandTests
             // The files are there, and none of them holds the connection string.
             var files = directory.GetFiles("*.cs", SearchOption.AllDirectories);
             Assert.Equal(3, files.Length);
+            Assert.All(files, f => Assert.DoesNotContain(TursoTestTarget.ConnectionString, File.ReadAllText(f.FullName), StringComparison.OrdinalIgnoreCase));
             Assert.All(files, f => Assert.DoesNotContain("Server=", File.ReadAllText(f.FullName), StringComparison.OrdinalIgnoreCase));
 
             // The table was created while the lock was held, and the lock was released.
@@ -66,7 +67,7 @@ public class TursoMigrationCommandTests
             var released = commands.FindLastIndex(c => c.Contains("DELETE FROM \"__EFMigrationsLock\"", StringComparison.Ordinal));
             Assert.True(locked >= 0 && locked < created && created < released, string.Join(Environment.NewLine, commands));
 
-            await using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+            await using var connection = TestConnection.Create();
             await connection.OpenAsync();
             Assert.EndsWith("_First", (string?)await ScalarAsync(connection, "SELECT MigrationId FROM \"__EFMigrationsHistory\""), StringComparison.Ordinal);
             Assert.Equal(0L, await ScalarAsync(connection, "SELECT COUNT(*) FROM \"__EFMigrationsLock\""));
@@ -80,16 +81,36 @@ public class TursoMigrationCommandTests
     }
 
     [TursoFact]
-    public void Drop_is_refused_with_what_to_do_instead()
+    public void Drop_of_a_server_is_refused_with_what_to_do_instead()
     {
-        var operations = new DbContextOperations(
-            new OperationReporter(null), typeof(MigrationCommandContext).Assembly, Startup, "", Path.GetTempPath(), "App", "C#", nullable: true, args: null);
+        if (TursoTestTarget.IsSqlite)
+        {
+            return; // the test below: a file can be deleted
+        }
 
         var error = Assert.Throws<NotSupportedException>(
-            () => operations.DropDatabase(nameof(MigrationCommandContext), TursoTestTarget.ConnectionString));
+            () => CreateContextOperations().DropDatabase(nameof(MigrationCommandContext), TursoTestTarget.ConnectionString));
 
         Assert.Contains("dashboard or CLI", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Drop_deletes_a_local_file()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            CreateContextOperations().DropDatabase(nameof(MigrationCommandContext), $"Data Source={path}");
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static DbContextOperations CreateContextOperations()
+        => new(new OperationReporter(null), typeof(MigrationCommandContext).Assembly, Startup, "", Path.GetTempPath(), "App", "C#", nullable: true, args: null);
 
     private static async Task<object?> ScalarAsync(TursoConnection connection, string sql)
     {

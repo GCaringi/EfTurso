@@ -1,4 +1,6 @@
+using System.Data;
 using System.Globalization;
+using EfTurso.Client;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -11,6 +13,8 @@ namespace EfTurso.Infrastructure;
 /// <see cref="Delete"/> is not supported. <see cref="Exists"/> checks that the database answers.
 /// <c>EnsureCreated</c> therefore only creates the model's tables (and the migrations history
 /// table) when the remote database does not have any tables yet.
+///
+/// A local database is a file, which is created and deleted here.
 /// </summary>
 public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
 {
@@ -37,12 +41,32 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     /// <inheritdoc />
     public override void Create()
     {
-        // The remote database already exists; there is nothing to create.
+        // The remote database already exists; there is nothing to create. Opening a file creates it.
+        if (LocalPath is not null)
+        {
+            Dependencies.Connection.Open();
+            Dependencies.Connection.Close();
+        }
     }
 
     /// <inheritdoc />
     public override Task CreateAsync(CancellationToken cancellationToken = default)
-        => Task.CompletedTask;
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Create();
+        return Task.CompletedTask;
+    }
+
+    // The path of a local file or :memory:, null for a server.
+    private string? LocalPath => (Dependencies.Connection.DbConnection as TursoConnection)?.LocalPath;
+
+    // Asking a file that is not there would create it.
+    private bool FileIsMissing => LocalPath is { } path && path != MemoryPath && !File.Exists(path);
+
+    private const string MemoryPath = ":memory:";
+
+    // The file, and what SQLite keeps next to it.
+    private static readonly string[] FileSuffixes = ["", "-wal", "-shm", "-journal"];
 
     /// <summary>
     /// Whether the database answers a trivial query. It is <see langword="false" /> only when the server says the
@@ -52,12 +76,17 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     /// </summary>
     public override bool Exists()
     {
+        if (FileIsMissing)
+        {
+            return false;
+        }
+
         try
         {
             _rawSqlCommandBuilder.Build(ProbeSql).ExecuteScalar(Parameters());
             return true;
         }
-        catch (EfTurso.Client.HranaException ex) when (ex.StatusCode == 404)
+        catch (HranaException ex) when (ex.StatusCode == 404)
         {
             return false;
         }
@@ -66,12 +95,17 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     /// <inheritdoc cref="Exists" />
     public override async Task<bool> ExistsAsync(CancellationToken cancellationToken = default)
     {
+        if (FileIsMissing)
+        {
+            return false;
+        }
+
         try
         {
             await _rawSqlCommandBuilder.Build(ProbeSql).ExecuteScalarAsync(Parameters(), cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (EfTurso.Client.HranaException ex) when (ex.StatusCode == 404)
+        catch (HranaException ex) when (ex.StatusCode == 404)
         {
             return false;
         }
@@ -85,13 +119,39 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     public override async Task<bool> HasTablesAsync(CancellationToken cancellationToken = default)
         => ToCount(await _rawSqlCommandBuilder.Build(CountUserTablesSql).ExecuteScalarAsync(Parameters(), cancellationToken).ConfigureAwait(false)) != 0;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Deletes a local file, or empties a database in memory. A remote database cannot be deleted.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The database is remote.</exception>
     public override void Delete()
-        => throw NotSupported();
+    {
+        var path = LocalPath ?? throw NotSupported();
 
-    /// <inheritdoc />
+        // A connection the application opened stays open for it, on the new and empty database.
+        var connection = Dependencies.Connection.DbConnection;
+        var wasOpen = connection.State == ConnectionState.Open;
+        connection.Close();
+        if (path != MemoryPath)
+        {
+            foreach (var suffix in FileSuffixes)
+            {
+                File.Delete(path + suffix);
+            }
+        }
+
+        if (wasOpen)
+        {
+            connection.Open();
+        }
+    }
+
+    /// <inheritdoc cref="Delete" />
     public override Task DeleteAsync(CancellationToken cancellationToken = default)
-        => throw NotSupported();
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Delete();
+        return Task.CompletedTask;
+    }
 
     private static NotSupportedException NotSupported()
         => new("A Turso Cloud database cannot be deleted from the provider. Use the Turso Cloud dashboard or CLI to delete it.");

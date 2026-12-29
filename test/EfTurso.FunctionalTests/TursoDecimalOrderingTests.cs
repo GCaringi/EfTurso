@@ -52,7 +52,7 @@ public class TursoDecimalOrderingTests
             await context.SaveChangesAsync();
 
             // Why the provider has to rewrite the collation of the Sqlite provider: the server does not have it.
-            var error = await Assert.ThrowsAsync<HranaException>(
+            var error = await Assert.ThrowsAnyAsync<TursoException>(
                 () => context.Database.ExecuteSqlRawAsync($"SELECT Id FROM {Table} ORDER BY Price COLLATE EF_DECIMAL"));
             Assert.Contains("EF_DECIMAL", error.Message, StringComparison.Ordinal);
 
