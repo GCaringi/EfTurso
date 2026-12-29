@@ -1,12 +1,13 @@
-using EfTurso.Client;
-using EfTurso.Infrastructure;
-using EfTurso.Storage.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Storage;
+#else
 namespace EfTurso.Storage;
+#endif
 
 /// <summary>
 /// An <see cref="IExecutionStrategy"/> implementation for retrying failed executions on transient

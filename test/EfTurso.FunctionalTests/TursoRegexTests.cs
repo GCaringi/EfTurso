@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using EfTurso.Client;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,7 +7,7 @@ namespace EfTurso.FunctionalTests;
 /// <summary>
 /// <c>Regex.IsMatch</c> in a query (#247). The Sqlite provider writes it with the <c>REGEXP</c> operator, and the function
 /// behind it is up to the server: Turso Cloud has one (PCRE2), sqld has none, and EfTurso.Data adds
-/// the one of .NET to a local file.
+/// the one of .NET to a SQLite file. Turso Database has its own.
 /// </summary>
 [Collection("Cloud")]
 [Trait("Category", "CloudSmoke")]
@@ -42,14 +41,14 @@ public class TursoRegexTests
             await context.Database.ExecuteSqlRawAsync("INSERT INTO regex_words VALUES (1, 'Apple'), (2, 'Banana')");
 
             var query = context.Words.Where(w => Regex.IsMatch(w.Text, "^A")).Select(w => w.Id);
-            if (TursoTestTarget.IsCloud || TursoTestTarget.IsSqlite)
+            if (TursoTestTarget.IsCloud || TursoTestTarget.IsLocalFile)
             {
                 Assert.Equal([1], await query.ToListAsync());
                 Assert.Equal([true, false], await context.Words.OrderBy(w => w.Id).Select(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());
             }
             else
             {
-                var error = await Assert.ThrowsAsync<HranaException>(() => query.ToListAsync());
+                var error = await Assert.ThrowsAnyAsync<TursoException>(() => query.ToListAsync());
                 Assert.Contains("no such function: REGEXP", error.Message, StringComparison.Ordinal);
             }
 

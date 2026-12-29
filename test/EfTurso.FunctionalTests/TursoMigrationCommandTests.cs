@@ -1,7 +1,6 @@
 #pragma warning disable EF1001 // the operations behind dotnet ef are internal API
 
 using System.Collections.Concurrent;
-using EfTurso.Client;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +82,7 @@ public class TursoMigrationCommandTests
     [TursoFact]
     public void Drop_of_a_server_is_refused_with_what_to_do_instead()
     {
-        if (TursoTestTarget.IsSqlite)
+        if (TursoTestTarget.IsLocalFile)
         {
             return; // the test below: a file can be deleted
         }

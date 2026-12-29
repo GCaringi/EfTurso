@@ -5,13 +5,16 @@
 // "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
 #pragma warning disable EF1001
 
-using EfTurso.Scaffolding.Internal;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Scaffolding;
 using Microsoft.EntityFrameworkCore.Sqlite.Design.Internal;
 using Microsoft.Extensions.DependencyInjection;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Design.Internal;
+#else
 namespace EfTurso.Design.Internal;
+#endif
 
 /// <summary>
 /// Design-time services for the Turso provider (used by <c>dotnet ef</c>).

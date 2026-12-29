@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Infrastructure;
+#else
 namespace EfTurso.Infrastructure;
+#endif
 
 /// <summary>
 /// Provider-specific relational connection for Turso/libSQL.

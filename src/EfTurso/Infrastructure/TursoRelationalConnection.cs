@@ -1,11 +1,13 @@
 using System.Data;
 using System.Data.Common;
-using EfTurso.Client;
-using EfTurso.Data;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Infrastructure;
+#else
 namespace EfTurso.Infrastructure;
+#endif
 
 /// <summary>
 /// EF Core relational connection for Turso/libSQL.
@@ -112,7 +114,7 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
         var factory = RelationalOptionsExtension.Extract(Dependencies.ContextOptions) is TursoOptionsExtension { HttpClientFactory: { } create }
             ? create
             : null;
-        var connection = new TursoConnection(GetValidatedConnectionString(), SqliteEngine.Instance);
+        var connection = new TursoConnection(GetValidatedConnectionString(), ProviderEngine.Instance);
         if (factory is not null)
         {
             connection.HttpClient = factory();

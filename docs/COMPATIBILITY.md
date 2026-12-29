@@ -2,7 +2,7 @@
 
 What works with EfTurso, what does not, and why. Read this before you hit an exception.
 
-The page is about Turso Cloud. The same conformance suite also runs on a [local SQLite file](https://github.com/GCaringi/EfTurso/blob/stable-net11/README.md#local-sqlite-files) on every pull request, with the same limits; where a file differs, the row says so.
+The page is about Turso Cloud. The same conformance suite also runs on a [local SQLite file](https://github.com/GCaringi/EfTurso/blob/stable-net11/README.md#local-sqlite-files) on every pull request, with the same limits; where a file differs, the row says so. For the engine written in Rust see [Turso Database](#turso-database).
 
 EfTurso reuses the query translation, type mapping and migrations SQL of `Microsoft.EntityFrameworkCore.Sqlite` (EF Core 11.0.x) and replaces only the connection layer. So its limits are the limits of the SQLite pipeline, plus the few things a network database changes. When a construct cannot be translated you get an exception that says so, never silently wrong SQL. One known case is translated and still gives wrong rows: [`float` constants](#float-constants).
 
@@ -125,7 +125,22 @@ context.Samples.Where(s => s.Value == EF.Parameter(0.1f))  // right
 
 This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half` properties only exist in 11). [dotnet/efcore#39758](https://github.com/dotnet/efcore/issues/39758) reports the same difference for JSON columns.
 
-## ADO.NET (`EfTurso.Client` and `EfTurso.Data`)
+## Turso Database
+
+`EfTurso.Database` on a local file of Turso Database, engine version 0.8.3 (README, "Turso Database"). The conformance suite of this page runs on it on every pull request, with the limits above and these differences:
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| `LIMIT @p` in a subquery that runs once per row | Supported in LINQ | The engine returns nothing from the second row on, **without an error**. LINQ queries are written as `LIMIT (SELECT @p)`: do the same in your own SQL. |
+| `GROUP BY` whose `HAVING` has a subquery | Supported in LINQ | The engine can lose groups, **without an error**, when the key is used only inside subqueries. LINQ queries add a condition that is always true; in your own SQL add `(key IS NULL OR key IS NOT NULL)` to the `HAVING`. |
+| An aggregate of the outer query inside a subquery | **Unsupported** | `misuse of aggregate function`. 1 conformance test pins this. |
+| `FullJoin` in LINQ, `FULL JOIN` in your own SQL | **Partial** | Can fail with "requires an equality condition" although it has one, when the second table has an index on the column of the join, which is the case of a foreign key. 5 tests pin this. |
+| Names of tables | **Partial** | Kept in lower case, also in the classes that `dotnet ef dbcontext scaffold` generates. The migration history is found all the same. |
+| Foreign keys | Supported | `EfTurso.Database` turns them on for every local connection: the engine leaves them off. |
+| `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
+| Turso Cloud | Not tested | An opt-in beta there. Foreign keys are not enforced yet ([#269](https://github.com/GCaringi/EfTurso/issues/269)). |
+
+## ADO.NET (`EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data`)
 
 | Area | Status | Notes |
 | --- | --- | --- |

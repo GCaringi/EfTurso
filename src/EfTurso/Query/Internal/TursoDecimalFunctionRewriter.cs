@@ -3,7 +3,11 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Query.Internal;
+#else
 namespace EfTurso.Query.Internal;
+#endif
 
 /// <summary>
 /// Rewrites the <c>ef_*</c> decimal helper functions into inline <c>CAST(operand AS REAL)</c> SQL.

@@ -1,7 +1,5 @@
 #pragma warning disable EF1001 // the design-time services of the provider are internal API
 
-using EfTurso.Client;
-using EfTurso.Design.Internal;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore.Design;
@@ -15,6 +13,12 @@ namespace EfTurso.FunctionalTests;
 [Trait("Category", "CloudSmoke")]
 public class TursoScaffoldingTests
 {
+#if TURSO_DATABASE
+    private const string UseMethod = "UseTursoDatabase";
+#else
+    private const string UseMethod = "UseTurso";
+#endif
+
     // One script, so that it is one request.
     private const string Schema = """
         CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, email TEXT UNIQUE);
@@ -28,6 +32,7 @@ public class TursoScaffoldingTests
         CREATE INDEX ix_books_title ON books (title DESC);
         CREATE VIEW book_titles AS SELECT id, title FROM books;
         CREATE TABLE "__EFMigrationsLock" (Id INTEGER PRIMARY KEY, Timestamp TEXT NOT NULL);
+        CREATE TABLE "__EFMigrationsHistory" (MigrationId TEXT NOT NULL PRIMARY KEY, ProductVersion TEXT NOT NULL);
         INSERT INTO authors (name) VALUES ('Ada');
         INSERT INTO books (author_id, published) VALUES (1, '1843-09-01 10:30:00');
         """;
@@ -84,9 +89,9 @@ public class TursoScaffoldingTests
             var model = Scaffold(scaffolder);
             var context = model.ContextFile.Code;
 
-            // The lock of the migrations is not a table of the application.
+            // The tables of the migrations are not tables of the application.
             Assert.Equal(["Author.cs", "Book.cs", "BookTitle.cs"], model.AdditionalFiles.Select(f => f.Path).Order());
-            Assert.Contains("optionsBuilder.UseTurso(\"Server=https://example.turso.io\")", context, StringComparison.Ordinal);
+            Assert.Contains($"optionsBuilder.{UseMethod}(\"Server=https://example.turso.io\")", context, StringComparison.Ordinal);
             Assert.DoesNotContain("UseSqlite", context, StringComparison.Ordinal);
 
             // AUTOINCREMENT: the key is generated, which is the convention, so nothing is written for it. The other key is

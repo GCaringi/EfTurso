@@ -1,10 +1,13 @@
 using System.Data;
 using System.Globalization;
-using EfTurso.Client;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Infrastructure;
+#else
 namespace EfTurso.Infrastructure;
+#endif
 
 /// <summary>
 /// Database creator for Turso/libSQL.
@@ -20,9 +23,10 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
 {
     // sqlite_% entries (sqlite_sequence, sqlite_stat1, ...) are system tables that always exist on Turso
     // Cloud, so they must not count as "user tables" or EnsureCreated would skip schema creation. Same
-    // filter as the built-in SQLite provider.
+    // filter as the built-in SQLite provider. Turso Database also has __turso_% tables of its own; substr, because "_" is a
+    // wildcard for LIKE.
     private const string CountUserTablesSql =
-        "SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL AND \"name\" NOT LIKE 'sqlite_%';";
+        "SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL AND \"name\" NOT LIKE 'sqlite_%' AND substr(\"name\", 1, 8) <> '__turso_';";
 
     // The cheapest statement that proves the server is reachable, the token is accepted and the database answers.
     private const string ProbeSql = "SELECT 1;";
@@ -65,8 +69,8 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
 
     private const string MemoryPath = ":memory:";
 
-    // The file, and what SQLite keeps next to it.
-    private static readonly string[] FileSuffixes = ["", "-wal", "-shm", "-journal"];
+    // The file, and what the engines keep next to it.
+    private static readonly string[] FileSuffixes = ["", "-wal", "-shm", "-journal", "-log"];
 
     /// <summary>
     /// Whether the database answers a trivial query. It is <see langword="false" /> only when the server says the
