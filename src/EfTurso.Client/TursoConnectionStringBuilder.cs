@@ -6,11 +6,12 @@ namespace EfTurso.Client;
 
 /// <summary>
 /// Parses and builds connection strings for Turso/libSQL.
-/// Expected format: "Server=https://db-org.turso.io;Token=..."
+/// Expected format: "Server=https://db-org.turso.io;Token=..." for a server, "Data Source=app.db" for a local file.
 /// </summary>
 /// <remarks>
 /// Values can be quoted (<c>Token="a;b"</c>) like in any ADO.NET connection string. Keys are case
-/// insensitive; <c>Data Source</c> is a synonym of <c>Server</c> and <c>AuthToken</c> of <c>Token</c>.
+/// insensitive; <c>AuthToken</c> is a synonym of <c>Token</c>, and <c>Data Source</c> of <c>Server</c> when its value is the
+/// address of a server. A connection string has only one of the two.
 /// Unknown keys throw <see cref="ArgumentException"/>, so a typo fails at once instead of running
 /// without authentication. <see cref="ToString"/> masks the token because builders end up in logs;
 /// use <see cref="DbConnectionStringBuilder.ConnectionString"/> to get the real connection string.
@@ -18,6 +19,7 @@ namespace EfTurso.Client;
 public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
 {
     internal const string ServerKey = "Server";
+    internal const string DataSourceKey = "Data Source";
     internal const string TokenKey = "Token";
     internal const string DatabaseKey = "Database";
     internal const string MaxResponseSizeKey = "MaxResponseSize";
@@ -40,13 +42,46 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     }
 
     /// <summary>
-    /// The Turso/libSQL server URL (e.g. "https://db-org.turso.io").
+    /// The Turso/libSQL server URL (e.g. "https://db-org.turso.io"). Setting it removes <see cref="DataSource"/>.
     /// </summary>
     public string? Server
     {
         get => GetValue(ServerKey);
-        set => SetValue(ServerKey, value);
+        set
+        {
+            base.Remove(DataSourceKey);
+            SetValue(ServerKey, value);
+        }
     }
+
+    /// <summary>
+    /// The path of a local file, or <c>:memory:</c>; <see langword="null"/> for a server. Setting it removes
+    /// <see cref="Server"/>. The address of a server is accepted too, and becomes the value of <see cref="Server"/>.
+    /// </summary>
+    public string? DataSource
+    {
+        get => GetValue(DataSourceKey);
+        set
+        {
+            base.Remove(ServerKey);
+            base.Remove(DataSourceKey);
+            SetValue(IsAddress(value) ? ServerKey : DataSourceKey, value);
+        }
+    }
+
+    // An address without its scheme is not a path either: a mistake has to fail instead of creating a file.
+    private static bool IsAddress(string? value)
+        => value is not null
+            && (value.Contains("://", StringComparison.Ordinal)
+                || value.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                || value.TrimEnd('/').EndsWith(".turso.io", StringComparison.OrdinalIgnoreCase)
+                || HasPort(value));
+
+    // localhost:8080, but not C:\data.db
+    private static bool HasPort(string value)
+        => value.LastIndexOf(':') is > 0 and var colon
+            && value.AsSpan(colon + 1).TrimEnd('/') is { Length: > 0 } port
+            && !port.ContainsAnyExceptInRange('0', '9');
 
     /// <summary>
     /// Authentication token for Turso Cloud.
@@ -121,19 +156,34 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     [AllowNull]
     public override object this[string keyword]
     {
-        get => base[Canonical(keyword)];
-        set => base[Canonical(keyword)] = value;
+        get => base[Stored(keyword)];
+        set
+        {
+            var key = Canonical(keyword);
+            if (key == DataSourceKey && IsAddress(Convert.ToString(value, CultureInfo.InvariantCulture)))
+            {
+                key = ServerKey;
+            }
+
+            if ((key == ServerKey && base.ContainsKey(DataSourceKey)) || (key == DataSourceKey && base.ContainsKey(ServerKey)))
+            {
+                throw new ArgumentException(
+                    "The connection string has both a server and a local file: keep 'Server' or 'Data Source', not both.", nameof(keyword));
+            }
+
+            base[key] = value;
+        }
     }
 
     /// <inheritdoc />
-    public override bool ContainsKey(string keyword) => base.ContainsKey(Canonical(keyword));
+    public override bool ContainsKey(string keyword) => base.ContainsKey(Stored(keyword));
 
     /// <inheritdoc />
-    public override bool Remove(string keyword) => base.Remove(Canonical(keyword));
+    public override bool Remove(string keyword) => base.Remove(Stored(keyword));
 
     /// <inheritdoc />
     public override bool TryGetValue(string keyword, [NotNullWhen(true)] out object? value)
-        => base.TryGetValue(Canonical(keyword), out value);
+        => base.TryGetValue(Stored(keyword), out value);
 
     /// <summary>
     /// The connection string with the token masked, safe to log. For the real connection string
@@ -185,13 +235,22 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         }
     }
 
+    // The key a value is stored with: the address of a server given as Data Source is under Server.
+    private string Stored(string keyword)
+        => Canonical(keyword) is var key && key == DataSourceKey && !base.ContainsKey(DataSourceKey) ? ServerKey : key;
+
     private static string Canonical(string keyword)
     {
         ArgumentNullException.ThrowIfNull(keyword);
         var key = keyword.Trim();
-        if (key.Equals(ServerKey, StringComparison.OrdinalIgnoreCase) || key.Equals("Data Source", StringComparison.OrdinalIgnoreCase))
+        if (key.Equals(ServerKey, StringComparison.OrdinalIgnoreCase))
         {
             return ServerKey;
+        }
+
+        if (key.Equals(DataSourceKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return DataSourceKey;
         }
 
         if (key.Equals(TokenKey, StringComparison.OrdinalIgnoreCase) || key.Equals("AuthToken", StringComparison.OrdinalIgnoreCase))
@@ -225,7 +284,7 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         }
 
         throw new ArgumentException(
-            $"Keyword not supported: '{keyword}'. Supported keywords are Server (Data Source), Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime, ConnectTimeout and Streaming.",
+            $"Keyword not supported: '{keyword}'. Supported keywords are Server, Data Source, Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime, ConnectTimeout and Streaming.",
             nameof(keyword));
     }
 }

@@ -230,7 +230,7 @@ public class TursoTestStore : RelationalTestStore
     /// </summary>
     public static async Task DropAllTablesAsync(string connectionString)
     {
-        await using var connection = new TursoConnection(connectionString);
+        await using var connection = new EfTurso.Data.TursoSqliteDataSource(connectionString).CreateConnection();
         await connection.OpenAsync();
 
         var schema = await connection.ExecuteBatchAsync(new List<HranaBatchStatement>

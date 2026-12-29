@@ -206,7 +206,7 @@ public sealed class TursoTransaction : DbTransaction
     // lost, the request timed out, or the connection is closed already (ObjectDisposedException is an
     // InvalidOperationException). Anything else (OutOfMemoryException, a bug) is not ours to hide.
     private static bool IsExpectedRollbackFailure(Exception exception)
-        => exception is HranaException or HttpRequestException or TimeoutException or OperationCanceledException
+        => exception is TursoException or HttpRequestException or TimeoutException or OperationCanceledException
             or InvalidOperationException;
 
     protected override void Dispose(bool disposing)

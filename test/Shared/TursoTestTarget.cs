@@ -7,6 +7,7 @@ namespace EfTurso.TestInfrastructure;
 /// <item><c>TURSO_TEST_TARGET=local</c> (the default): a local <c>sqld</c> container started with
 /// <c>docker compose up -d</c> (see <c>docker-compose.yml</c>), reached at <c>TURSO_LOCAL_URL</c>
 /// (default <c>http://localhost:8080</c>) with no auth token.</item>
+/// <item><c>TURSO_TEST_TARGET=sqlite</c>: a temporary SQLite file, without a server. Only for EfTurso.FunctionalTests.</item>
 /// <item><c>TURSO_TEST_TARGET=cloud</c>: a real Turso Cloud database, from <c>TURSO_URL</c> and
 /// <c>TURSO_TOKEN</c>. Run before publishing an alpha, beta or release build.</item>
 /// </list>
@@ -26,17 +27,44 @@ internal static class TursoTestTarget
     public static bool IsCloud
         => string.Equals(Environment.GetEnvironmentVariable(TargetVariable), "cloud", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True when the tests run on a SQLite file, without a server.</summary>
+    public static bool IsSqlite
+        => string.Equals(Environment.GetEnvironmentVariable(TargetVariable), "sqlite", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly Lazy<string> SqliteFile = new(() =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"efturso-tests-{Guid.NewGuid():N}.db");
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                try
+                {
+                    File.Delete(path + suffix);
+                }
+                catch (IOException)
+                {
+                    // A test left a connection open: the file stays in the temporary folder.
+                }
+            }
+        };
+        File.WriteAllBytes(path, []); // the tests run in any order, and some ask whether the database exists
+        return path;
+    });
+
     /// <summary>The local <c>sqld</c> base URL.</summary>
     public static string LocalUrl
         => Environment.GetEnvironmentVariable(LocalUrlVariable) is { Length: > 0 } url ? url.TrimEnd('/') : DefaultLocalUrl;
 
     /// <summary>True when the selected target can be used (credentials set / local server answering).</summary>
     public static bool IsAvailable
-        => IsCloud ? CloudCredentialsConfigured : LocalReachable.Value;
+        => IsSqlite || (IsCloud ? CloudCredentialsConfigured : LocalReachable.Value);
 
     /// <summary>The connection string for the selected target.</summary>
     public static string ConnectionString
-        => IsCloud
+        => IsSqlite
+            ? $"Data Source={SqliteFile.Value}"
+            : IsCloud
             ? $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}"
             : $"Server={LocalUrl}";
 

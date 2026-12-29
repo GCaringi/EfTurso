@@ -37,7 +37,7 @@ public class TursoScaffoldingTests
         await TursoTestStore.DropAllTablesAsync(TursoTestTarget.ConnectionString);
         try
         {
-            await using (var connection = new TursoConnection(TursoTestTarget.ConnectionString))
+            await using (var connection = TestConnection.Create())
             {
                 await connection.OpenAsync();
                 await using var command = new TursoCommand(schema, connection);

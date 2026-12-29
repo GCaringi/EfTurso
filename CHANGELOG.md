@@ -7,10 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Local SQLite files (#271): `UseTurso("Data Source=app.db")` works on a file inside the application, without a server, with `EnsureCreated`, `EnsureDeleted`, `Migrate`, scaffolding and `Regex.IsMatch`. For ADO.NET alone, `TursoSqliteDataSource` of the new package `EfTurso.Data`. See "Local SQLite files" in the README.
+- `TursoConnectionStringBuilder.DataSource` (#271), the path of a local file.
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
 
 ### Changed
-- **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it, and code that only calls `UseTurso` does not change.
+- `Data Source` in a connection string is a local file, unless its value is the address of a server (#271). A path there failed before with "not a valid absolute URL". `Data Source` with an address still works, but `Server` and a file together are refused.
+- **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it. The name `EfTurso.Data` is now the package for local files (#271). Code that only calls `UseTurso` does not change.
 
 ## [10.0.1-beta] - 2026-12-28
 

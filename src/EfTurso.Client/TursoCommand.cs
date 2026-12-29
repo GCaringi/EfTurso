@@ -146,7 +146,7 @@ public sealed class TursoCommand : DbCommand
             {
                 return ToInt32(client.ExecuteStmt(sql, null, args, wantRows: false, Timeout, token).AffectedRowCount);
             }
-            catch (HranaException ex) when (IsScript(ex, args))
+            catch (TursoException ex) when (IsScript(ex, args))
             {
                 client.ExecuteSequence(sql, TimeoutLeft(started), token);
                 return -1;
@@ -157,8 +157,8 @@ public sealed class TursoCommand : DbCommand
     // The server refuses several statements in one execute request before it runs any of them, so the text can be sent
     // again as a sequence. Asking the server is the only way that never gets it wrong: a semicolon can be in a string, in
     // a comment or in the body of a trigger. A sequence has no parameters, so with them the error stays.
-    private static bool IsScript(HranaException ex, List<NamedArg> args)
-        => ex.HranaCode == "SQL_MANY_STATEMENTS" && args.Count == 0;
+    private static bool IsScript(TursoException ex, List<NamedArg> args)
+        => ex.SqliteCode == "SQL_MANY_STATEMENTS" && args.Count == 0;
 
     // CommandTimeout limits the execution, not each of its requests.
     private TimeSpan TimeoutLeft(long started)
@@ -332,7 +332,7 @@ public sealed class TursoCommand : DbCommand
                     var result = await client.ExecuteStmtAsync(sql, null, args, wantRows: false, Timeout, token).ConfigureAwait(false);
                     return ToInt32(result.AffectedRowCount);
                 }
-                catch (HranaException ex) when (IsScript(ex, args))
+                catch (TursoException ex) when (IsScript(ex, args))
                 {
                     await client.ExecuteSequenceAsync(sql, TimeoutLeft(started), token).ConfigureAwait(false);
                     return -1;
@@ -377,7 +377,7 @@ public sealed class TursoCommand : DbCommand
 
     // Everything both execution paths check before sending: an open connection, the right transaction, text and
     // bindable parameters. Throws before any request is made.
-    private (HranaHttpClient Client, List<NamedArg> NamedArgs) PrepareExecution()
+    private (ITursoClient Client, List<NamedArg> NamedArgs) PrepareExecution()
     {
         var connection = Connection ?? throw new InvalidOperationException("The command has no connection.");
         var client = connection.GetOpenClient();
@@ -399,7 +399,7 @@ public sealed class TursoCommand : DbCommand
             (client, args, token) => client.ExecuteStmtAsync(CommandText, null, args, wantRows, Timeout, token),
             cancellationToken);
 
-    private T Execute<T>(Func<HranaHttpClient, List<NamedArg>, CancellationToken, T> send)
+    private T Execute<T>(Func<ITursoClient, List<NamedArg>, CancellationToken, T> send)
     {
         var (client, namedArgs) = PrepareExecution();
 
@@ -416,7 +416,7 @@ public sealed class TursoCommand : DbCommand
     }
 
     private async Task<T> ExecuteAsync<T>(
-        Func<HranaHttpClient, List<NamedArg>, CancellationToken, Task<T>> send, CancellationToken cancellationToken)
+        Func<ITursoClient, List<NamedArg>, CancellationToken, Task<T>> send, CancellationToken cancellationToken)
     {
         var (client, namedArgs) = PrepareExecution();
 
