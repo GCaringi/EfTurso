@@ -82,7 +82,7 @@ internal sealed class HranaHttpClient : ITursoClient
 
     // Set when a request fails while a transaction stream is open, or when the server closes that stream or no longer
     // has the transaction on it: the transaction is lost, so further statements must not silently run outside it.
-    // Cleared by the ROLLBACK that ends the transaction.
+    // Cleared when the transaction ends.
     private bool _broken;
     // 0 or 1, read and written with Volatile/Interlocked: Dispose can run on another thread than a request.
     private int _disposed;
@@ -160,11 +160,15 @@ internal sealed class HranaHttpClient : ITursoClient
     /// </summary>
     public bool BeginPending => _beginPending;
 
-    /// <summary>The transaction is over (committed, rolled back or abandoned): requests close their stream again.</summary>
+    /// <summary>
+    /// The transaction is over (committed, rolled back or abandoned): requests close their stream again. If its last
+    /// request failed, a ROLLBACK included, there is no transaction left to protect, so the connection can go on.
+    /// </summary>
     public void EndTransactionStream()
     {
         _keepStreamOpen = false;
         _beginPending = false;
+        _broken = false;
     }
 
     private static HttpClient GetOrCreateHttpClient(string serverUrl, TimeSpan connectionLifetime, TimeSpan connectTimeout)
@@ -754,17 +758,16 @@ internal sealed class HranaHttpClient : ITursoClient
     }
 
     // The request JSON: at the head the foreign keys, when the request opens a new stream, and the BEGIN of a transaction
-    // that has not started on the server yet; the close request when no transaction needs the stream, and the current baton. Inside a transaction the last request asks
-    // whether it is still open (#149): it travels in the same HTTP call, so it costs no round trip. A COMMIT or a
-    // ROLLBACK ends the transaction, so there is nothing to ask after it.
+    // that has not started on the server yet; the close request when no transaction needs the stream, and the current
+    // baton. Inside a transaction the last request asks whether it is still open (#149): it travels in the same HTTP
+    // call, so it costs no round trip. A COMMIT or a ROLLBACK ends the transaction, so it carries the close (#274). The
+    // server closes the stream even if the COMMIT failed, and rolls the transaction back.
     private byte[] BuildRequestBody(HranaRequest request, out AddedRequests added)
     {
         ThrowIfBroken();
         added = new AddedRequests(ForeignKeys: _baton is null, Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
-        var trailer = added.AutocommitCheck ? HranaTrailer.AutocommitCheck
-            : _keepStreamOpen ? HranaTrailer.None
-            : HranaTrailer.Close;
-        return HranaRequestWriter.Write(_baton, request, added.ForeignKeys, added.Begin, trailer);
+        return HranaRequestWriter.Write(
+            _baton, request, added.ForeignKeys, added.Begin, added.AutocommitCheck ? HranaTrailer.AutocommitCheck : HranaTrailer.Close);
     }
 
     private void ThrowIfBroken()
@@ -859,7 +862,7 @@ internal sealed class HranaHttpClient : ITursoClient
 
         if (_baton is not null && UpdateStreamUri(root) is { } problem)
         {
-            if (_keepStreamOpen && !TransactionEnded(root, request))
+            if (_keepStreamOpen && !TransactionEnded(root, added, request))
             {
                 throw Malformed("the base_url for the next requests of the transaction cannot be used. " + problem);
             }
@@ -920,7 +923,7 @@ internal sealed class HranaHttpClient : ITursoClient
 
         if (_baton is null)
         {
-            return TransactionEnded(root, request) ? TransactionLoss.None : TransactionLoss.StreamClosed;
+            return TransactionEnded(root, added, request) ? TransactionLoss.None : TransactionLoss.StreamClosed;
         }
 
         return added.AutocommitCheck && !ConfirmsOpenTransaction(LastResult(root))
@@ -929,9 +932,10 @@ internal sealed class HranaHttpClient : ITursoClient
     }
 
     // Whether the request was a COMMIT or a ROLLBACK that worked: no transaction is left to lose. One that failed did
-    // not end the transaction, so without a stream that transaction is lost like any other.
-    private static bool TransactionEnded(JsonElement root, HranaRequest request)
-        => EndsTransaction(request) && LastResult(root) is { } last && !ParseResultEntry(last).IsError;
+    // not end the transaction, so without a stream that transaction is lost like any other. Its result is not the last
+    // one: the one of the close comes after it.
+    private static bool TransactionEnded(JsonElement root, AddedRequests added, HranaRequest request)
+        => EndsTransaction(request) && ResultAt(root, added.Skip + request.Statements.Count - 1) is { } result && !ParseResultEntry(result).IsError;
 
     // Whether the last statement is a COMMIT or a ROLLBACK.
     private static bool EndsTransaction(HranaRequest request)

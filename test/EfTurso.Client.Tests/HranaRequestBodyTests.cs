@@ -183,7 +183,7 @@ public class HranaRequestBodyTests
             [
                 Request(null, Execute("BEGIN"), Execute("DELETE FROM t"), AutocommitCheck),
                 Request("b+/=", Execute("DELETE FROM t"), AutocommitCheck),
-                Request("b+/=", Execute("COMMIT")),
+                Request("b+/=", Execute("COMMIT"), Close),
             ],
             server.Bodies.Take(3));
     }

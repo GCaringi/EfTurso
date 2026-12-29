@@ -48,6 +48,8 @@ public class TursoProvidedHttpClientOptionTests
         private const string Exec =
             "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[],\"rows\":[],\"affected_row_count\":1,\"last_insert_rowid\":null}}}";
 
+        private const string Closed = "{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}";
+
         private const string RolledBack =
             "{\"type\":\"error\",\"error\":{\"message\":\"interactive transaction was rolled back\",\"code\":\"SQLITE_BUSY\"}}";
 
@@ -64,7 +66,7 @@ public class TursoProvidedHttpClientOptionTests
 
             var lost = Requests.Count == 2;
             var baton = lost || sql.Contains("COMMIT") ? "null" : "\"b\"";
-            var results = string.Join(",", requests.Select(r => r!["stmt"] is null ? Autocommit(lost) : lost ? RolledBack : Exec));
+            var results = string.Join(",", requests.Select(r => r!["type"]!.GetValue<string>() == "close" ? Closed : r["stmt"] is null ? Autocommit(lost) : lost ? RolledBack : Exec));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent($"{{\"baton\":{baton},\"results\":[{results}]}}", Encoding.UTF8, "application/json"),
