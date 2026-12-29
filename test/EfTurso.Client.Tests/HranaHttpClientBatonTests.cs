@@ -30,7 +30,7 @@ public class HranaHttpClientBatonTests
         => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static HranaHttpClient Create(StubHandler handler)
-        => new(new HttpClient(handler) { BaseAddress = new Uri("https://db.example") });
+        => new(new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") });
 
     [Fact]
     public async Task FailureOutsideATransaction_DoesNotReuseTheBaton()
@@ -114,7 +114,7 @@ public class HranaHttpClientBatonTests
     public async Task ResetStream_WaitsForTheRequestInFlight_AndDropsItsBaton()
     {
         var handler = new HeldHandler();
-        using var client = new HranaHttpClient(new HttpClient(handler) { BaseAddress = new Uri("https://db.example") });
+        using var client = new HranaHttpClient(new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") });
 
         var request = client.ExecuteStmtAsync("SELECT 1");
         await handler.Received.Task;

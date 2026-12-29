@@ -29,10 +29,10 @@ public class TursoNorthwindGroupByQueryTest : NorthwindGroupByQueryRelationalTes
         Fixture.TestSqlLoggerFactory.SetTestOutputHelper(testOutputHelper);
     }
 
-    // Turso Database 0.8.3 refuses an aggregate of the outer query inside a subquery.
+    // Turso Database 0.8.3, the version for local files, refuses an aggregate of the outer query inside a subquery.
     public override async Task GroupBy_with_aggregate_containing_complex_where(bool async)
     {
-        if (!TursoTestTarget.IsTursoDatabase)
+        if (!(TursoTestTarget.IsTursoDatabase && TursoTestTarget.IsLocalFile))
         {
             await base.GroupBy_with_aggregate_containing_complex_where(async);
             return;

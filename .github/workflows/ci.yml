@@ -204,6 +204,40 @@ jobs:
           name: test-results-turso-database-file
           path: TestResults/
 
+  # Turso Database behind the test server of test/turso-database-server (#269). It covers SQL, not the protocol.
+  test-turso-database-server:
+    name: Full suite (Turso Database server)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TURSO_TEST_TARGET: turso-database
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Start the server
+        run: docker compose --profile turso-database up -d --build --wait turso-database
+
+      # One project at a time: they share the database.
+      - name: Client and conformance tests
+        run: |
+          for project in EfTurso.Client.Tests EfTurso.Database.FunctionalTests; do
+            dotnet test test/$project -c Release $HANG_ARGS --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
+          done
+          exit ${failed:-0}
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-turso-database-server
+          path: TestResults/
+
   # EfTurso.Client, EfTurso.Data and EfTurso.Database.Data declare themselves compatible with trimming and NativeAOT (#154). The analyzers check it at
   # build time; this job publishes a real native executable (any warning fails it) and runs it.
   aot-smoke:
@@ -237,7 +271,7 @@ jobs:
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld, test-sqlite-file, test-turso-database-file, aot-smoke]
+    needs: [changes, build-test, test-sqld, test-sqlite-file, test-turso-database-file, test-turso-database-server, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:

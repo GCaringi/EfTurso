@@ -41,7 +41,7 @@ public class TursoProvidedHttpClientTests
     public void Requests_use_the_provided_client_with_the_token_and_an_absolute_address()
     {
         var handler = new FakeHandler(Ok);
-        using var http = new HttpClient(handler); // no BaseAddress: the provider supplies the address
+        using var http = new HttpClient(new NewStreamHandler(handler)); // no BaseAddress: the provider supplies the address
         using var connection = new TursoConnection("Server=https://db.example/;Token=secret", http);
         connection.Open();
         using var command = connection.CreateCommand();
@@ -58,7 +58,7 @@ public class TursoProvidedHttpClientTests
     public void The_provided_client_is_not_disposed_and_keeps_its_settings()
     {
         var handler = new FakeHandler(Ok);
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(7) };
+        using var http = new HttpClient(new NewStreamHandler(handler)) { Timeout = TimeSpan.FromMinutes(7) };
         var connection = new TursoConnection("Server=https://db.example", http);
         connection.Open();
         connection.Close();
@@ -75,7 +75,7 @@ public class TursoProvidedHttpClientTests
     {
         const string url = "https://provided-cache.example";
         var before = HranaHttpClient.SharedClientCountFor(url);
-        using var http = new HttpClient(new FakeHandler(Ok));
+        using var http = new HttpClient(new NewStreamHandler(new FakeHandler(Ok)));
         using var connection = new TursoConnection("Server=" + url);
         connection.HttpClient = http;
         connection.Open();
@@ -87,7 +87,7 @@ public class TursoProvidedHttpClientTests
     [Fact]
     public void An_unsafe_server_url_is_still_rejected_with_a_provided_client()
     {
-        using var http = new HttpClient(new FakeHandler(Ok));
+        using var http = new HttpClient(new NewStreamHandler(new FakeHandler(Ok)));
         using var connection = new TursoConnection("Server=http://db.example", http);
 
         Assert.Throws<ArgumentException>(connection.Open);
@@ -96,7 +96,7 @@ public class TursoProvidedHttpClientTests
     [Fact]
     public void The_command_timeout_still_applies_with_a_provided_client()
     {
-        using var http = new HttpClient(new FakeHandler(Hang)); // the client has the default 100 s timeout
+        using var http = new HttpClient(new NewStreamHandler(new FakeHandler(Hang))); // the client has the default 100 s timeout
         using var connection = new TursoConnection("Server=https://db.example", http);
         connection.Open();
         using var command = connection.CreateCommand();
@@ -113,7 +113,7 @@ public class TursoProvidedHttpClientTests
     [Fact]
     public async Task Cancellation_still_works_with_a_provided_client()
     {
-        using var http = new HttpClient(new FakeHandler(Hang));
+        using var http = new HttpClient(new NewStreamHandler(new FakeHandler(Hang)));
         using var connection = new TursoConnection("Server=https://db.example", http);
         await connection.OpenAsync();
         using var command = connection.CreateCommand();
@@ -126,7 +126,7 @@ public class TursoProvidedHttpClientTests
     [Fact]
     public void MaxResponseSize_still_applies_with_a_provided_client()
     {
-        using var http = new HttpClient(new FakeHandler(Ok));
+        using var http = new HttpClient(new NewStreamHandler(new FakeHandler(Ok)));
         using var connection = new TursoConnection("Server=https://db.example;MaxResponseSize=50", http);
         connection.Open();
         using var command = connection.CreateCommand();

@@ -24,7 +24,7 @@ public class TursoCommandTimeoutTests
     }
 
     private static HranaHttpClient Client(TimeSpan? responseDelay)
-        => new(new HttpClient(new SlowHandler(responseDelay)) { BaseAddress = new Uri("https://db.example") });
+        => new(new HttpClient(new NewStreamHandler(new SlowHandler(responseDelay))) { BaseAddress = new Uri("https://db.example") });
 
     /// <summary>A loopback server that accepts connections and never answers.</summary>
     private sealed class SilentServer : IDisposable

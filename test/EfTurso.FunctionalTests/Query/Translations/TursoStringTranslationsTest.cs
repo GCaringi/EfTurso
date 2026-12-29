@@ -30,7 +30,7 @@ public class TursoStringTranslationsTest : StringTranslationsRelationalTestBase<
 
     private static async Task AssertRegexp(Func<Task> test)
     {
-        if (TursoTestTarget.IsCloud || TursoTestTarget.IsLocalFile)
+        if (TursoTestTarget.HasRegexp)
         {
             await test();
             return;

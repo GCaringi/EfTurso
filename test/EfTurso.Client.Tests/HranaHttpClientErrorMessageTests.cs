@@ -17,7 +17,7 @@ public class HranaHttpClientErrorMessageTests
 
     private static async Task<HranaException> Fail(HttpStatusCode status, string body)
     {
-        using var client = new HranaHttpClient(new HttpClient(new StubHandler(status, body)) { BaseAddress = new Uri("https://db.example") });
+        using var client = new HranaHttpClient(new HttpClient(new NewStreamHandler(new StubHandler(status, body))) { BaseAddress = new Uri("https://db.example") });
         return await Assert.ThrowsAsync<HranaException>(() => client.ExecuteStmtAsync("SELECT 1"));
     }
 

@@ -76,9 +76,10 @@ public sealed class TursoSyncPathTests : IDisposable
             Interlocked.Increment(ref _requests);
             _lastAuthorization = context.Request.Headers["Authorization"];
             _lastPath = context.Request.Url?.AbsolutePath;
+            string request;
             using (var reader = new StreamReader(context.Request.InputStream))
             {
-                reader.ReadToEnd();
+                request = reader.ReadToEnd();
             }
 
             if (_delay > TimeSpan.Zero)
@@ -86,7 +87,7 @@ public sealed class TursoSyncPathTests : IDisposable
                 Thread.Sleep(_delay);
             }
 
-            var bytes = Encoding.UTF8.GetBytes(_answer);
+            var bytes = Encoding.UTF8.GetBytes(NewStreamHandler.Answer(request, _answer));
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = bytes.Length;
             context.Response.OutputStream.Write(bytes);

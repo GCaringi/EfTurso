@@ -33,7 +33,7 @@ public class TursoAsyncCloseTests
     // An open connection whose stream is still open: a statement ran in a transaction nobody ended.
     private static TursoConnection OpenWithStream(Server server)
     {
-        var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(server)));
         connection.Open();
         using var command = connection.CreateCommand();
         command.Transaction = connection.BeginTransaction();

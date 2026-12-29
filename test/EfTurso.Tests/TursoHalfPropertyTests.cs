@@ -49,7 +49,7 @@ public class TursoHalfPropertyTests
     public async Task SaveChanges_sends_a_Half_property_as_a_float()
     {
         var handler = new RecordingHandler("[]", "[]");
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         await using var context = new ReadingContext(http);
         context.Add(new Reading { Id = 1, Value = (Half)1.5 });
 
@@ -66,7 +66,7 @@ public class TursoHalfPropertyTests
         var handler = new RecordingHandler(
             "[{\"name\":\"Id\",\"decltype\":\"INTEGER\"},{\"name\":\"Optional\",\"decltype\":\"REAL\"},{\"name\":\"Value\",\"decltype\":\"REAL\"}]",
             "[[{\"type\":\"integer\",\"value\":\"1\"},{\"type\":\"null\"},{\"type\":\"float\",\"value\":0.5}]]");
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         await using var context = new ReadingContext(http);
 
         var reading = await context.Readings.SingleAsync();

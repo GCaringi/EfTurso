@@ -73,7 +73,7 @@ public class TursoDeferredBeginTests
     private static (TursoConnection Connection, FakeServer Server) Open()
     {
         var server = new FakeServer();
-        var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(server)));
         connection.Open();
         return (connection, server);
     }

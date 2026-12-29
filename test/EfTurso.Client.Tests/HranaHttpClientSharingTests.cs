@@ -61,7 +61,7 @@ public class HranaHttpClientSharingTests
     public async Task The_token_is_sent_with_each_request_not_stored_on_the_shared_client()
     {
         var handler = new CapturingHandler(_ => Ok(OneResult));
-        var http = new HttpClient(handler) { BaseAddress = new Uri("https://db.example") };
+        var http = new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") };
 
         using var withToken = new HranaHttpClient(http, token: "secret-1");
         using var other = new HranaHttpClient(http, token: "secret-2");
@@ -78,7 +78,7 @@ public class HranaHttpClientSharingTests
     public async Task A_response_over_the_limit_is_refused_while_reading()
     {
         var huge = "{\"baton\":null,\"results\":[],\"pad\":\"" + new string('x', 5000) + "\"}";
-        var http = new HttpClient(new CapturingHandler(_ => Ok(huge))) { BaseAddress = new Uri("https://db.example") };
+        var http = new HttpClient(new NewStreamHandler(new CapturingHandler(_ => Ok(huge)))) { BaseAddress = new Uri("https://db.example") };
         using var client = new HranaHttpClient(http, maxResponseSize: 1000);
 
         var ex = await Assert.ThrowsAsync<HranaException>(() => client.ExecuteStmtAsync("SELECT 1"));
@@ -91,12 +91,12 @@ public class HranaHttpClientSharingTests
     [Fact]
     public async Task A_declared_length_over_the_limit_is_refused_before_reading()
     {
-        var http = new HttpClient(new CapturingHandler(_ =>
+        var http = new HttpClient(new NewStreamHandler(new CapturingHandler(_ =>
         {
             var response = Ok(OneResult);
             response.Content.Headers.ContentLength = 10_000_000;
             return response;
-        })) { BaseAddress = new Uri("https://db.example") };
+        }))) { BaseAddress = new Uri("https://db.example") };
         using var client = new HranaHttpClient(http, maxResponseSize: 1_000_000);
 
         await Assert.ThrowsAsync<HranaException>(() => client.ExecuteStmtAsync("SELECT 1"));
@@ -105,10 +105,10 @@ public class HranaHttpClientSharingTests
     [Fact]
     public async Task An_oversized_error_body_is_limited_too()
     {
-        var http = new HttpClient(new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway)
+        var http = new HttpClient(new NewStreamHandler(new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway)
         {
             Content = new StringContent(new string('x', 5000)),
-        })) { BaseAddress = new Uri("https://db.example") };
+        }))) { BaseAddress = new Uri("https://db.example") };
         using var client = new HranaHttpClient(http, maxResponseSize: 1000);
 
         var ex = await Assert.ThrowsAsync<HranaException>(() => client.ExecuteStmtAsync("SELECT 1"));
@@ -119,8 +119,8 @@ public class HranaHttpClientSharingTests
     [Fact]
     public async Task A_normal_response_passes_with_a_small_limit()
     {
-        var http = new HttpClient(new CapturingHandler(_ => Ok(OneResult))) { BaseAddress = new Uri("https://db.example") };
-        using var client = new HranaHttpClient(http, maxResponseSize: OneResult.Length);
+        var http = new HttpClient(new NewStreamHandler(new CapturingHandler(_ => Ok(OneResult)))) { BaseAddress = new Uri("https://db.example") };
+        using var client = new HranaHttpClient(http, maxResponseSize: NewStreamHandler.WithResult(OneResult).Length);
 
         var result = await client.ExecuteStmtAsync("SELECT 1");
 

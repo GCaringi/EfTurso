@@ -9,6 +9,7 @@ public class HranaHttpClientUrlTests
     [Theory]
     [InlineData("https://db-org.turso.io")]
     [InlineData("libsql://db-org.turso.io")]
+    [InlineData("turso://db-org.turso.io")]
     [InlineData("http://localhost:8080")]
     [InlineData("http://127.0.0.1:8080")]
     [InlineData("http://[::1]:8080")]

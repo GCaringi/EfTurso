@@ -49,7 +49,7 @@ public class HranaRequestEncodingTests
     public void Base64_is_written_without_escape_sequences()
     {
         var handler = new RecordingHandler();
-        using var connection = new TursoConnection("Server=https://db.example", new HttpClient(handler));
+        using var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(handler)));
         connection.Open();
         using var command = Command(connection, "SELECT @b", ("@b", PlusAndSlash));
 
@@ -62,7 +62,7 @@ public class HranaRequestEncodingTests
     public void A_text_with_special_characters_is_still_valid_JSON()
     {
         var handler = new RecordingHandler();
-        using var connection = new TursoConnection("Server=https://db.example", new HttpClient(handler));
+        using var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(handler)));
         connection.Open();
         using var command = Command(connection, "SELECT @t", ("@t", SpecialText));
 

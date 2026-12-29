@@ -133,12 +133,12 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 | --- | --- | --- |
 | `LIMIT @p` in a subquery that runs once per row | Supported in LINQ | The engine returns nothing from the second row on, **without an error**. LINQ queries are written as `LIMIT (SELECT @p)`: do the same in your own SQL. |
 | `GROUP BY` whose `HAVING` has a subquery | Supported in LINQ | The engine can lose groups, **without an error**, when the key is used only inside subqueries. LINQ queries add a condition that is always true; in your own SQL add `(key IS NULL OR key IS NOT NULL)` to the `HAVING`. |
-| An aggregate of the outer query inside a subquery | **Unsupported** | `misuse of aggregate function`. 1 conformance test pins this. |
-| `FullJoin` in LINQ, `FULL JOIN` in your own SQL | **Partial** | Can fail with "requires an equality condition" although it has one, when the second table has an index on the column of the join, which is the case of a foreign key. 5 tests pin this. |
+| An aggregate of the outer query inside a subquery | **Unsupported** | `misuse of aggregate function`. 1 conformance test pins this. Works in 0.9.0-pre.10. |
+| `FullJoin` in LINQ, `FULL JOIN` in your own SQL | **Partial** | Can fail with "requires an equality condition" although it has one, when the second table has an index on the column of the join, which is the case of a foreign key. 5 tests pin this. Works in 0.9.0-pre.10. |
 | Names of tables | **Partial** | Kept in lower case, also in the classes that `dotnet ef dbcontext scaffold` generates. The migration history is found all the same. |
-| Foreign keys | Supported | `EfTurso.Database` turns them on for every local connection: the engine leaves them off. |
+| Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server. |
 | `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
-| Turso Cloud | Not tested | An opt-in beta there. Foreign keys are not enforced yet ([#269](https://github.com/GCaringi/EfTurso/issues/269)). |
+| On a server | **Partial** | An opt-in beta on Turso Cloud. The full conformance suite passes on engine 0.9.0-pre.10 behind a test server of this repository. On Turso Cloud only the .NET 10 packages were tested, on 29 December 2026, with the client tests and a reduced EF Core suite (756 and 69 tests). |
 
 ## ADO.NET (`EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data`)
 

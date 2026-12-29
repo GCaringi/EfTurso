@@ -40,7 +40,7 @@ public class TursoAsyncCloseContextTests
     public async Task Closing_or_disposing_the_context_asynchronously_does_not_block(bool dispose)
     {
         var handler = new HeldCloseHandler();
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         var context = new TestContext(new DbContextOptionsBuilder().UseTurso("Server=https://db.example", o => o.UseHttpClient(http)).Options);
         await context.Database.OpenConnectionAsync();
         var connection = (TursoConnection)context.Database.GetDbConnection();

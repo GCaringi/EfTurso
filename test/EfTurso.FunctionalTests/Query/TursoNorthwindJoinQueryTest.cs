@@ -30,10 +30,10 @@ public class TursoNorthwindJoinQueryTest : NorthwindJoinQueryRelationalTestBase<
     public override Task FullJoin_with_unmatched_rows_on_both_sides(bool async)
         => FullJoinOnAnIndexedColumn(() => base.FullJoin_with_unmatched_rows_on_both_sides(async));
 
-    // Turso Database 0.8.3 refuses a FULL JOIN whose second table has an index on the column.
+    // Turso Database 0.8.3, the version for local files, refuses a FULL JOIN whose second table has an index on the column.
     private static async Task FullJoinOnAnIndexedColumn(Func<Task> test)
     {
-        if (!TursoTestTarget.IsTursoDatabase)
+        if (!(TursoTestTarget.IsTursoDatabase && TursoTestTarget.IsLocalFile))
         {
             await test();
             return;

@@ -54,7 +54,7 @@ public class TursoStreamBaseUrlTests
 
     private static TursoConnection Open(FakeServer server, string url = "https://db.example")
     {
-        var connection = new TursoConnection($"Server={url};Token=secret", new HttpClient(server));
+        var connection = new TursoConnection($"Server={url};Token=secret", new HttpClient(new NewStreamHandler(server)));
         connection.Open();
         return connection;
     }
@@ -99,6 +99,7 @@ public class TursoStreamBaseUrlTests
     [InlineData("https://replica-1.example/", "https://replica-1.example/v3/pipeline")]
     [InlineData("https://replica-1.example:8443/db/one", "https://replica-1.example:8443/db/one/v3/pipeline")]
     [InlineData("libsql://replica-1.example", "https://replica-1.example/v3/pipeline")]
+    [InlineData("turso://replica-1.example", "https://replica-1.example/v3/pipeline")]
     public async Task The_pipeline_path_is_added_to_the_base_url(string baseUrl, string expected)
     {
         var server = new FakeServer($"\"{baseUrl}\"");

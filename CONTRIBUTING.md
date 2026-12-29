@@ -86,7 +86,7 @@ A few protocol details worth knowing before touching `EfTurso.Client`:
   `TursoConnection.ExecuteBatchAsync`, never as separate ADO.NET commands.
 - Migrations that rebuild a table (`AlterColumn`, dropping a column or a foreign key, ...) go through
   EF's SQLite generator, which emits `PRAGMA foreign_keys` statements around the copy. The provider sends
-  no `PRAGMA` itself; `TursoTableRebuildMigrationTests` checks the rebuild against a real server, so run it
+  `PRAGMA foreign_keys=ON` only at the head of the request that opens a stream (#269), before those; `TursoTableRebuildMigrationTests` checks the rebuild against a real server, so run it
   when you change how commands, transactions or streams are sent.
 - A single `stmt` accepts **exactly one SQL statement**, never `;`-separated multi-statement
   text; the server rejects it with `SQL_MANY_STATEMENTS`, before running any of it. `ExecuteNonQuery`
@@ -204,6 +204,16 @@ TURSO_TEST_TARGET=sqlite dotnet test test/EfTurso.FunctionalTests
 dotnet test test/EfTurso.Database.Tests
 dotnet test test/EfTurso.Database.Provider.Tests
 dotnet test test/EfTurso.Database.FunctionalTests
+```
+
+**On Turso Database behind a server** (CI runs it too). `sqld` is libSQL, so `test/turso-database-server` puts a small HTTP
+server of ours in front of the real engine. It covers SQL and not the protocol, which is written there: it does not replace a
+run on Turso Cloud.
+
+```shell
+docker compose --profile turso-database up -d --build --wait turso-database   # http://127.0.0.1:8081
+TURSO_TEST_TARGET=turso-database dotnet test test/EfTurso.Client.Tests
+TURSO_TEST_TARGET=turso-database dotnet test test/EfTurso.Database.FunctionalTests
 ```
 
 The C interface of the engine changes between versions, so the version of `Turso.Data.Native` is exact. To raise it, compare
