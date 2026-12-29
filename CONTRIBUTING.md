@@ -192,13 +192,13 @@ On Windows, `test/run-local-tests.ps1` does all three steps and always tears the
 re-runs). If no server answers at `http://localhost:8080` (override with `TURSO_LOCAL_URL`), the
 integration and conformance tests are *skipped* with a message telling you to start it.
 
-**On a local SQLite file** (no server; CI runs it on every push and PR too):
+**On a local SQLite file** (no server; CI runs it on Linux and Windows on every push and PR, and on macOS when the workflow is started by hand):
 
 ```shell
 TURSO_TEST_TARGET=sqlite dotnet test test/EfTurso.FunctionalTests
 ```
 
-**On a local Turso Database file** (no server; CI runs these too):
+**On a local Turso Database file** (no server; CI runs them on the same systems):
 
 ```shell
 dotnet test test/EfTurso.Database.Tests

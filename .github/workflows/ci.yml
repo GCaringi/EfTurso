@@ -154,15 +154,33 @@ jobs:
           name: test-results-sqld
           path: TestResults/
 
-  # The same conformance suite on a local SQLite file (#271). It needs no server.
-  test-sqlite-file:
-    name: Full suite (SQLite file)
+  # The same conformance suite on local files (#271, #272), without a server. The engines are native libraries, one for each
+  # system (#273). macOS (Arm64) runs only when the workflow is started by hand, Actions > CI > Run workflow: GitHub often has
+  # no free machine for it, and a pull request would wait for nothing. Do it before a release.
+  test-files:
+    name: Full suite (${{ matrix.engine }} file, ${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu", "windows", "macos"]' || '["ubuntu", "windows"]') }}
+        engine: [SQLite, Turso Database]
+        include:
+          - engine: SQLite
+            target: sqlite
+            projects: EfTurso.Data.Tests EfTurso.FunctionalTests
+          # Its projects use a file by default.
+          - engine: Turso Database
+            target: ""
+            projects: EfTurso.Database.Tests EfTurso.Database.FunctionalTests
+    defaults:
+      run:
+        shell: bash
     env:
-      TURSO_TEST_TARGET: sqlite
+      TURSO_TEST_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
 
@@ -170,38 +188,18 @@ jobs:
         with:
           dotnet-version: "11.0.x"
 
-      - name: Conformance tests on a file
-        run: dotnet test test/EfTurso.FunctionalTests -c Release $HANG_ARGS --logger "trx;LogFilePrefix=file" --results-directory TestResults
+      - name: Tests on a file
+        run: |
+          for project in ${{ matrix.projects }}; do
+            dotnet test test/$project -c Release $HANG_ARGS --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
+          done
+          exit ${failed:-0}
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-sqlite-file
-          path: TestResults/
-
-  # The same conformance suite, compiled for EfTurso.Database, on a local Turso Database file (#272).
-  test-turso-database-file:
-    name: Full suite (Turso Database file)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "11.0.x"
-
-      - name: Conformance tests on a file
-        run: dotnet test test/EfTurso.Database.FunctionalTests -c Release $HANG_ARGS --logger "trx;LogFilePrefix=file" --results-directory TestResults
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results-turso-database-file
+          name: test-results-${{ matrix.engine }}-file-${{ matrix.os }}
           path: TestResults/
 
   # Turso Database behind the test server of test/turso-database-server (#269). It covers SQL, not the protocol.
@@ -267,11 +265,12 @@ jobs:
           "$RUNNER_TEMP/aot/EfTurso.AotSmokeTest"
 
   # The single status check to require for merging. It passes when the test jobs passed or were
-  # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
+  # skipped (documentation-only change) and fails for any other result: failed, cancelled, or
+  # "abandoned", which is what a job gets when GitHub finds no free machine for it (#273). A
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld, test-sqlite-file, test-turso-database-file, test-turso-database-server, aot-smoke]
+    needs: [changes, build-test, test-sqld, test-files, test-turso-database-server, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -280,6 +279,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "Job results: $RESULTS"
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*) exit 1 ;;
-          esac
+          for result in $RESULTS; do
+            case $result in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
