@@ -155,7 +155,8 @@ jobs:
           path: TestResults/
 
   # The same conformance suite on local files (#271, #272), without a server. The engines are native libraries, one for each
-  # system, so they run on all three (#273). macOS is Arm64, the others are x64.
+  # system (#273). macOS (Arm64) runs only when the workflow is started by hand, Actions > CI > Run workflow: GitHub often has
+  # no free machine for it, and a pull request would wait for nothing. Do it before a release.
   test-files:
     name: Full suite (${{ matrix.engine }} file, ${{ matrix.os }})
     needs: changes
@@ -165,7 +166,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu, windows, macos]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu", "windows", "macos"]' || '["ubuntu", "windows"]') }}
         engine: [SQLite, Turso Database]
         include:
           - engine: SQLite
