@@ -28,7 +28,7 @@ public class HranaResponseDecodingTests
     }
 
     private static HranaHttpClient Client(Func<byte[]> body, int step = int.MaxValue, int? maxResponseSize = null, HttpStatusCode status = HttpStatusCode.OK)
-        => new(new HttpClient(new StubHandler(body, step, status)) { BaseAddress = new Uri("https://db.example") }, null, maxResponseSize);
+        => new(new HttpClient(new NewStreamHandler(new StubHandler(body, step, status))) { BaseAddress = new Uri("https://db.example") }, null, maxResponseSize);
 
     private static byte[] Rows(string rows)
         => Encoding.UTF8.GetBytes("{\"baton\":null,\"results\":[{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[{\"name\":\"città\"}],\"rows\":" + rows + "}}}]}");
@@ -125,11 +125,12 @@ public class HranaResponseDecodingTests
     public async Task The_size_limit_is_exact()
     {
         var body = Rows("[]");
+        var size = Encoding.UTF8.GetByteCount(NewStreamHandler.WithResult(Encoding.UTF8.GetString(body)));
 
-        using var enough = Client(() => body, step: 7, maxResponseSize: body.Length);
+        using var enough = Client(() => body, step: 7, maxResponseSize: size);
         Assert.Empty((await enough.ExecuteStmtAsync("SELECT 1")).Rows);
 
-        using var oneLess = Client(() => body, step: 7, maxResponseSize: body.Length - 1);
+        using var oneLess = Client(() => body, step: 7, maxResponseSize: size - 1);
         var ex = await Assert.ThrowsAsync<HranaException>(() => oneLess.ExecuteStmtAsync("SELECT 1"));
         Assert.Contains("MaxResponseSize", ex.Message);
     }

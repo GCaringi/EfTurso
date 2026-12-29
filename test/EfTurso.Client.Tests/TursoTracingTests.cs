@@ -17,7 +17,7 @@ public sealed class TursoTracingTests : IDisposable
     private const string Closed = """{"type":"ok","response":{"type":"close"}}""";
     private const string Executed = """{"type":"ok","response":{"type":"execute","result":""" + Result + "}}";
     private const string Constraint = """{"type":"error","error":{"message":"UNIQUE constraint failed: s3cr3t.id","code":"SQLITE_CONSTRAINT"}}""";
-    private const string CursorHead = """{"baton":"b1","base_url":null}""" + "\n" + """{"type":"step_begin","step":0,"cols":[{"name":"id","decltype":"INTEGER"}]}""" + "\n";
+    private const string CursorHead = """{"baton":"b1","base_url":null}""" + "\n" + """{"type":"step_begin","step":1,"cols":[{"name":"id","decltype":"INTEGER"}]}""" + "\n";
     private const string CursorRow = """{"type":"row","row":[{"type":"integer","value":"1"}]}""" + "\n";
     private const string CursorEnd = """{"type":"step_end","affected_row_count":0,"last_insert_rowid":null}""" + "\n";
 
@@ -103,7 +103,7 @@ public sealed class TursoTracingTests : IDisposable
     }
 
     private static string Pipeline(params string[] results)
-        => "{\"baton\":null,\"results\":[" + string.Join(",", [.. results, Closed]) + "]}";
+        => NewStreamHandler.WithResult("{\"baton\":null,\"results\":[" + string.Join(",", [.. results, Closed]) + "]}");
 
     private static string Batch(int steps)
         => Pipeline("{\"type\":\"ok\",\"response\":{\"type\":\"batch\",\"result\":{\"step_results\":["

@@ -13,7 +13,7 @@ public static class TursoDatabaseDbContextOptionsBuilderExtensions
     /// <param name="optionsBuilder">The builder of the options of the context.</param>
     /// <param name="connectionString">
     /// <c>Data Source=app.db</c> for a file, which <c>EnsureCreated</c> and <c>Migrate</c> create;
-    /// <c>Server=https://...;Token=...</c> for a remote database. A <c>:memory:</c> database ends with its connection, so
+    /// <c>Server=turso://...;Token=...</c> for a remote database. A <c>:memory:</c> database ends with its connection, so
     /// open one and use the other overload.
     /// </param>
     /// <param name="tursoOptionsAction">More options.</param>

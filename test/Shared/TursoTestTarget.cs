@@ -10,6 +10,10 @@ namespace EfTurso.TestInfrastructure;
 /// <item><c>TURSO_TEST_TARGET=sqlite</c>: a temporary SQLite file, without a server. Only for EfTurso.FunctionalTests.</item>
 /// <item>In the test projects of EfTurso.Database (the constant <c>TURSO_DATABASE</c>) the default is a temporary Turso Database
 /// file, which needs no server either.</item>
+/// <item><c>TURSO_TEST_TARGET=turso-database</c>: the engine Turso Database behind the test server of
+/// <c>test/turso-database-server</c>, started with <c>docker compose --profile turso-database up -d turso-database</c> and
+/// reached at <c>TURSO_LOCAL_URL</c> (default <c>http://127.0.0.1:8081</c>). It covers SQL, not the protocol, which that
+/// server implements itself.</item>
 /// <item><c>TURSO_TEST_TARGET=cloud</c>: a real Turso Cloud database, from <c>TURSO_URL</c> and
 /// <c>TURSO_TOKEN</c>. Run before publishing an alpha, beta or release build.</item>
 /// </list>
@@ -22,6 +26,7 @@ internal static class TursoTestTarget
     public const string TargetVariable = "TURSO_TEST_TARGET";
     public const string LocalUrlVariable = "TURSO_LOCAL_URL";
     public const string DefaultLocalUrl = "http://localhost:8080";
+    public const string DefaultTursoDatabaseUrl = "http://127.0.0.1:8081";
 
     private static readonly Lazy<bool> LocalReachable = new(ProbeLocalServer);
 
@@ -29,10 +34,17 @@ internal static class TursoTestTarget
     public static bool IsCloud
         => string.Equals(Environment.GetEnvironmentVariable(TargetVariable), "cloud", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True when the tests run on Turso Database behind the test server.</summary>
+    public static bool IsTursoDatabaseServer
+        => string.Equals(Environment.GetEnvironmentVariable(TargetVariable), "turso-database", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when the target has a REGEXP function: only <c>sqld</c> has none.</summary>
+    public static bool HasRegexp => IsCloud || IsLocalFile || IsTursoDatabaseServer;
+
     /// <summary>True when the tests run on a file, without a server. The project decides the engine.</summary>
     public static bool IsLocalFile
 #if TURSO_DATABASE
-        => !IsCloud;
+        => !IsCloud && !IsTursoDatabaseServer;
 #else
         => string.Equals(Environment.GetEnvironmentVariable(TargetVariable), "sqlite", StringComparison.OrdinalIgnoreCase);
 #endif
@@ -68,9 +80,9 @@ internal static class TursoTestTarget
         return path;
     });
 
-    /// <summary>The local <c>sqld</c> base URL.</summary>
+    /// <summary>The base URL of the local server.</summary>
     public static string LocalUrl
-        => Environment.GetEnvironmentVariable(LocalUrlVariable) is { Length: > 0 } url ? url.TrimEnd('/') : DefaultLocalUrl;
+        => Environment.GetEnvironmentVariable(LocalUrlVariable) is { Length: > 0 } url ? url.TrimEnd('/') : IsTursoDatabaseServer ? DefaultTursoDatabaseUrl : DefaultLocalUrl;
 
     /// <summary>True when the selected target can be used (credentials set / local server answering).</summary>
     public static bool IsAvailable
@@ -88,6 +100,8 @@ internal static class TursoTestTarget
     public static string SkipReason
         => IsCloud
             ? "TURSO_TEST_TARGET=cloud requires TURSO_URL and TURSO_TOKEN."
+            : IsTursoDatabaseServer
+            ? $"No Turso Database server answering at {LocalUrl}. Start it with 'docker compose --profile turso-database up -d turso-database'."
             : $"No sqld server answering at {LocalUrl}. Start it with 'docker compose up -d' "
               + $"(or set {TargetVariable}=cloud with TURSO_URL/TURSO_TOKEN to use Turso Cloud).";
 

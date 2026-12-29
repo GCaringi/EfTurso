@@ -17,7 +17,7 @@ public class HranaExceptionTests
     }
 
     private static HranaHttpClient Client(string body, HttpStatusCode status = HttpStatusCode.OK)
-        => new(new HttpClient(new StubHandler(status, body)) { BaseAddress = new Uri("https://db.example") });
+        => new(new HttpClient(new NewStreamHandler(new StubHandler(status, body))) { BaseAddress = new Uri("https://db.example") });
 
     private static string PipelineError(string errorJson)
         => "{\"baton\":null,\"results\":[{\"type\":\"error\",\"error\":" + errorJson + "}]}";

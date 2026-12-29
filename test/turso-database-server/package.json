@@ -1,0 +1,8 @@
+{
+  "name": "efturso-turso-database-test-server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tursodatabase/database": "0.9.0-pre.10"
+  }
+}

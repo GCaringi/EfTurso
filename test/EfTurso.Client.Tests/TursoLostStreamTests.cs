@@ -85,7 +85,7 @@ public class TursoLostStreamTests
 
     private static TursoConnection Open(FakeServer server)
     {
-        var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(server)));
         connection.Open();
         return connection;
     }
