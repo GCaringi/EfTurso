@@ -85,7 +85,7 @@ public class TursoForeignKeysTests
 
         Assert.Equal([Pragma, "BEGIN", "DELETE FROM t", "get_autocommit"], server.Requests[0]);
         Assert.Equal(["DELETE FROM u", "get_autocommit"], server.Requests[1]);
-        Assert.Equal("COMMIT", server.Requests[2][0]);
+        Assert.Equal(["COMMIT", "close"], server.Requests[2]);
     }
 
     [Fact]
