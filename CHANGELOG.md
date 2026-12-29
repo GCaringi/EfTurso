@@ -14,10 +14,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
 
 ### Changed
+- The end of a transaction on a server takes one request less (#274): `COMMIT` and `ROLLBACK` close the stream in the same request, so a `SaveChanges` with several rows sends two requests instead of three. A `COMMIT` that the server refuses, for example because of a deferred foreign key, now ends the transaction: nothing is saved and it has to run again from the start. Before, the application could correct the data and commit again.
 - `Data Source` in a connection string is a local file, unless its value is the address of a server (#271). A path there failed before with "not a valid absolute URL". `Data Source` with an address still works, but `Server` and a file together are refused.
 - **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it. The name `EfTurso.Data` is now the package for local files (#271). Code that only calls `UseTurso` does not change.
 
 ### Fixed
+- A connection whose transaction could not be rolled back by `Dispose`, for example because the server did not answer, can be used again (#274). Its next commands failed with "The transaction stream was lost after a failed request".
 - Foreign keys are enforced on a server that runs Turso Database (#269). The engine leaves them off, so a row that referred to nothing was saved without an error and `ON DELETE CASCADE` did nothing. The provider now sends `PRAGMA foreign_keys=ON` at the head of the request that opens each stream, to every server: no extra round trip, and nothing changes on libSQL, which already enforces them. A `PRAGMA foreign_keys=OFF` of the application still works for the rest of its stream.
 - `EnsureCreated` creates the tables in an empty database of that engine (#269). It took the internal tables of the engine for tables of the application and did nothing.
 

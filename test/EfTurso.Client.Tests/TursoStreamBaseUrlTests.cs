@@ -80,16 +80,14 @@ public class TursoStreamBaseUrlTests
             await transaction.CommitAsync();
         }
 
-        await RunAsync(connection, null, "SELECT 1"); // still on the stream of the transaction, which it closes
-        await RunAsync(connection, null, "SELECT 2");
+        await RunAsync(connection, null, "SELECT 1");
 
         Assert.Equal(
             [
                 Configured + " BEGIN | INSERT 1",
                 Replica + " INSERT 2",
-                Replica + " COMMIT",
-                Replica + " SELECT 1 | close",
-                Configured + " SELECT 2 | close",
+                Replica + " COMMIT | close",
+                Configured + " SELECT 1 | close",
             ],
             server.Requests);
         Assert.All(server.Tokens, token => Assert.Equal("Bearer secret", token));
@@ -151,10 +149,8 @@ public class TursoStreamBaseUrlTests
         await using (var transaction = (TursoTransaction)await connection.BeginTransactionAsync())
         {
             await RunAsync(connection, transaction, "INSERT 1");
-            await transaction.CommitAsync();
+            connection.Close();
         }
-
-        connection.Close();
 
         Assert.Equal(Replica + " close", server.Requests[^1]);
     }

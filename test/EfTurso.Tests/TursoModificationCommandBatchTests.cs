@@ -244,6 +244,22 @@ public class TursoModificationCommandBatchTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Several_rows_take_two_requests_with_the_end_of_the_context_included(bool async)
+    {
+        var server = new FakeServer();
+        await using (var context = CreateContext(server))
+        {
+            Add(context, 2);
+            await SaveAsync(context, async);
+        }
+
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(["COMMIT"], server.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_failed_statement_reports_only_its_own_entity(bool async)
     {
         var server = new FakeServer { FailsOn = "item 3" };
