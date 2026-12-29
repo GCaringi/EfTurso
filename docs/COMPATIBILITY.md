@@ -130,7 +130,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | Names of tables | **Partial** | Kept in lower case, also in the classes that `dotnet ef dbcontext scaffold` generates. The migration history is found all the same. |
 | Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server. |
 | `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
-| On a server | **Partial** | An opt-in beta on Turso Cloud. The conformance suite passes on engine 0.9.0-pre.10 behind a test server of this repository, which says nothing about the network of Turso Cloud. |
+| On a server | **Partial** | An opt-in beta on Turso Cloud. There the client tests and a reduced EF Core suite passed on 29 December 2026 (756 and 69 tests). The full conformance suite passes on engine 0.9.0-pre.10 behind a test server of this repository, not on Turso Cloud, where it has not been run. |
 
 ## ADO.NET (`EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data`)
 
