@@ -57,7 +57,7 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
             _rawSqlCommandBuilder.Build(ProbeSql).ExecuteScalar(Parameters());
             return true;
         }
-        catch (EfTurso.Data.HranaException ex) when (ex.StatusCode == 404)
+        catch (EfTurso.Client.HranaException ex) when (ex.StatusCode == 404)
         {
             return false;
         }
@@ -71,7 +71,7 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
             await _rawSqlCommandBuilder.Build(ProbeSql).ExecuteScalarAsync(Parameters(), cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (EfTurso.Data.HranaException ex) when (ex.StatusCode == 404)
+        catch (EfTurso.Client.HranaException ex) when (ex.StatusCode == 404)
         {
             return false;
         }

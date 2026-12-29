@@ -73,7 +73,7 @@ jobs:
 
       - name: Unit and provider tests against Turso Cloud
         run: |
-          dotnet test test/EfTurso.Data.Tests --no-build -c Release --logger "trx;LogFilePrefix=data" --results-directory TestResults
+          dotnet test test/EfTurso.Client.Tests --no-build -c Release --logger "trx;LogFilePrefix=data" --results-directory TestResults
           dotnet test test/EfTurso.Tests --no-build -c Release --logger "trx;LogFilePrefix=ef" --results-directory TestResults
 
       # Lite = the CloudSmoke-tagged classes (updates, DDL then DML, transactions, retries, type

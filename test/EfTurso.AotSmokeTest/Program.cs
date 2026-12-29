@@ -1,8 +1,8 @@
 using System.Data;
 using System.Data.Common;
-using EfTurso.Data;
+using EfTurso.Client;
 
-// Runs the main paths of EfTurso.Data as a NativeAOT executable (#154). Exit code 0 when everything works.
+// Runs the main paths of EfTurso.Client as a NativeAOT executable (#154). Exit code 0 when everything works.
 // The server is a local sqld: TURSO_LOCAL_URL, or http://localhost:8080.
 
 // Set by the host of a normal .NET program. RuntimeFeature.IsDynamicCodeSupported is no help here: PublishAot makes it
@@ -14,8 +14,8 @@ if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not null)
 }
 
 var url = Environment.GetEnvironmentVariable("TURSO_LOCAL_URL") ?? "http://localhost:8080";
-DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);
-await using var connection = DbProviderFactories.GetFactory("EfTurso.Data").CreateConnection()!;
+DbProviderFactories.RegisterFactory("EfTurso.Client", TursoFactory.Instance);
+await using var connection = DbProviderFactories.GetFactory("EfTurso.Client").CreateConnection()!;
 connection.ConnectionString = $"Server={url}";
 await connection.OpenAsync();
 
@@ -110,7 +110,7 @@ finally
     await ExecuteAsync($"DROP TABLE {table}");
 }
 
-Console.WriteLine("EfTurso.Data works as a NativeAOT executable.");
+Console.WriteLine("EfTurso.Client works as a NativeAOT executable.");
 return 0;
 
 async Task ExecuteAsync(string sql)
