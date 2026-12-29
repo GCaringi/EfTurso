@@ -19,7 +19,7 @@ public sealed class TursoDatabaseDataSource : DbDataSource
     /// <summary>Creates a data source.</summary>
     /// <param name="connectionString">
     /// <c>Data Source=app.db</c> for a file, which is created if it does not exist; <c>Data Source=:memory:</c> for a
-    /// database that lives as long as its connection; <c>Server=https://...;Token=...</c> for a remote one.
+    /// database that lives as long as its connection; <c>Server=turso://...;Token=...</c> for a remote one.
     /// </param>
     public TursoDatabaseDataSource(string connectionString)
     {

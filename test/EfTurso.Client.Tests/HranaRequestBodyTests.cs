@@ -52,7 +52,7 @@ public class HranaRequestBodyTests
 
     private static TursoConnection Open(Server server)
     {
-        var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        var connection = new TursoConnection("Server=https://db.example", new HttpClient(new NewStreamHandler(server)));
         connection.Open();
         return connection;
     }

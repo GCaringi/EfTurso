@@ -7,7 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- Two packages for Turso Database, the engine of Turso written in Rust (#272): `EfTurso.Database`, with `UseTursoDatabase("Data Source=app.db")`, and `EfTurso.Database.Data`, with `TursoDatabaseDataSource`, for ADO.NET alone. Experimental, and tested on local files only. They can be used next to `EfTurso` in one application. See "Turso Database" in the README.
+- Two packages for Turso Database, the engine of Turso written in Rust (#272): `EfTurso.Database`, with `UseTursoDatabase("Data Source=app.db")`, and `EfTurso.Database.Data`, with `TursoDatabaseDataSource`, for ADO.NET alone. Experimental. They can be used next to `EfTurso` in one application. See "Turso Database" in the README.
+- `turso://` addresses, the ones of the Turso Database databases of Turso Cloud, are accepted in `Server` like `libsql://` (#269). They were refused with "Unsupported scheme".
 - Local SQLite files (#271): `UseTurso("Data Source=app.db")` works on a file inside the application, without a server, with `EnsureCreated`, `EnsureDeleted`, `Migrate`, scaffolding and `Regex.IsMatch`. For ADO.NET alone, `TursoSqliteDataSource` of the new package `EfTurso.Data`. See "Local SQLite files" in the README.
 - `TursoConnectionStringBuilder.DataSource` (#271), the path of a local file.
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
@@ -15,6 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - `Data Source` in a connection string is a local file, unless its value is the address of a server (#271). A path there failed before with "not a valid absolute URL". `Data Source` with an address still works, but `Server` and a file together are refused.
 - **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it. The name `EfTurso.Data` is now the package for local files (#271). Code that only calls `UseTurso` does not change.
+
+### Fixed
+- Foreign keys are enforced on a server that runs Turso Database (#269). The engine leaves them off, so a row that referred to nothing was saved without an error and `ON DELETE CASCADE` did nothing. The provider now sends `PRAGMA foreign_keys=ON` at the head of the request that opens each stream, to every server: no extra round trip, and nothing changes on libSQL, which already enforces them. A `PRAGMA foreign_keys=OFF` of the application still works for the rest of its stream.
+- `EnsureCreated` creates the tables in an empty database of that engine (#269). It took the internal tables of the engine for tables of the application and did nothing.
 
 ## [10.0.1-beta] - 2026-12-28
 

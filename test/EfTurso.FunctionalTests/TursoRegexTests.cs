@@ -41,7 +41,7 @@ public class TursoRegexTests
             await context.Database.ExecuteSqlRawAsync("INSERT INTO regex_words VALUES (1, 'Apple'), (2, 'Banana')");
 
             var query = context.Words.Where(w => Regex.IsMatch(w.Text, "^A")).Select(w => w.Id);
-            if (TursoTestTarget.IsCloud || TursoTestTarget.IsLocalFile)
+            if (TursoTestTarget.HasRegexp)
             {
                 Assert.Equal([1], await query.ToListAsync());
                 Assert.Equal([true, false], await context.Words.OrderBy(w => w.Id).Select(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());

@@ -206,6 +206,7 @@ public class TursoDatabaseConnectionTests
         => Assert.ThrowsAny<ArgumentException>(() => new TursoDatabaseDataSource($"Server={server}").OpenConnection());
 
     [Theory]
+    [InlineData("turso://db-org.turso.io")]
     [InlineData("libsql://db-org.turso.io")]
     [InlineData("https://db-org.turso.io")]
     public void A_URL_is_a_remote_database(string server)

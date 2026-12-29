@@ -39,7 +39,7 @@ public class HranaBatchRequestTests
     }
 
     private static HranaHttpClient Client(HttpMessageHandler handler)
-        => new(new HttpClient(handler) { BaseAddress = new Uri("https://db.example") });
+        => new(new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") });
 
     private static HranaBatchStatement[] Statements(int count)
         => Enumerable.Range(0, count).Select(i => new HranaBatchStatement($"INSERT INTO t VALUES ({i})")).ToArray();

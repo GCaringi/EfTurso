@@ -25,3 +25,22 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # Turso Database, the engine written in Rust, only when asked for:
+  #
+  #   docker compose --profile turso-database up -d --build --wait turso-database   # http://127.0.0.1:8081
+  #
+  # The engine is the real one; the HTTP server in front of it is ours (test/turso-database-server/server.mjs), so this
+  # covers SQL and not the protocol.
+  turso-database:
+    profiles: [turso-database]
+    build: test/turso-database-server
+    ports:
+      - "127.0.0.1:8081:8080"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

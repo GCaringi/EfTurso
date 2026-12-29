@@ -6,7 +6,8 @@ namespace EfTurso.Client;
 /// <summary>
 /// The answer to a <c>/v3/cursor</c> request for one query (#145): the rows are read from the network while the
 /// application asks for them, instead of all at the start. The answer has one JSON object per line: the baton, the
-/// columns (<c>step_begin</c>), each row, and <c>step_end</c>.
+/// columns (<c>step_begin</c>), each row, and <c>step_end</c>. The query is the second step: the first one turns the
+/// foreign keys on, and its lines are skipped.
 /// </summary>
 /// <remarks>
 /// The cursor has a stream of its own on the server and does not touch the state of the client, so other commands can
@@ -23,6 +24,8 @@ internal sealed class HranaCursor : IDisposable
         End,
     }
 
+    private const int QueryStep = 1;
+
     private readonly HranaHttpClient _client;
     private readonly HttpResponseMessage _response;
     private readonly TimeSpan _timeout;
@@ -34,6 +37,7 @@ internal sealed class HranaCursor : IDisposable
     private string? _baton;
     private Uri? _streamUri;
     private bool _first = true;
+    private bool _queryStarted;
     private bool _reading;
     private bool _bufferLost;
     private bool _completed;
@@ -251,6 +255,16 @@ internal sealed class HranaCursor : IDisposable
             var type = root.TryGetProperty("type"u8, out var typeElement) && typeElement.ValueKind == JsonValueKind.String
                 ? typeElement
                 : throw HranaHttpClient.Malformed("a line of the cursor has no type.");
+            if (type.ValueEquals("step_begin"u8))
+            {
+                _queryStarted |= root.TryGetProperty("step"u8, out var step) && step.TryGetInt32(out var index) && index == QueryStep;
+            }
+
+            if (!_queryStarted && (type.ValueEquals("step_begin"u8) || type.ValueEquals("row"u8) || type.ValueEquals("step_end"u8)))
+            {
+                return Entry.Other;
+            }
+
             if (type.ValueEquals("row"u8))
             {
                 Row = root.TryGetProperty("row"u8, out var row)

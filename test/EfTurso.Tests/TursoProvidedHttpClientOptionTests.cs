@@ -30,7 +30,7 @@ public class TursoProvidedHttpClientOptionTests
     public void The_context_sends_its_requests_through_the_provided_client_and_the_retries_use_it_too()
     {
         var handler = new FlakyHandler(failures: 2);
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         var options = new DbContextOptionsBuilder()
             .UseTurso("Server=https://db.example;Token=t", o => o.UseHttpClient(http).EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(1)))
             .Options;
@@ -76,7 +76,7 @@ public class TursoProvidedHttpClientOptionTests
     public async Task A_transaction_rolled_back_for_inactivity_runs_again_from_the_start()
     {
         var handler = new IdleTransactionHandler();
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         var options = new DbContextOptionsBuilder()
             .UseTurso("Server=https://db.example", o => o.UseHttpClient(http).EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(1)))
             .Options;
@@ -97,7 +97,7 @@ public class TursoProvidedHttpClientOptionTests
     public void A_factory_is_called_for_each_connection_and_the_client_survives_the_context()
     {
         var handler = new FlakyHandler(failures: 0);
-        using var http = new HttpClient(handler);
+        using var http = new HttpClient(new NewStreamHandler(handler));
         var created = 0;
         var options = new DbContextOptionsBuilder()
             .UseTurso("Server=https://db.example", o => o.UseHttpClient(() => { created++; return http; }))

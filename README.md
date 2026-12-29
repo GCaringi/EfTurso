@@ -51,6 +51,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 | Turso Cloud, or a local `sqld` | `EfTurso` | `UseTurso("Server=https://...;Token=...")` |
 | A SQLite file | `EfTurso` | `UseTurso("Data Source=app.db")` |
 | A [Turso Database](#turso-database) file, the engine written in Rust (experimental) | `EfTurso.Database` | `UseTursoDatabase("Data Source=app.db")` |
+| Turso Database on Turso Cloud (`turso db create --tursodb`, experimental) | `EfTurso.Database` | `UseTursoDatabase("Server=turso://...;Token=...")` |
 
 Without EF Core, the ADO.NET packages underneath are `EfTurso.Client` (servers only, no native library), `EfTurso.Data` (SQLite files too) and `EfTurso.Database.Data` (Turso Database files too).
 
@@ -223,7 +224,7 @@ LINQ, `SaveChanges`, migrations, `EnableRetryOnFailure` and `dotnet ef dbcontext
 - The engine keeps the names of the tables in lower case. Queries do not notice, but `scaffold` generates the classes from those names.
 - Some SQL behaves differently from SQLite, in two cases **without an error**. LINQ queries are written so that this does not happen; SQL written by hand has to take care: see the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#turso-database).
 - One application can use `EfTurso` and `EfTurso.Database` together. A connection created for one engine is refused by the provider of the other.
-- On Turso Cloud this engine is an opt-in beta (`turso db create --tursodb`). `UseTursoDatabase("Server=https://...;Token=...")` connects to such a database, but it has not been tested there and **foreign keys are not enforced** ([#269](https://github.com/GCaringi/EfTurso/issues/269)). For a libSQL database, which is what Turso Cloud creates by default, use `EfTurso`.
+- On Turso Cloud this engine is an opt-in beta (`turso db create --tursodb`). `UseTursoDatabase("Server=turso://...;Token=...")` connects to such a database. The provider turns the foreign keys on there too, at the head of the request that opens each stream, so it costs no round trip. For a libSQL database, which is what Turso Cloud creates by default, use `EfTurso`.
 
 ### Starting from an existing database
 
@@ -236,7 +237,7 @@ dotnet ef dbcontext scaffold Name=ConnectionStrings:Turso EfTurso --output-dir M
 ```
 
 - Give the connection string by name, as above. If you write it in the command, **the token ends up in the generated code**; `--no-onconfiguring` avoids that too. A name is read from the configuration of the application, so it needs a project with a host (ASP.NET Core or a worker).
-- The result is the one of the Sqlite provider: tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`. The lock table of the migrations and the `libsql_` tables are left out.
+- The result is the one of the Sqlite provider: tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`. The lock table of the migrations and the `libsql_` and `__turso_` tables are left out.
 - To choose the CLR types, it reads up to 65,537 rows of each table, which count as rows read in your Turso plan. Use `--table` to limit it.
 - An index on an expression, a vector index included, cannot be scaffolded: the command stops and names it. Scaffold the other tables with `--table`.
 
@@ -470,7 +471,7 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 - Coming from `10.0.1-beta` or earlier: what was in `EfTurso.Data` is now in `EfTurso.Client`, and `EfTurso.Data` is the package for [local files](#local-sqlite-files). Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to `EfTurso.Data` with `EfTurso.Client` if you only use a server. Code that only calls `UseTurso` does not change.
 - A [Turso Cloud](https://turso.tech) database and its auth token, or nothing for a [local file](#local-sqlite-files)
 
-> **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
+> **Transport:** the server URL must use `https` (a `libsql://` or `turso://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
 > **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. Its base type is `TursoException`, the error of a database wherever it is, with the same code in `SqliteCode`. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
