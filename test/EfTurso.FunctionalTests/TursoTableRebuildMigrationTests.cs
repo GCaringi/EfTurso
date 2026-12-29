@@ -167,7 +167,7 @@ public class TursoTableRebuildMigrationTests
 
             Assert.Equal(2, Scalar(context, "SELECT COUNT(*) FROM \"RbChild\""));
             Assert.Equal(0, Scalar(context, "SELECT \"notnull\" FROM pragma_table_info('RbChild') WHERE name = 'Note'"));
-            Assert.Equal(0, Scalar(context, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%RbChild%' AND name <> 'RbChild'"));
+            Assert.Equal(0, Scalar(context, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%RbChild%' AND name <> 'RbChild' COLLATE NOCASE AND substr(name, 1, 8) <> '__turso_'"));
         }
         finally
         {

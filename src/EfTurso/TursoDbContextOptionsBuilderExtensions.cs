@@ -1,6 +1,4 @@
 using System.Data.Common;
-using EfTurso.Client;
-using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 // ReSharper disable once CheckNamespace

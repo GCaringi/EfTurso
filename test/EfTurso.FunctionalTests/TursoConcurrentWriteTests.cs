@@ -1,4 +1,3 @@
-using EfTurso.Client;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -122,7 +121,7 @@ public class TursoConcurrentWriteTests
             {
                 var stock = await context.Stocks.SingleAsync();
                 // A local file has no asynchronous wait: it would block this thread.
-                sale = TursoTestTarget.IsSqlite ? Task.Run(() => SellAsync(3)) : SellAsync(3);
+                sale = TursoTestTarget.IsLocalFile ? Task.Run(() => SellAsync(3)) : SellAsync(3);
                 Assert.NotSame(sale, await Task.WhenAny(sale, Task.Delay(TimeSpan.FromMilliseconds(500))));
                 Assert.Equal(10, await QuantityAsync()); // reading outside a transaction does not wait
 

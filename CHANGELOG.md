@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Two packages for Turso Database, the engine of Turso written in Rust (#272): `EfTurso.Database`, with `UseTursoDatabase("Data Source=app.db")`, and `EfTurso.Database.Data`, with `TursoDatabaseDataSource`, for ADO.NET alone. Experimental, and tested on local files only. They can be used next to `EfTurso` in one application. See "Turso Database" in the README.
 - Local SQLite files (#271): `UseTurso("Data Source=app.db")` works on a file inside the application, without a server, with `EnsureCreated`, `EnsureDeleted`, `Migrate`, scaffolding and `Regex.IsMatch`. For ADO.NET alone, `TursoSqliteDataSource` of the new package `EfTurso.Data`. See "Local SQLite files" in the README.
 - `TursoConnectionStringBuilder.DataSource` (#271), the path of a local file.
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.

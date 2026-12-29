@@ -31,6 +31,16 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="EfTurso.Client" />
+    <Using Include="EfTurso.Data.SqliteEngine" Alias="ProviderEngine" />
+    <Using Include="EfTurso.Infrastructure" />
+    <Using Include="EfTurso.Migrations.Internal" />
+    <Using Include="EfTurso.Query.Internal" />
+    <Using Include="EfTurso.Scaffolding.Internal" />
+    <Using Include="EfTurso.Storage" />
+    <Using Include="EfTurso.Storage.Internal" />
+    <Using Include="EfTurso.Update.Internal" />
+    <Using Include="EfTurso.Design.Internal" />
   </ItemGroup>
 
 </Project>

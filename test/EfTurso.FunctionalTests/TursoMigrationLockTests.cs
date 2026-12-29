@@ -61,12 +61,12 @@ public class TursoMigrationLockTests
         var builder = new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockTimeout(TimeSpan.FromMinutes(30)));
         Assert.Equal(
             TimeSpan.FromMinutes(30),
-            builder.Options.FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockTimeout);
+            builder.Options.FindExtension<TursoOptionsExtension>()!.MigrationsLockTimeout);
 
         Assert.Equal(
-            EfTurso.Infrastructure.TursoOptionsExtension.DefaultMigrationsLockTimeout,
+            TursoOptionsExtension.DefaultMigrationsLockTimeout,
             new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080").Options
-                .FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockTimeout);
+                .FindExtension<TursoOptionsExtension>()!.MigrationsLockTimeout);
 
         Assert.Throws<ArgumentOutOfRangeException>(
             () => new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockTimeout(TimeSpan.Zero)));
@@ -176,15 +176,15 @@ public class TursoMigrationLockTests
     public void MigrationsLockWaitTimeout_has_a_default_accepts_infinite_and_rejects_zero()
     {
         Assert.Equal(
-            EfTurso.Infrastructure.TursoOptionsExtension.DefaultMigrationsLockWaitTimeout,
+            TursoOptionsExtension.DefaultMigrationsLockWaitTimeout,
             new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080").Options
-                .FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
+                .FindExtension<TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
 
         var infinite = new DbContextOptionsBuilder()
             .UseTurso("Server=http://localhost:8080", o => o.MigrationsLockWaitTimeout(Timeout.InfiniteTimeSpan));
         Assert.Equal(
             Timeout.InfiniteTimeSpan,
-            infinite.Options.FindExtension<EfTurso.Infrastructure.TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
+            infinite.Options.FindExtension<TursoOptionsExtension>()!.MigrationsLockWaitTimeout);
 
         Assert.Throws<ArgumentOutOfRangeException>(
             () => new DbContextOptionsBuilder().UseTurso("Server=http://localhost:8080", o => o.MigrationsLockWaitTimeout(TimeSpan.Zero)));

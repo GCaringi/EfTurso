@@ -1,5 +1,4 @@
 #pragma warning disable EF1001, EF1002
-using EfTurso.Client;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 

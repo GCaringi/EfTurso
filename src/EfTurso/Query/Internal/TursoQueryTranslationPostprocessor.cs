@@ -9,7 +9,11 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Sqlite.Query.Internal;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Query.Internal;
+#else
 namespace EfTurso.Query.Internal;
+#endif
 
 /// <summary>
 /// Query translation postprocessor for Turso Cloud: after translation, and before the Sqlite

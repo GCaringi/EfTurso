@@ -1,9 +1,12 @@
 using System.Data.Common;
-using EfTurso.Client;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Update.Internal;
+#else
 namespace EfTurso.Update.Internal;
+#endif
 
 /// <summary>
 /// The command of a <c>SaveChanges</c> batch: one text with several statements, which <see cref="TursoCommand"/> sends

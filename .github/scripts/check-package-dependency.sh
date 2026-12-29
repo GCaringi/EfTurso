@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that the EfTurso packages in a folder depend on exactly their own version of each other, for example [10.0.0]:
-# EfTurso on EfTurso.Data, and EfTurso.Data on EfTurso.Client. They use internal members of the package below, so any
+# EfTurso on EfTurso.Data, EfTurso.Database on EfTurso.Database.Data, and both of these on EfTurso.Client. They use internal members of the package below, so any
 # other version could fail at runtime (#170).
 #
 # Usage: check-package-dependency.sh <folder with the .nupkg files>
@@ -35,3 +35,5 @@ check() {
 
 check EfTurso EfTurso.Data
 check EfTurso.Data EfTurso.Client
+check EfTurso.Database EfTurso.Database.Data
+check EfTurso.Database.Data EfTurso.Client

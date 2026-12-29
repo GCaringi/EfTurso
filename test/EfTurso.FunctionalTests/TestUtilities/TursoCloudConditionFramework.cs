@@ -7,7 +7,11 @@ using Xunit.Sdk;
 // "<unknown test>") when the selected test target (local sqld or Turso Cloud) is not available.
 [assembly: TestFramework(
     "EfTurso.FunctionalTests.TestUtilities.TursoCloudConditionFramework",
+#if TURSO_DATABASE
+    "EfTurso.Database.FunctionalTests")]
+#else
     "EfTurso.FunctionalTests")]
+#endif
 
 namespace EfTurso.FunctionalTests.TestUtilities;
 

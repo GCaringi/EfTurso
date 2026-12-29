@@ -1,7 +1,5 @@
 #pragma warning disable EF1001 // the provider's own scaffolding services are internal API
 
-using EfTurso.Design.Internal;
-using EfTurso.Scaffolding.Internal;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Scaffolding;
 using Microsoft.Extensions.DependencyInjection;

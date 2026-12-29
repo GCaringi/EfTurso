@@ -5,10 +5,6 @@
 // "EF Core latest patch" workflow plus the service parity test catch upstream changes (#22).
 #pragma warning disable EF1001
 
-using EfTurso.Infrastructure;
-using EfTurso.Migrations.Internal;
-using EfTurso.Query.Internal;
-using EfTurso.Update.Internal;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -31,7 +27,11 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Turso/libSQL specific extension methods for <see cref="IServiceCollection" />.
 /// </summary>
+#if TURSO_DATABASE
+public static class TursoDatabaseServiceCollectionExtensions
+#else
 public static class TursoServiceCollectionExtensions
+#endif
 {
     /// <summary>
     /// Registers all Turso/libSQL EF Core provider services.
@@ -49,7 +49,11 @@ public static class TursoServiceCollectionExtensions
     /// </remarks>
     /// <param name="services">The <see cref="IServiceCollection" /> to add services to.</param>
     /// <returns>The same service collection so that multiple calls can be chained.</returns>
+#if TURSO_DATABASE
+    public static IServiceCollection AddEntityFrameworkTursoDatabase(this IServiceCollection services)
+#else
     public static IServiceCollection AddEntityFrameworkTurso(this IServiceCollection services)
+#endif
     {
         var builder = new EntityFrameworkRelationalServicesBuilder(services)
             .TryAdd<LoggingDefinitions, SqliteLoggingDefinitions>()
@@ -70,7 +74,11 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IMethodCallTranslatorProvider, SqliteMethodCallTranslatorProvider>()
             .TryAdd<IAggregateMethodCallTranslatorProvider, SqliteAggregateMethodCallTranslatorProvider>()
             .TryAdd<IMemberTranslatorProvider, SqliteMemberTranslatorProvider>()
+#if TURSO_DATABASE
+            .TryAdd<IQuerySqlGeneratorFactory, TursoDatabaseQuerySqlGeneratorFactory>()
+#else
             .TryAdd<IQuerySqlGeneratorFactory, TursoQuerySqlGeneratorFactory>()
+#endif
             .TryAdd<IQueryableMethodTranslatingExpressionVisitorFactory, SqliteQueryableMethodTranslatingExpressionVisitorFactory>()
             .TryAdd<IRelationalSqlTranslatingExpressionVisitorFactory, SqliteSqlTranslatingExpressionVisitorFactory>()
             .TryAdd<IQueryTranslationPostprocessorFactory, TursoQueryTranslationPostprocessorFactory>()

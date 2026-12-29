@@ -29,7 +29,7 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         // Provider identity and connection layer.
         "Microsoft.EntityFrameworkCore.Storage.IDatabaseProvider",
         "Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator",
-        "EfTurso.Infrastructure.ITursoRelationalConnection",
+        typeof(ITursoRelationalConnection).FullName!,
         "Microsoft.EntityFrameworkCore.Sqlite.Storage.Internal.ISqliteRelationalConnection",
         // Turso replacements of Sqlite services (migration lock over Hrana, decimal rewriting).
         "Microsoft.EntityFrameworkCore.Migrations.IHistoryRepository",

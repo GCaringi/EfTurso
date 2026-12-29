@@ -2,7 +2,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Update.Internal;
+#else
 namespace EfTurso.Update.Internal;
+#endif
 
 /// <summary>
 /// Creates the batches of <c>SaveChanges</c>. The Sqlite provider puts one row in each, which is right for a local file

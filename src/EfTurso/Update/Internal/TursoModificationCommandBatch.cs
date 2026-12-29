@@ -1,9 +1,12 @@
-using EfTurso.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Update.Internal;
+#else
 namespace EfTurso.Update.Internal;
+#endif
 
 /// <summary>
 /// Several modification commands of <c>SaveChanges</c> in one request (#143). The base class builds one SQL text and
