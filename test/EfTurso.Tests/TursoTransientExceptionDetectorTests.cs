@@ -1,5 +1,5 @@
 using System.Net.Sockets;
-using EfTurso.Data;
+using EfTurso.Client;
 using EfTurso.Storage.Internal;
 
 namespace EfTurso.Tests;

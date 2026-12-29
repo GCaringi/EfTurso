@@ -64,14 +64,14 @@ jobs:
         run: dotnet build EfTurso.slnx --no-restore -c Release
 
       - name: Unit tests (no cloud credentials — cloud-gated tests skip)
-        run: dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
+        run: dotnet test test/EfTurso.Client.Tests/EfTurso.Client.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
       - name: EF Core provider unit tests (retry strategy, no cloud)
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
-      - name: Pack and check that EfTurso depends on its exact version of EfTurso.Data
+      - name: Pack and check that EfTurso depends on its exact version of EfTurso.Client
         run: |
-          dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -o artifacts
+          dotnet pack src/EfTurso.Client/EfTurso.Client.csproj -c Release --no-build -o artifacts
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 
@@ -129,7 +129,7 @@ jobs:
       # CloudCrudTests and the conformance tests wipe each other's tables ("no such table", #55).
       - name: Unit, provider and conformance tests against sqld
         run: |
-          for project in EfTurso.Data.Tests EfTurso.Tests EfTurso.FunctionalTests; do
+          for project in EfTurso.Client.Tests EfTurso.Tests EfTurso.FunctionalTests; do
             dotnet test test/$project --no-build -c Release $HANG_ARGS --logger "trx;LogFilePrefix=$project" --results-directory TestResults || failed=1
           done
           exit ${failed:-0}
@@ -141,7 +141,7 @@ jobs:
           name: test-results-sqld
           path: TestResults/
 
-  # EfTurso.Data declares itself compatible with trimming and NativeAOT (#154). The analyzers check it at
+  # EfTurso.Client declares itself compatible with trimming and NativeAOT (#154). The analyzers check it at
   # build time; this job publishes a real native executable (any warning fails it) and runs it.
   aot-smoke:
     name: NativeAOT smoke test

@@ -34,7 +34,7 @@ $ErrorActionPreference = "Continue"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projects = @(
-    "test\EfTurso.Data.Tests\EfTurso.Data.Tests.csproj",
+    "test\EfTurso.Client.Tests\EfTurso.Client.Tests.csproj",
     "test\EfTurso.Tests\EfTurso.Tests.csproj",
     "test\EfTurso.FunctionalTests\EfTurso.FunctionalTests.csproj"
 ) | ForEach-Object { Join-Path $repoRoot $_ }

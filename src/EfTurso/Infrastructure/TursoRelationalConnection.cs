@@ -1,6 +1,6 @@
 using System.Data;
 using System.Data.Common;
-using EfTurso.Data;
+using EfTurso.Client;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 

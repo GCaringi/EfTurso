@@ -1,5 +1,5 @@
 using System.Data.Common;
-using EfTurso.Data;
+using EfTurso.Client;
 
 namespace EfTurso.Infrastructure;
 

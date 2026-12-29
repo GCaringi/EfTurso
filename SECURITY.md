@@ -14,7 +14,7 @@ If that option is not available to you, contact the maintainer, [@GCaringi](http
 
 Please include:
 
-- the version of `EfTurso` and `EfTurso.Data`, the .NET and EF Core versions;
+- the version of `EfTurso` and `EfTurso.Client`, the .NET and EF Core versions;
 - what the problem is and what an attacker could do with it;
 - the smallest steps or code that reproduce it, and any logs (with tokens and database URLs removed).
 
