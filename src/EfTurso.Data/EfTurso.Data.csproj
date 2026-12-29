@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>ADO.NET provider for local SQLite files, without a server, and for Turso/libSQL servers through EfTurso.Client.</Description>
+    <PackageTags>turso;libsql;entity-framework-core;ado.net;database</PackageTags>
+    <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Trimming and NativeAOT: turns on their analyzers, and src/Directory.Build.props makes any warning an error. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\icon_final_512.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EfTurso.Data.Tests" />
+    <InternalsVisibleTo Include="EfTurso" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Only the native library of SQLite: the code that calls it is SqliteClient. The same package and version that
+      EfTurso references, see the comment there.
+    -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EfTurso.Client\EfTurso.Client.csproj" />
+  </ItemGroup>
+
+  <!-- The exact version of EfTurso.Client, for the reason given in EfTurso.csproj. -->
+  <Target Name="PinEfTursoClientVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'EfTurso.Client'">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+
+</Project>

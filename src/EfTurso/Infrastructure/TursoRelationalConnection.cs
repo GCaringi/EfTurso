@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using EfTurso.Client;
+using EfTurso.Data;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -13,7 +14,7 @@ namespace EfTurso.Infrastructure;
 /// hand-rolling <see cref="IRelationalConnection"/> (command management, transactions,
 /// connection lifecycle, ambient transactions), we inherit all of that from
 /// <see cref="RelationalConnection"/> and only override <see cref="CreateDbConnection"/> to
-/// return a <see cref="TursoConnection"/> (Hrana protocol over HTTP).
+/// return a <see cref="TursoConnection"/> (Hrana protocol over HTTP, or a local SQLite file).
 /// </summary>
 public class TursoRelationalConnection : RelationalConnection, ITursoRelationalConnection
 {
@@ -111,7 +112,7 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
         var factory = RelationalOptionsExtension.Extract(Dependencies.ContextOptions) is TursoOptionsExtension { HttpClientFactory: { } create }
             ? create
             : null;
-        var connection = new TursoConnection(GetValidatedConnectionString());
+        var connection = new TursoConnection(GetValidatedConnectionString(), SqliteEngine.Instance);
         if (factory is not null)
         {
             connection.HttpClient = factory();

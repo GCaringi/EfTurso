@@ -7,7 +7,8 @@ namespace EfTurso.FunctionalTests;
 
 /// <summary>
 /// <c>Regex.IsMatch</c> in a query (#247). The Sqlite provider writes it with the <c>REGEXP</c> operator, and the function
-/// behind it is up to the server: Turso Cloud has one (PCRE2), sqld has none.
+/// behind it is up to the server: Turso Cloud has one (PCRE2), sqld has none, and EfTurso.Data adds
+/// the one of .NET to a local file.
 /// </summary>
 [Collection("Cloud")]
 [Trait("Category", "CloudSmoke")]
@@ -31,7 +32,7 @@ public class TursoRegexTests
     }
 
     [TursoFact]
-    public async Task It_runs_on_Turso_Cloud_and_sqld_refuses_it()
+    public async Task It_runs_on_Turso_Cloud_and_on_a_file_and_sqld_refuses_it()
     {
         await using var context = new WordContext();
         await context.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS regex_words");
@@ -41,7 +42,7 @@ public class TursoRegexTests
             await context.Database.ExecuteSqlRawAsync("INSERT INTO regex_words VALUES (1, 'Apple'), (2, 'Banana')");
 
             var query = context.Words.Where(w => Regex.IsMatch(w.Text, "^A")).Select(w => w.Id);
-            if (TursoTestTarget.IsCloud)
+            if (TursoTestTarget.IsCloud || TursoTestTarget.IsSqlite)
             {
                 Assert.Equal([1], await query.ToListAsync());
                 Assert.Equal([true, false], await context.Words.OrderBy(w => w.Id).Select(w => Regex.IsMatch(w.Text, "^A")).ToListAsync());

@@ -1,9 +1,10 @@
 using System.Data;
 using System.Data.Common;
 using EfTurso.Client;
+using EfTurso.Data;
 
-// Runs the main paths of EfTurso.Client as a NativeAOT executable (#154). Exit code 0 when everything works.
-// The server is a local sqld: TURSO_LOCAL_URL, or http://localhost:8080.
+// Runs the main paths of EfTurso.Data and EfTurso.Client as a NativeAOT executable (#154). Exit code 0 when everything works.
+// EfTurso.Data opens a file; for EfTurso.Client the server is a local sqld: TURSO_LOCAL_URL, or http://localhost:8080.
 
 // Set by the host of a normal .NET program. RuntimeFeature.IsDynamicCodeSupported is no help here: PublishAot makes it
 // false for "dotnet run" too.
@@ -12,6 +13,9 @@ if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not null)
     Console.Error.WriteLine("This is not a NativeAOT build: publish the project and run the published executable.");
     return 2;
 }
+
+await CheckFileAsync();
+Console.WriteLine("EfTurso.Data works as a NativeAOT executable.");
 
 var url = Environment.GetEnvironmentVariable("TURSO_LOCAL_URL") ?? "http://localhost:8080";
 DbProviderFactories.RegisterFactory("EfTurso.Client", TursoFactory.Instance);
@@ -112,6 +116,38 @@ finally
 
 Console.WriteLine("EfTurso.Client works as a NativeAOT executable.");
 return 0;
+
+// The native library, and the functions that SQLite calls back.
+static async Task CheckFileAsync()
+{
+    var folder = Directory.CreateTempSubdirectory("efturso-aot-");
+    try
+    {
+        await using var source = new TursoSqliteDataSource($"Data Source={Path.Combine(folder.FullName, "app.db")}");
+        await using var file = await source.OpenConnectionAsync();
+        await using var command = file.CreateCommand();
+        command.CommandText = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Apple'), (2, 'Banana')";
+        Check("script on a file", -1, await command.ExecuteNonQueryAsync());
+        command.CommandText = "SELECT name FROM t WHERE name REGEXP @pattern";
+        Add(command, "@pattern", "^A");
+        Check("REGEXP on a file", "Apple", await command.ExecuteScalarAsync());
+        command.Parameters.Clear();
+        command.CommandText = "INSERT INTO t VALUES (1, 'again')";
+        try
+        {
+            await command.ExecuteNonQueryAsync();
+            throw new InvalidOperationException("A duplicate key was accepted.");
+        }
+        catch (TursoException ex)
+        {
+            Check("error code of a file", "SQLITE_CONSTRAINT", ex.SqliteCode);
+        }
+    }
+    finally
+    {
+        folder.Delete(recursive: true);
+    }
+}
 
 async Task ExecuteAsync(string sql)
 {

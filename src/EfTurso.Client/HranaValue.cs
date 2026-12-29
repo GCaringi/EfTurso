@@ -9,7 +9,7 @@ namespace EfTurso.Client;
 /// </summary>
 internal readonly struct HranaValue
 {
-    private enum Kind : byte
+    internal enum Kind : byte
     {
         Null,
         Integer,
@@ -28,6 +28,17 @@ internal readonly struct HranaValue
         _bits = bits;
         _reference = reference;
     }
+
+    // For an engine inside the process, which binds the value instead of writing it as JSON.
+    internal Kind Type => _kind;
+
+    internal long AsInteger => _bits;
+
+    internal double AsFloat => BitConverter.Int64BitsToDouble(_bits);
+
+    internal string AsText => (string)_reference!;
+
+    internal byte[] AsBlob => (byte[])_reference!;
 
     public static HranaValue Null => default;
 
