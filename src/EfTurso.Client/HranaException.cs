@@ -83,13 +83,6 @@ public sealed class HranaException : TursoException
     /// </summary>
     internal bool TransactionRolledBack { get; init; }
 
-    /// <summary>
-    /// The server refused a statement of a transaction, or its <c>BEGIN IMMEDIATE</c>, because of another connection that
-    /// writes (#245). The statement did not run and the transaction can be rolled back, so running the whole transaction
-    /// again is safe. Set by the client, which knows that the transaction is still open.
-    /// </summary>
-    internal bool TransactionBusy { get; init; }
-
     /// <summary>The answer to a query read with <c>Streaming=true</c> ended before the last row (#145).</summary>
     internal bool Interrupted { get; init; }
 
@@ -102,5 +95,5 @@ public sealed class HranaException : TursoException
     /// (<see cref="HranaCode"/>), authentication errors and malformed requests are permanent.
     /// </summary>
     public override bool IsTransient
-        => TransactionRolledBack || TransactionBusy || Interrupted || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
+        => base.IsTransient || TransactionRolledBack || Interrupted || StatusCode is 408 or 425 or 429 or (>= 500 and <= 599);
 }

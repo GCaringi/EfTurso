@@ -22,7 +22,7 @@ public class TursoStringTranslationsTest : StringTranslationsRelationalTestBase<
     public override Task Join_non_aggregate()
         => AssertTranslationFailed(base.Join_non_aggregate);
 
-    // Turso Cloud has a REGEXP function, sqld has none (#247).
+    // Turso Cloud has a REGEXP function, sqld has none (#247), and EfTurso.Data adds one to a local file (#271).
     public override Task Regex_IsMatch()
         => AssertRegexp(base.Regex_IsMatch);
 
@@ -31,7 +31,7 @@ public class TursoStringTranslationsTest : StringTranslationsRelationalTestBase<
 
     private static async Task AssertRegexp(Func<Task> test)
     {
-        if (TursoTestTarget.IsCloud)
+        if (TursoTestTarget.IsCloud || TursoTestTarget.IsSqlite)
         {
             await test();
             return;

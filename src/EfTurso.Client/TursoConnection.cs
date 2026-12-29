@@ -6,14 +6,15 @@ using System.Globalization;
 namespace EfTurso.Client;
 
 /// <summary>
-/// ADO.NET connection for Turso/libSQL via the Hrana protocol.
+/// ADO.NET connection to a Turso/libSQL server, with the Hrana protocol. The <c>TursoSqliteDataSource</c> of the package
+/// EfTurso.Data, and <c>UseTurso</c>, create one that opens a local SQLite file too.
 /// </summary>
 public sealed class TursoConnection : DbConnection
 {
     private string? _connectionString;
     private TursoConnectionStringBuilder? _parsed;
     private ConnectionState _state = ConnectionState.Closed;
-    private HranaHttpClient? _client;
+    private ITursoClient? _client;
     private string? _serverVersion;
     private System.Net.Http.HttpClient? _httpClient;
 
@@ -35,6 +36,15 @@ public sealed class TursoConnection : DbConnection
         _connectionString = connectionString;
         HttpClient = httpClient;
     }
+
+    internal TursoConnection(string? connectionString, LocalEngine engine)
+    {
+        _connectionString = connectionString;
+        Engine = engine;
+    }
+
+    /// <summary>What opens a local file; <see langword="null"/> for a connection that can only reach a server.</summary>
+    internal LocalEngine? Engine { get; set; }
 
     /// <summary>
     /// An <see cref="System.Net.Http.HttpClient"/> the application owns (for example from <c>IHttpClientFactory</c>
@@ -82,12 +92,15 @@ public sealed class TursoConnection : DbConnection
     public override string Database => TryParse()?.Database ?? string.Empty;
 
     /// <summary>
-    /// The host of the <c>Server</c> value only (e.g. <c>my-db-org.turso.io</c>). EF Core and
+    /// The path of a local file, or the host of the <c>Server</c> value only (e.g. <c>my-db-org.turso.io</c>). EF Core and
     /// diagnostics write this property to their logs, so it must never expose the auth token or any
     /// other part of the connection string.
     /// </summary>
     public override string DataSource
-        => Uri.TryCreate(TryParse()?.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+        => LocalPath ?? (Uri.TryCreate(TryParse()?.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty);
+
+    /// <summary>The path of a local file or <c>:memory:</c>; <see langword="null"/> for a server.</summary>
+    internal string? LocalPath => TryParse()?.DataSource is { Length: > 0 } path ? path : null;
 
     /// <summary>The connection string parsed once and cached until <see cref="ConnectionString"/> changes.</summary>
     private TursoConnectionStringBuilder Parsed
@@ -140,10 +153,10 @@ public sealed class TursoConnection : DbConnection
     internal TursoTransaction? CurrentTransaction { get; set; }
 
     /// <summary>
-    /// The underlying Hrana client of an open connection. Throws <see cref="InvalidOperationException"/> when the
+    /// The underlying client of an open connection. Throws <see cref="InvalidOperationException"/> when the
     /// connection is not open, so callers get a non-nullable client without a <c>!</c>.
     /// </summary>
-    internal HranaHttpClient GetOpenClient()
+    internal ITursoClient GetOpenClient()
     {
         EnsureOpen();
         return _client!;
@@ -218,13 +231,15 @@ public sealed class TursoConnection : DbConnection
     }
 
     /// <summary>
-    /// Prepares the connection. <b>It does not contact the server</b>: the Hrana protocol is plain HTTP requests, so a
+    /// Prepares the connection. A local file is opened, and created if it does not exist. <b>A server is not contacted</b>: the Hrana protocol is plain HTTP requests, so a
     /// wrong URL, a bad token or a network failure only show up when the first command runs (as a
     /// <see cref="HranaException" /> or <see cref="HttpRequestException" />). Only the connection string is
     /// validated here. To check reachability and credentials up front, run a cheap command such as
     /// <c>SELECT 1</c> or read <see cref="ServerVersion" />.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The connection string has no <c>Server</c> value.</exception>
+    /// <exception cref="InvalidOperationException">The connection string has neither a <c>Server</c> nor a <c>Data Source</c>
+    /// value, or it names a local file and this connection can only reach a server.</exception>
+    /// <exception cref="TursoException">The local file cannot be opened.</exception>
     public override void Open()
     {
         if (_state == ConnectionState.Open)
@@ -233,12 +248,18 @@ public sealed class TursoConnection : DbConnection
         }
 
         var builder = Parsed;
+        if (LocalPath is { } path)
+        {
+            OpenLocal(builder, path);
+            return;
+        }
+
         var streaming = builder.Streaming;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
         {
             throw new InvalidOperationException(
-                "The connection string must contain a 'Server' value (e.g. Server=https://<db>-<org>.turso.io).");
+                "The connection string must contain a 'Server' value (e.g. Server=https://<db>-<org>.turso.io), or a 'Data Source' value for a local file.");
         }
 
         _client = _httpClient is { } provided
@@ -250,6 +271,21 @@ public sealed class TursoConnection : DbConnection
                 builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
                 builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
         Streaming = streaming;
+        SetState(ConnectionState.Open);
+    }
+
+    private void OpenLocal(TursoConnectionStringBuilder builder, string path)
+    {
+        if (!string.IsNullOrEmpty(builder.Token))
+        {
+            throw new ArgumentException(
+                "The connection string has a local file and a token. For a server write 'Server' with its whole address, for a local file remove the token.");
+        }
+
+        var engine = Engine ?? throw new InvalidOperationException(
+            "This connection can only reach a server. To open a local file create it with TursoSqliteDataSource, of the package EfTurso.Data.");
+        _client = engine.Open(path);
+        Streaming = false; // it is about the answers of a server
         SetState(ConnectionState.Open);
     }
 
@@ -325,8 +361,8 @@ public sealed class TursoConnection : DbConnection
     /// <c>SQLITE_BUSY</c> if another connection has written since its first read. This one cannot fail that way, but the
     /// other writers wait until it ends, so keep it short. It costs one request more.
     /// </summary>
-    /// <exception cref="HranaException">
-    /// The server refused it, for example with <c>SQLITE_BUSY</c>, because another connection holds the lock.
+    /// <exception cref="TursoException">
+    /// The database refused it, for example with <c>SQLITE_BUSY</c>, because another connection holds the lock.
     /// No transaction is open then.
     /// </exception>
     public TursoTransaction BeginImmediateTransaction()

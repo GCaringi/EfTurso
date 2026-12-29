@@ -4,7 +4,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <!--
-    Build-time quality rules for the two shipped packages only (src/). Test projects stay out on
+    Build-time quality rules for the shipped packages only (src/). Test projects stay out on
     purpose: their warnings come from the EF Core specification tests, not from our code.
   -->
   <PropertyGroup>

@@ -22,7 +22,7 @@ namespace EfTurso.Client;
 /// There is no fallback to <c>/v2/pipeline</c> for a server without version 3 (#161): the check that a transaction is
 /// still open (#149) exists only in version 3, and a transaction must not lose it depending on the server.
 /// </summary>
-internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
+internal sealed class HranaHttpClient : ITursoClient
 {
     // One HttpClient per server (and connection lifetime), shared by every connection to it. The token is NOT part of
     // the key: it is set on each request, so rotating tokens neither grows this dictionary nor keeps old secrets in
@@ -104,7 +104,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// A transaction is starting: keeps the stream open across requests and puts the <c>BEGIN</c> in front of the next
     /// request instead of sending it now. See <see cref="EndTransactionStream"/>.
     /// </summary>
-    internal void BeginTransactionStream()
+    public void BeginTransactionStream()
     {
         _keepStreamOpen = true;
         _beginPending = true;
@@ -158,10 +158,10 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// Whether the <c>BEGIN</c> of the current transaction has not been sent yet, because no statement has run in it.
     /// Committing, rolling back or abandoning such a transaction needs no request.
     /// </summary>
-    internal bool BeginPending => _beginPending;
+    public bool BeginPending => _beginPending;
 
     /// <summary>The transaction is over (committed, rolled back or abandoned): requests close their stream again.</summary>
-    internal void EndTransactionStream()
+    public void EndTransactionStream()
     {
         _keepStreamOpen = false;
         _beginPending = false;
@@ -1566,7 +1566,7 @@ internal sealed class HranaHttpClient : IDisposable, IAsyncDisposable
     /// baton on a retry could otherwise fail instead of recovering.
     /// Waits for a request in flight: its response would otherwise bring back the baton cleared here.
     /// </summary>
-    internal void ResetStream()
+    public void ResetStream()
     {
         _streamLock.Wait();
         try

@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Description>Entity Framework Core 11 provider for Turso/libSQL. Leverages the Hrana protocol via EfTurso.Client and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
+    <Description>Entity Framework Core 11 provider for Turso/libSQL servers and for local SQLite files. Uses the ADO.NET layer of EfTurso.Data and inherits LINQ translation from Microsoft.EntityFrameworkCore.Sqlite.</Description>
     <PackageTags>turso;libsql;entity-framework-core;ef-core;database;orm</PackageTags>
     <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\EfTurso.Client\EfTurso.Client.csproj" />
+    <ProjectReference Include="..\EfTurso.Data\EfTurso.Data.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,15 +41,15 @@
   </ItemGroup>
 
   <!--
-    The package depends on the exact version of EfTurso.Client it was built with: it uses internal members of it, which
-    can change in any version, and the two packages are always published together (#170). `dotnet pack` writes the
+    The package depends on the exact version of EfTurso.Data it was built with, and that one on the exact version of
+    EfTurso.Client: they use internal members, which can change in any version, and the packages are always published together (#170). `dotnet pack` writes the
     version of a ProjectReference as an open-ended minimum and has no setting for a range, so the version is rewritten
     between the NuGet target that collects it and the one that writes the nuspec. That target is private to NuGet: if
     an SDK renames it, this one silently stops running, and .github/scripts/check-package-dependency.sh fails in CI.
   -->
-  <Target Name="PinEfTursoClientVersion" AfterTargets="_GetProjectReferenceVersions">
+  <Target Name="PinEfTursoDataVersion" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>
-      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'EfTurso.Client'">
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'EfTurso.Data'">
         <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
       </_ProjectReferencesWithVersions>
     </ItemGroup>

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using EfTurso.Client;
+using EfTurso.Data;
 
 namespace EfTurso.Infrastructure;
 
@@ -12,10 +13,13 @@ internal static class TursoConnectionGuard
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        if (connection is not TursoConnection)
+        if (connection is not TursoConnection turso)
         {
             throw new NotSupportedException(
                 $"UseTurso(DbConnection) requires an {typeof(TursoConnection).FullName}, but a {connection.GetType().Name} was provided.");
         }
+
+        // One that the application created with its constructor can only reach a server.
+        turso.Engine ??= SqliteEngine.Instance;
     }
 }

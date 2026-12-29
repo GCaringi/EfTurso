@@ -25,7 +25,8 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 ## Why this provider
 
 - **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
-- **Light.** The connection uses no native library: everything goes over HTTPS to your Turso database.
+- **Light.** The connection to a server uses no native library: everything goes over HTTPS to your Turso database.
+- **Local files too.** `UseTurso("Data Source=app.db")` opens a SQLite file without a server, for development and tests ([Local SQLite files](#local-sqlite-files)).
 - **Built on the Sqlite provider.** LINQ translation, type mapping and migration SQL come from the EF Core Sqlite provider. EfTurso adds the connection over HTTP and adapts what a remote database needs, such as batching, the migration lock and the functions the server does not have.
 
 ## Contents
@@ -58,7 +59,7 @@ turso db show my-database --url          # https://my-database-<organization>.tu
 turso db tokens create my-database       # the auth token
 ```
 
-To try the provider without an account, any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/stable-net11/CONTRIBUTING.md).
+To try the provider without an account or a server, use a [local file](#local-sqlite-files). Any `libsql-server` (`sqld`) that supports Hrana 3 works too: `http://localhost:8080` is accepted without a token (plain `http` is only allowed for loopback hosts). The repository has a ready `docker-compose.yml`, see [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/stable-net11/CONTRIBUTING.md).
 
 ## Quick Start
 
@@ -163,7 +164,32 @@ Settings and behavior you will want to know about once the first program runs.
 
 ### Connection string
 
-The connection string accepts `Server` (or `Data Source`), `Token` (or `AuthToken`) and `Database`. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)), and `Streaming` (see [Reading large results](#reading-large-results)).
+The connection string accepts `Server`, `Token` (or `AuthToken`) and `Database`. `Data Source` names a [local file](#local-sqlite-files) instead of a server; the address of a server is accepted there too. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)), and `Streaming` (see [Reading large results](#reading-large-results)).
+
+### Local SQLite files
+
+`Data Source` with a path opens a SQLite file inside the application, without a server, a token or a quota: for development, for tests, or for an application that keeps its data on the device. LINQ, `SaveChanges`, migrations and errors go through the same code as with a server.
+
+```csharp
+options.UseTurso("Data Source=app.db");
+```
+
+With ADO.NET alone use the package `EfTurso.Data`:
+
+```csharp
+await using var source = new TursoSqliteDataSource("Data Source=app.db");
+await using var connection = await source.OpenConnectionAsync();
+```
+
+- The file is created if it does not exist, but not its folder. `EnsureCreated`, `EnsureDeleted`, `Migrate` and `dotnet ef dbcontext scaffold` work on it. A relative path starts from the current directory of the process.
+- `Data Source=:memory:` is a database that lives as long as its connection. EF Core closes the connection after each operation, so give `UseTurso` a connection that you keep open: `new TursoSqliteDataSource("Data Source=:memory:").CreateConnection()`, then `Open()`.
+- A new file uses the WAL mode, in which readers and the writer do not wait for each other; the mode of an existing file is not changed. Foreign keys are enforced, as on a server.
+- One connection writes at a time. The others wait up to 5 seconds, or up to the command timeout if it is shorter, and then fail with `SQLITE_BUSY`, which `EnableRetryOnFailure` retries.
+- Errors are a `TursoException`, with the same codes in `SqliteCode`. `HranaException` is only for a server: catch `TursoException` in code that uses both.
+- SQLite works on the thread that calls it, so the asynchronous methods complete before they return, also when they wait for another writer.
+- `Regex.IsMatch` runs with the regular expressions of .NET. Turso Cloud uses PCRE2, which differs in a few details ([compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md#querying)).
+- The engine is plain SQLite. What libSQL adds, such as its vector functions, needs a server. A file has no connection pool: every `Open` opens it again.
+- `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
 
 ### Starting from an existing database
 
@@ -187,7 +213,7 @@ dotnet ef dbcontext scaffold Name=ConnectionStrings:Turso EfTurso --output-dir M
 - **`--connection`** of `database update`, `migrations remove` and `database drop` takes a Turso connection string. The commands do not print the token, except with `--verbose`, which shows the whole command line: do not use the two together in a CI log.
 - **`dotnet ef database update <name> --add`** creates a migration and applies it in one step, but in EF Core 11.0.1 use it **only for the first migration** of a project. From the second one on it generates a migration that creates every table again, and applying it fails with `table "..." already exists`. It is a bug of EF Core ([dotnet/efcore#40200](https://github.com/dotnet/efcore/issues/40200)) and happens with its Sqlite provider too. The database is not changed. To recover, run `dotnet ef migrations remove --offline`, then `dotnet ef migrations add <name>` and `dotnet ef database update`.
 - **`dotnet ef migrations remove --offline`** does not contact the server, so it does not check whether the migration has been applied.
-- **`dotnet ef database drop`** is refused: delete a Turso Cloud database from the dashboard or the CLI.
+- **`dotnet ef database drop`** deletes a local file, and is refused for a server: delete a Turso Cloud database from the dashboard or the CLI.
 - **Coming from EF Core 10**, the migrations you have keep working on the same database. The model snapshot gets the new format, with the ID of the last migration, when you add the next one.
 - `Database.Migrate()` throws `InvalidOperationException` when the project has no migrations.
 
@@ -395,15 +421,15 @@ A transaction takes the write lock at its **first write**, so many of them can r
 - `ExecuteReader(CommandBehavior.SchemaOnly)` does **not run** the statement: the server only parses it, and the reader has the columns and no rows. A `TursoBatch` refuses it with a `NotSupportedException`. `GetColumnSchema`, `GetSchemaTable` and `DataTable.Load` work too. The server does not say which table a column comes from, so keys and nullability are unknown and `CommandBehavior.KeyInfo` has no effect. A column whose values have different types is described as `object`.
 - Parameters are bound **by name**: `:name`, `@name` or `$name` in the SQL, and the `ParameterName` may carry one of those prefixes (only one is removed). A parameter without a name (a positional `?`) throws an `InvalidOperationException` before anything is sent, and `TursoCommand.Connection` only accepts a `TursoConnection`.
 - `System.Half` values can be parameters and are read with `GetFieldValue<Half>`. They are stored as `REAL`, like `float`. For entity properties see the [types table](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md#types).
-- `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Client", TursoFactory.Instance);`
+- `TursoFactory.Instance` is the `DbProviderFactory`. Its connections reach a server; for a local file use `TursoSqliteDataSource`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Client", TursoFactory.Instance);`
 
 #### Trimming and NativeAOT
 
-`EfTurso.Client` can be used in applications published with `PublishTrimmed` or `PublishAot`: the package declares it, the build checks it, and the CI runs a native executable against `sqld`. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
+`EfTurso.Client` and `EfTurso.Data` can be used in applications published with `PublishTrimmed` or `PublishAot`: the packages declare it, the build checks it, and the CI runs a native executable against `sqld` and on a file. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
 
 ### Checking the database
 
-`Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet.
+`Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet. With a [local file](#local-sqlite-files) `CanConnect()` is `false` until the file exists, `EnsureCreated` creates it and `EnsureDeleted` deletes it.
 
 ### Decimal precision
 
@@ -415,15 +441,15 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 - .NET 11
 - Entity Framework Core 11 (`11.0.x`). This is the only EF Core major version supported by the `11.x` packages; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[11.0.1, 11.1.0)`.
-- `EfTurso` and `EfTurso.Client` at the same version. Installing `EfTurso` brings the right `EfTurso.Client`; if your project also references `EfTurso.Client` directly, update the two together. NuGet refuses an older `EfTurso.Client` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
-- Coming from `11.0.1-beta` or earlier: `EfTurso.Client` replaces `EfTurso.Data`. Remove the reference to `EfTurso.Data` if your project has one, and replace `using EfTurso.Data;` with `using EfTurso.Client;`. Code that only calls `UseTurso` does not change.
-- A [Turso Cloud](https://turso.tech) database and its auth token
+- `EfTurso`, `EfTurso.Data` and `EfTurso.Client` at the same version. Installing `EfTurso` brings the right version of the other two; if your project also references one of them directly, update them together. NuGet refuses an older one (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
+- Coming from `11.0.1-beta` or earlier: what was in `EfTurso.Data` is now in `EfTurso.Client`, and `EfTurso.Data` is the package for [local files](#local-sqlite-files). Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to `EfTurso.Data` with `EfTurso.Client` if you only use a server. Code that only calls `UseTurso` does not change.
+- A [Turso Cloud](https://turso.tech) database and its auth token, or nothing for a [local file](#local-sqlite-files)
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
 > **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. Its base type is `TursoException`, the error of a database wherever it is, with the same code in `SqliteCode`. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
-> **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/stable-net11/CONTRIBUTING.md#running-the-tests).
+> **Tests:** the test suite runs against a local `sqld` container (no account needed) and on a local SQLite file on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/stable-net11/CONTRIBUTING.md#running-the-tests).
 
 ## Architecture
 
@@ -436,19 +462,22 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 | SQL generation & migrations | Inherited from Sqlite; own migration lock |
 | `SaveChanges` batching, retries, scaffolding | `EfTurso` |
 | Connection / protocol | `EfTurso.Client` (Hrana over HTTP) |
+| Local files | `EfTurso.Data` (SQLite inside the process) |
 | EF Core integration (`UseTurso`, options) | `EfTurso` |
 
 ## Project Structure
 
 ```text
 /src
-  EfTurso.Client/                      # ADO.NET layer (System.Data.Common)
+  EfTurso.Client/                      # ADO.NET layer (System.Data.Common), for servers
+  EfTurso.Data/                        # the same ADO.NET layer on local SQLite files
   EfTurso/          # EF Core provider
 /test
   EfTurso.Client.Tests/
+  EfTurso.Data.Tests/
   EfTurso.Tests/
   EfTurso.FunctionalTests/
-  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Client
+  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Data and EfTurso.Client
 ```
 
 ## Resources

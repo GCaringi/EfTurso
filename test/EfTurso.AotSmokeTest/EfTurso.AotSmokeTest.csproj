@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    A console application published with NativeAOT that uses EfTurso.Client against sqld (#154).
+    A console application published with NativeAOT that uses EfTurso.Data on a file and EfTurso.Client against sqld (#154).
     How to run it: CONTRIBUTING.md, "NativeAOT smoke test".
   -->
   <PropertyGroup>
@@ -17,9 +17,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\EfTurso.Client\EfTurso.Client.csproj" />
-    <!-- Analyze and compile the whole library, not only the members this program calls. -->
+    <ProjectReference Include="..\..\src\EfTurso.Data\EfTurso.Data.csproj" />
+    <!-- Analyze and compile the whole libraries, not only the members this program calls. -->
     <TrimmerRootAssembly Include="EfTurso.Client" />
+    <TrimmerRootAssembly Include="EfTurso.Data" />
   </ItemGroup>
 
 </Project>

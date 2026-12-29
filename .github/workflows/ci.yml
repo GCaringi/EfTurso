@@ -66,12 +66,16 @@ jobs:
       - name: Unit tests (no cloud credentials — cloud-gated tests skip)
         run: dotnet test test/EfTurso.Client.Tests/EfTurso.Client.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
+      - name: Local file tests (SQLite, no server)
+        run: dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
+
       - name: EF Core provider unit tests (retry strategy, no cloud)
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
-      - name: Pack and check that EfTurso depends on its exact version of EfTurso.Client
+      - name: Pack and check that the packages depend on the exact version of each other
         run: |
           dotnet pack src/EfTurso.Client/EfTurso.Client.csproj -c Release --no-build -o artifacts
+          dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -o artifacts
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 
@@ -141,7 +145,33 @@ jobs:
           name: test-results-sqld
           path: TestResults/
 
-  # EfTurso.Client declares itself compatible with trimming and NativeAOT (#154). The analyzers check it at
+  # The same conformance suite on a local SQLite file (#271). It needs no server.
+  test-sqlite-file:
+    name: Full suite (SQLite file)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TURSO_TEST_TARGET: sqlite
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Conformance tests on a file
+        run: dotnet test test/EfTurso.FunctionalTests -c Release $HANG_ARGS --logger "trx;LogFilePrefix=file" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-sqlite-file
+          path: TestResults/
+
+  # EfTurso.Client and EfTurso.Data declare themselves compatible with trimming and NativeAOT (#154). The analyzers check it at
   # build time; this job publishes a real native executable (any warning fails it) and runs it.
   aot-smoke:
     name: NativeAOT smoke test
@@ -164,7 +194,7 @@ jobs:
       - name: Publish as a native executable
         run: dotnet publish test/EfTurso.AotSmokeTest -c Release -o "$RUNNER_TEMP/aot"
 
-      - name: Run it against sqld
+      - name: Run it on a file and against sqld
         run: |
           curl -sf --retry 60 --retry-delay 1 --retry-all-errors http://localhost:8080/health
           "$RUNNER_TEMP/aot/EfTurso.AotSmokeTest"
@@ -174,7 +204,7 @@ jobs:
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld, aot-smoke]
+    needs: [changes, build-test, test-sqld, test-sqlite-file, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:

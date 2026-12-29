@@ -34,7 +34,8 @@ public static class TursoDbContextOptionsBuilderExtensions
     /// </summary>
     /// <param name="optionsBuilder">The builder being used to configure the context.</param>
     /// <param name="connectionString">
-    /// The Turso connection string (e.g. "Server=https://db-org.turso.io;Token=...").
+    /// <c>Server=https://db-org.turso.io;Token=...</c> for a server, or <c>Data Source=app.db</c> for a local SQLite file,
+    /// which <c>EnsureCreated</c> and <c>Migrate</c> create.
     /// </param>
     /// <param name="tursoOptionsAction">An optional action to allow additional Turso specific configuration.</param>
     /// <returns>The options builder so that further configuration can be chained.</returns>
@@ -98,7 +99,8 @@ public static class TursoDbContextOptionsBuilderExtensions
     /// </summary>
     /// <param name="optionsBuilder">The builder being used to configure the context.</param>
     /// <param name="connectionString">
-    /// The Turso connection string (e.g. "Server=https://db-org.turso.io;Token=...").
+    /// <c>Server=https://db-org.turso.io;Token=...</c> for a server, or <c>Data Source=app.db</c> for a local SQLite file,
+    /// which <c>EnsureCreated</c> and <c>Migrate</c> create.
     /// </param>
     /// <param name="tursoOptionsAction">An optional action to allow additional Turso specific configuration.</param>
     /// <returns>The options builder so that further configuration can be chained.</returns>
