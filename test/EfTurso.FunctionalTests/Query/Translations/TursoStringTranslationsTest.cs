@@ -1,4 +1,4 @@
-using EfTurso.Data;
+using EfTurso.Client;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.TestInfrastructure;
 

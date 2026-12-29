@@ -1,6 +1,6 @@
 #pragma warning disable EF1001 // the design-time services of the provider are internal API
 
-using EfTurso.Data;
+using EfTurso.Client;
 using EfTurso.Design.Internal;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.TestInfrastructure;

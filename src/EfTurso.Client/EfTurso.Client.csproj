@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>ADO.NET client for Turso/libSQL servers (Hrana protocol over HTTP), without dependencies. Lower-level data access layer for EfTurso.</Description>
+    <PackageTags>turso;libsql;entity-framework-core;ado.net;database</PackageTags>
+    <!-- Authors / RepositoryUrl / PackageLicenseExpression / Version come from Directory.Build.props -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Trimming and NativeAOT: turns on their analyzers, and src/Directory.Build.props makes any warning an error. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\icon_final_512.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EfTurso.Client.Tests" />
+    <InternalsVisibleTo Include="EfTurso" />
+    <InternalsVisibleTo Include="EfTurso.FunctionalTests" />
+  </ItemGroup>
+
+</Project>

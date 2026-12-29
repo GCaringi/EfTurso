@@ -1,5 +1,5 @@
 using System.Net.Sockets;
-using EfTurso.Data;
+using EfTurso.Client;
 
 namespace EfTurso.Storage.Internal;
 
@@ -38,7 +38,7 @@ public static class TursoTransientExceptionDetector
             TimeoutException => true,
 
             // HTTP-level failures with specific statuses, and a transaction the server rolled back for inactivity or refused because of another writer.
-            HranaException hranaException => hranaException.IsTransient,
+            TursoException tursoException => tursoException.IsTransient,
 
             // Anything else is permanent.
             _ => false,

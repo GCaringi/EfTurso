@@ -123,7 +123,7 @@ context.Samples.Where(s => s.Value == EF.Parameter(0.1f))  // right
 
 This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half` properties only exist in 11). [dotnet/efcore#39758](https://github.com/dotnet/efcore/issues/39758) reports the same difference for JSON columns.
 
-## ADO.NET (`EfTurso.Data`)
+## ADO.NET (`EfTurso.Client`)
 
 | Area | Status | Notes |
 | --- | --- | --- |

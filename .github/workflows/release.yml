@@ -52,12 +52,12 @@ jobs:
 
       - name: Unit tests (no cloud credentials, cloud-gated tests skip)
         run: |
-          dotnet test test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj --no-build -c Release
+          dotnet test test/EfTurso.Client.Tests/EfTurso.Client.Tests.csproj --no-build -c Release
           dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release
 
       - name: Pack
         run: |
-          dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
+          dotnet pack src/EfTurso.Client/EfTurso.Client.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 

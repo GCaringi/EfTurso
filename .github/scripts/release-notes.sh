@@ -49,4 +49,4 @@ printf '%s\n' "$section" | sed '/./,$!d'
 
 printf '\n---\n\n'
 printf '**NuGet**: [EfTurso %s](https://www.nuget.org/packages/EfTurso/%s) · ' "$version" "$version"
-printf '[EfTurso.Data %s](https://www.nuget.org/packages/EfTurso.Data/%s)\n\n' "$version" "$version"
+printf '[EfTurso.Client %s](https://www.nuget.org/packages/EfTurso.Client/%s)\n\n' "$version" "$version"

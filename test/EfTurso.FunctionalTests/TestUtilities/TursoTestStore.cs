@@ -1,5 +1,5 @@
 using System.Data;
-using EfTurso.Data;
+using EfTurso.Client;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.TestUtilities;

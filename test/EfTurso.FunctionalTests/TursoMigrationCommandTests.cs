@@ -1,7 +1,7 @@
 #pragma warning disable EF1001 // the operations behind dotnet ef are internal API
 
 using System.Collections.Concurrent;
-using EfTurso.Data;
+using EfTurso.Client;
 using EfTurso.FunctionalTests.TestUtilities;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;

@@ -61,13 +61,13 @@ Microsoft.EntityFrameworkCore.Sqlite     (reused almost as-is: type mapping, SQL
 EfTurso                (replaces ONLY the connection/execution layer)
         │
         ▼
-EfTurso.Data                               (ADO.NET provider: TursoConnection /
+EfTurso.Client                            (ADO.NET provider: TursoConnection /
         │                                 TursoCommand / TursoDataReader / TursoTransaction)
         ▼
 HranaHttpClient  →  POST https://<db>-<org>.turso.io/v3/pipeline  →  Turso Cloud
 ```
 
-A few protocol details worth knowing before touching `EfTurso.Data`:
+A few protocol details worth knowing before touching `EfTurso.Client`:
 
 - Hrana's `/v3/pipeline` endpoint is stateful only within **a single HTTP call**: session
   state (e.g. `PRAGMA foreign_keys = OFF`) set in one call is **not** reliably visible in a
@@ -86,17 +86,17 @@ A few protocol details worth knowing before touching `EfTurso.Data`:
 - Values are wrapped with a type tag (64-bit integers travel as JSON strings to avoid
   precision loss), check the exact value-object shape before touching the encoder/decoder.
 
-If you're changing anything under `src/EfTurso.Data/HranaHttpClient.cs`, validate the
+If you're changing anything under `src/EfTurso.Client/HranaHttpClient.cs`, validate the
 behavior against Turso Cloud with `curl` first, then encode it, don't guess at the protocol.
 
 ## Repository layout
 
 ```text
 /src
-  EfTurso.Data/                        # ADO.NET layer (System.Data.Common)
+  EfTurso.Client/                      # ADO.NET layer (System.Data.Common)
   EfTurso/          # EF Core provider
 /test
-  EfTurso.Data.Tests/
+  EfTurso.Client.Tests/
   EfTurso.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
   EfTurso.Tests/
 ```
@@ -178,7 +178,7 @@ integration and conformance tests are *skipped* with a message telling you to st
 
 **The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
 
-**NativeAOT smoke test:** `EfTurso.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
+**NativeAOT smoke test:** `EfTurso.Client` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
 
 ```shell
 dotnet publish test/EfTurso.AotSmokeTest -c Release -o bin/aot
@@ -204,7 +204,7 @@ on pull requests. The full suite against the cloud is a manual run of the same w
 **A green local or CI run against `sqld` is necessary but not sufficient.** Turso Cloud sits behind
 an edge/proxy, and several protocol bugs (session state across HTTP calls, unpadded base64 BLOBs,
 stream generation mismatches) only showed up there. A Turso Cloud run is required before merging
-changes that touch the wire protocol (`src/EfTurso.Data`) and before tagging any alpha, beta or
+changes that touch the wire protocol (`src/EfTurso.Client`) and before tagging any alpha, beta or
 release; for a protocol change, run it yourself or ask a maintainer to.
 
 ## Submitting a change

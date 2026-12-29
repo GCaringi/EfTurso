@@ -1,4 +1,4 @@
-using EfTurso.Data;
+using EfTurso.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
@@ -102,7 +102,7 @@ public class TursoModificationCommandBatch : AffectedCountModificationCommandBat
     private IReadOnlyModificationCommand? FindFailedCommand(DbUpdateException exception)
     {
         if (ModificationCommands.Count < 2
-            || exception.InnerException is not HranaException { FailedStatement: var (index, count) }
+            || exception.InnerException is not TursoException { FailedStatement: var (index, count) }
             || count != _parts.Sum(p => p.Statements))
         {
             return null;
