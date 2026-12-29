@@ -25,6 +25,19 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Here and not in the files: EfTurso and EfTurso.Database compile the same files with different namespaces. -->
+    <Using Include="EfTurso.Client" />
+    <Using Include="EfTurso.Data.SqliteEngine" Alias="ProviderEngine" />
+    <Using Include="EfTurso.Infrastructure" />
+    <Using Include="EfTurso.Migrations.Internal" />
+    <Using Include="EfTurso.Query.Internal" />
+    <Using Include="EfTurso.Scaffolding.Internal" />
+    <Using Include="EfTurso.Storage" />
+    <Using Include="EfTurso.Storage.Internal" />
+    <Using Include="EfTurso.Update.Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\EfTurso.Data\EfTurso.Data.csproj" />
   </ItemGroup>
 

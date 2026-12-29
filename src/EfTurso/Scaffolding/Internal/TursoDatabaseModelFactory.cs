@@ -7,17 +7,20 @@
 
 using System.Data;
 using System.Data.Common;
-using EfTurso.Client;
-using EfTurso.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Scaffolding;
 using Microsoft.EntityFrameworkCore.Scaffolding.Metadata;
 using Microsoft.EntityFrameworkCore.Sqlite.Scaffolding.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Scaffolding.Internal;
+#else
 namespace EfTurso.Scaffolding.Internal;
+#endif
 
 /// <summary>
 /// Reads the schema of a Turso database for <c>dotnet ef dbcontext scaffold</c>.
@@ -36,10 +39,13 @@ public class TursoDatabaseModelFactory(
     // Tables that libSQL creates for its own features (vector indexes, WebAssembly functions).
     private const string LibSqlTablePrefix = "libsql_";
 
+    // Tables of Turso Database.
+    private const string TursoTablePrefix = "__turso_";
+
     /// <inheritdoc />
     public override DatabaseModel Create(string connectionString, DatabaseModelFactoryOptions options)
     {
-        using var connection = new TursoConnection(connectionString, SqliteEngine.Instance);
+        using var connection = new TursoConnection(connectionString, ProviderEngine.Instance);
         return Create(connection, options);
     }
 
@@ -85,11 +91,12 @@ public class TursoDatabaseModelFactory(
     {
         var selected = options.Tables.ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var command = connection.CreateCommand();
+        // Turso Database puts the expression in the name: only the number says that it is no column.
         command.CommandText =
             """
             SELECT DISTINCT m."tbl_name", m."name"
             FROM "sqlite_master" AS m, pragma_index_xinfo(m."name") AS x
-            WHERE m."type" = 'index' AND x."key" = 1 AND x."name" IS NULL
+            WHERE m."type" = 'index' AND x."key" = 1 AND (x."name" IS NULL OR x."cid" < 0)
             ORDER BY m."tbl_name", m."name"
             """;
         using var reader = command.ExecuteReader();
@@ -107,7 +114,10 @@ public class TursoDatabaseModelFactory(
 
     private static bool IsInternal(string table)
         => table.Equals(MigrationsLockTable, StringComparison.OrdinalIgnoreCase)
-            || table.StartsWith(LibSqlTablePrefix, StringComparison.OrdinalIgnoreCase);
+            // The Sqlite provider leaves it out by its exact name, which Turso Database writes in lower case.
+            || table.Equals(HistoryRepository.DefaultTableName, StringComparison.OrdinalIgnoreCase)
+            || table.StartsWith(LibSqlTablePrefix, StringComparison.OrdinalIgnoreCase)
+            || table.StartsWith(TursoTablePrefix, StringComparison.OrdinalIgnoreCase);
 
     // The name of the context comes from here. A Turso host is "database-organization.turso.io", possibly with the region
     // in the middle: its first label. The host of a local sqld says nothing about the database.

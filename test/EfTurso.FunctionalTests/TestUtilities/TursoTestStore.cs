@@ -1,5 +1,4 @@
 using System.Data;
-using EfTurso.Client;
 using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.TestUtilities;
@@ -230,12 +229,12 @@ public class TursoTestStore : RelationalTestStore
     /// </summary>
     public static async Task DropAllTablesAsync(string connectionString)
     {
-        await using var connection = new EfTurso.Data.TursoSqliteDataSource(connectionString).CreateConnection();
+        await using var connection = new TursoConnection(connectionString, ProviderEngine.Instance);
         await connection.OpenAsync();
 
         var schema = await connection.ExecuteBatchAsync(new List<HranaBatchStatement>
         {
-            new("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'", WantRows: true)
+            new("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND substr(name, 1, 8) <> '__turso_'", WantRows: true)
         });
 
         if (schema[0].IsError)

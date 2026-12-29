@@ -1,5 +1,3 @@
-using EfTurso.Infrastructure;
-
 namespace EfTurso.Tests;
 
 /// <summary>

@@ -1,7 +1,10 @@
 using System.Net.Sockets;
-using EfTurso.Client;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Storage.Internal;
+#else
 namespace EfTurso.Storage.Internal;
+#endif
 
 /// <summary>
 /// Classifies exceptions thrown by the Turso Hrana-over-HTTP layer as transient (safe to retry)

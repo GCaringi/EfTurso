@@ -1,6 +1,5 @@
 using System.Data;
 using System.Net;
-using EfTurso.Client;
 using Microsoft.EntityFrameworkCore;
 
 namespace EfTurso.Tests;

@@ -68,7 +68,13 @@ HranaHttpClient  →  POST https://<db>-<org>.turso.io/v3/pipeline  →  Turso C
 ```
 
 With `Data Source=app.db` the last step is `SqliteClient`, in `EfTurso.Data`, which calls the native SQLite library. Both
-implement `ITursoClient`, so everything above them is the same code.
+implement `ITursoClient`, so everything above them is the same code. With `UseTursoDatabase` it is `TursoDatabaseClient`, in
+`EfTurso.Database.Data`. The two local clients share `LocalClient`, in `EfTurso.Client`.
+
+**One provider, two packages.** `EfTurso.Database` compiles the files of `src/EfTurso` with the constant `TURSO_DATABASE`,
+which only changes the namespace and a few names. A new file there needs the same `#if TURSO_DATABASE` around its namespace,
+and the namespaces of the project go in the `Using` items of both `.csproj` files, not in the file. The test projects
+`EfTurso.Database.Provider.Tests` and `EfTurso.Database.FunctionalTests` compile the tests of `EfTurso` in the same way.
 
 A few protocol details worth knowing before touching `EfTurso.Client`:
 
@@ -98,12 +104,17 @@ behavior against Turso Cloud with `curl` first, then encode it, don't guess at t
 /src
   EfTurso.Client/                      # ADO.NET layer (System.Data.Common), for servers
   EfTurso.Data/                        # the same ADO.NET layer on local SQLite files
-  EfTurso/          # EF Core provider
+  EfTurso/                             # EF Core provider
+  EfTurso.Database.Data/               # the same ADO.NET layer on local Turso Database files
+  EfTurso.Database/                    # EF Core provider for Turso Database
 /test
   EfTurso.Client.Tests/
   EfTurso.Data.Tests/
   EfTurso.FunctionalTests/   # inherits fixtures from EFCore.Specification.Tests
   EfTurso.Tests/
+  EfTurso.Database.Tests/
+  EfTurso.Database.Provider.Tests/
+  EfTurso.Database.FunctionalTests/
 ```
 
 Runnable usage examples are intentionally **not** part of this repository; they will live in a
@@ -187,9 +198,20 @@ integration and conformance tests are *skipped* with a message telling you to st
 TURSO_TEST_TARGET=sqlite dotnet test test/EfTurso.FunctionalTests
 ```
 
+**On a local Turso Database file** (no server; CI runs these too):
+
+```shell
+dotnet test test/EfTurso.Database.Tests
+dotnet test test/EfTurso.Database.Provider.Tests
+dotnet test test/EfTurso.Database.FunctionalTests
+```
+
+The C interface of the engine changes between versions, so the version of `Turso.Data.Native` is exact. To raise it, compare
+the declarations in `TursoDatabaseNativeMethods.cs` with the new `turso.h` first.
+
 **The compatibility page** ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) lists what the conformance suite shows works and what does not. When you add, remove or change an override that uses `UnsupportedQueryAssert` (or `AssertApplyNotSupported` in the bulk updates), or when a full Turso Cloud run changes its totals, update the page in the same pull request.
 
-**NativeAOT smoke test:** `EfTurso.Client` and `EfTurso.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
+**NativeAOT smoke test:** `EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data` must stay compatible with trimming and NativeAOT. The build reports most problems; to check a real native executable, with `sqld` running:
 
 ```shell
 dotnet publish test/EfTurso.AotSmokeTest -c Release -o bin/aot

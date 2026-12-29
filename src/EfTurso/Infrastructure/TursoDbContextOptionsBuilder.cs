@@ -1,8 +1,11 @@
-using EfTurso.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Infrastructure;
+#else
 namespace EfTurso.Infrastructure;
+#endif
 
 /// <summary>
 /// Allows Turso/libSQL specific configuration to be performed on <see cref="DbContextOptionsBuilder"/>.

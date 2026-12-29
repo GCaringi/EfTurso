@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Entity Framework Core 10 provider for Turso Database, the engine written in Rust: a local file or memory inside the process, or a remote database.</Description>
+    <PackageTags>turso;tursodb;sqlite;embedded;entity-framework-core;ef-core;database;orm</PackageTags>
+    <DefineConstants>$(DefineConstants);TURSO_DATABASE</DefineConstants>
+    <!-- The range and its reason: EfTurso.csproj. -->
+    <EfCoreVersion Condition="'$(EfCoreVersion)' == ''">[10.0.10,10.1.0)</EfCoreVersion>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\icon_final_512.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EfTurso.Database.Tests" />
+    <InternalsVisibleTo Include="EfTurso.Database.Provider.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EfTurso.Database.Data\EfTurso.Database.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Here and not in the files: EfTurso and EfTurso.Database compile the same files with different namespaces. -->
+    <Using Include="EfTurso.Client" />
+    <Using Include="EfTurso.Database.Data.TursoDatabaseEngine" Alias="ProviderEngine" />
+    <Using Include="EfTurso.Database.Infrastructure" />
+    <Using Include="EfTurso.Database.Migrations.Internal" />
+    <Using Include="EfTurso.Database.Query.Internal" />
+    <Using Include="EfTurso.Database.Scaffolding.Internal" />
+    <Using Include="EfTurso.Database.Storage" />
+    <Using Include="EfTurso.Database.Storage.Internal" />
+    <Using Include="EfTurso.Database.Update.Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The files of EfTurso, compiled here in the namespace EfTurso.Database. This package does not depend on EfTurso. -->
+    <Compile Include="..\EfTurso\**\*.cs" Exclude="..\EfTurso\bin\**;..\EfTurso\obj\**;..\EfTurso\TursoDbContextOptionsBuilderExtensions.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Only for the LINQ translation and the migrations. It brings the native library of SQLite, which never opens a
+      database here, but Microsoft.EntityFrameworkCore.Sqlite asks it for its version when its services are created: with
+      Microsoft.EntityFrameworkCore.Sqlite.Core alone every context fails.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
+    <!-- The version without CVE-2025-6965, for the reason given in EfTurso.csproj. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfCoreVersion)" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The exact version of EfTurso.Database.Data, for the reason given in EfTurso.csproj. -->
+  <Target Name="PinEfTursoVersions" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="$([System.String]::Copy('%(Filename)').StartsWith('EfTurso'))">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+
+</Project>

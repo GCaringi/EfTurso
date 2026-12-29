@@ -27,6 +27,7 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 - **Familiar.** Your existing EF Core code, LINQ queries and migrations work as they do with any other provider.
 - **Light.** The connection to a server uses no native library: everything goes over HTTPS to your Turso database.
 - **Local files too.** `UseTurso("Data Source=app.db")` opens a SQLite file without a server, for development and tests ([Local SQLite files](#local-sqlite-files)).
+- **Turso Database too.** The package `EfTurso.Database` opens local files of the new engine of Turso, written in Rust ([Turso Database](#turso-database)). Experimental.
 - **Built on the Sqlite provider.** LINQ translation, type mapping and migration SQL come from the EF Core Sqlite provider. EfTurso adds the connection over HTTP and adapts what a remote database needs, such as batching, the migration lock and the functions the server does not have.
 
 ## Contents
@@ -44,6 +45,14 @@ Under the hood, the provider talks to Turso Cloud over the [Hrana protocol](http
 - [Contributing](#contributing)
 
 ## Installation
+
+| Your database | Package | Call |
+| --- | --- | --- |
+| Turso Cloud, or a local `sqld` | `EfTurso` | `UseTurso("Server=https://...;Token=...")` |
+| A SQLite file | `EfTurso` | `UseTurso("Data Source=app.db")` |
+| A [Turso Database](#turso-database) file, the engine written in Rust (experimental) | `EfTurso.Database` | `UseTursoDatabase("Data Source=app.db")` |
+
+Without EF Core, the ADO.NET packages underneath are `EfTurso.Client` (servers only, no native library), `EfTurso.Data` (SQLite files too) and `EfTurso.Database.Data` (Turso Database files too).
 
 ```shell
 dotnet add package EfTurso --version 10.0.1-beta
@@ -190,6 +199,31 @@ await using var connection = await source.OpenConnectionAsync();
 - `Regex.IsMatch` runs with the regular expressions of .NET. Turso Cloud uses PCRE2, which differs in a few details ([compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#querying)).
 - The engine is plain SQLite. What libSQL adds, such as its vector functions, needs a server. A file has no connection pool: every `Open` opens it again.
 - `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
+
+### Turso Database
+
+[Turso Database](https://docs.turso.tech) is the engine that Turso is writing in Rust. It reads and writes SQLite files, but it is neither SQLite nor libSQL, so it has a package of its own, `EfTurso.Database`. **Experimental:** the engine is young, and so is this package.
+
+```csharp
+options.UseTursoDatabase("Data Source=app.db");
+```
+
+With ADO.NET alone use `EfTurso.Database.Data`:
+
+```csharp
+await using var source = new TursoDatabaseDataSource("Data Source=app.db");
+await using var connection = await source.OpenConnectionAsync();
+```
+
+LINQ, `SaveChanges`, migrations, `EnableRetryOnFailure` and `dotnet ef dbcontext scaffold` work as in `EfTurso`, and what is written for a [SQLite file](#local-sqlite-files) about `:memory:`, waiting writers, errors and asynchronous methods is true here too. The differences:
+
+- `BeginImmediateTransaction` needs `using EfTurso.Database;`.
+- The engine comes from the package `Turso.Data.Native` 0.8.3, for Windows, Linux and macOS, x64 and Arm64.
+- A timeout or a cancellation stops a query between two rows. A write that has started always finishes.
+- The engine keeps the names of the tables in lower case. Queries do not notice, but `scaffold` generates the classes from those names.
+- Some SQL behaves differently from SQLite, in two cases **without an error**. LINQ queries are written so that this does not happen; SQL written by hand has to take care: see the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#turso-database).
+- One application can use `EfTurso` and `EfTurso.Database` together. A connection created for one engine is refused by the provider of the other.
+- On Turso Cloud this engine is an opt-in beta (`turso db create --tursodb`). `UseTursoDatabase("Server=https://...;Token=...")` connects to such a database, but it has not been tested there and **foreign keys are not enforced** ([#269](https://github.com/GCaringi/EfTurso/issues/269)). For a libSQL database, which is what Turso Cloud creates by default, use `EfTurso`.
 
 ### Starting from an existing database
 
@@ -416,7 +450,7 @@ A transaction takes the write lock at its **first write**, so many of them can r
 
 #### Trimming and NativeAOT
 
-`EfTurso.Client` and `EfTurso.Data` can be used in applications published with `PublishTrimmed` or `PublishAot`: the packages declare it, the build checks it, and the CI runs a native executable against `sqld` and on a file. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
+`EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data` can be used in applications published with `PublishTrimmed` or `PublishAot`: the packages declare it, the build checks it, and the CI runs a native executable against `sqld` and on a file. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
 
 ### Checking the database
 
@@ -432,7 +466,7 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 - .NET 10
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
-- `EfTurso`, `EfTurso.Data` and `EfTurso.Client` at the same version. Installing `EfTurso` brings the right version of the other two; if your project also references one of them directly, update them together. NuGet refuses an older one (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
+- All the `EfTurso` packages at the same version. Installing `EfTurso` or `EfTurso.Database` brings the right version of the others; if your project also references one of them directly, update them together. NuGet refuses an older one (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
 - Coming from `10.0.1-beta` or earlier: what was in `EfTurso.Data` is now in `EfTurso.Client`, and `EfTurso.Data` is the package for [local files](#local-sqlite-files). Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to `EfTurso.Data` with `EfTurso.Client` if you only use a server. Code that only calls `UseTurso` does not change.
 - A [Turso Cloud](https://turso.tech) database and its auth token, or nothing for a [local file](#local-sqlite-files)
 
@@ -440,7 +474,7 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 > **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. Its base type is `TursoException`, the error of a database wherever it is, with the same code in `SqliteCode`. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
-> **Tests:** the test suite runs against a local `sqld` container (no account needed) and on a local SQLite file on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md#running-the-tests).
+> **Tests:** the test suite runs against a local `sqld` container (no account needed) and on local files, SQLite and Turso Database, on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md#running-the-tests).
 
 ## Architecture
 
@@ -453,8 +487,8 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 | SQL generation & migrations | Inherited from Sqlite; own migration lock |
 | `SaveChanges` batching, retries, scaffolding | `EfTurso` |
 | Connection / protocol | `EfTurso.Client` (Hrana over HTTP) |
-| Local files | `EfTurso.Data` (SQLite inside the process) |
-| EF Core integration (`UseTurso`, options) | `EfTurso` |
+| Local files | `EfTurso.Data` (SQLite inside the process), `EfTurso.Database.Data` (Turso Database) |
+| EF Core integration (`UseTurso`, options) | `EfTurso`; `EfTurso.Database` compiles the same files for its engine |
 
 ## Project Structure
 
@@ -462,13 +496,18 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 /src
   EfTurso.Client/                      # ADO.NET layer (System.Data.Common), for servers
   EfTurso.Data/                        # the same ADO.NET layer on local SQLite files
-  EfTurso/          # EF Core provider
+  EfTurso/                             # EF Core provider
+  EfTurso.Database.Data/               # the same ADO.NET layer on local Turso Database files
+  EfTurso.Database/                    # EF Core provider for Turso Database
 /test
   EfTurso.Client.Tests/
   EfTurso.Data.Tests/
   EfTurso.Tests/
   EfTurso.FunctionalTests/
-  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Data and EfTurso.Client
+  EfTurso.Database.Tests/
+  EfTurso.Database.Provider.Tests/     # EfTurso.Tests, compiled for EfTurso.Database
+  EfTurso.Database.FunctionalTests/    # EfTurso.FunctionalTests, compiled for EfTurso.Database
+  EfTurso.AotSmokeTest/                # NativeAOT executable that uses the ADO.NET packages
 ```
 
 ## Resources

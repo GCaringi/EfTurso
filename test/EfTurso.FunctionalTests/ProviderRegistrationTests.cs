@@ -1,4 +1,3 @@
-using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -46,7 +45,7 @@ public class ProviderRegistrationTests
         var databaseCreator = db.GetService<IRelationalDatabaseCreator>();
         Assert.IsType<TursoDatabaseCreator>(databaseCreator);
 
-        Assert.Equal("EfTurso", db.Database.ProviderName);
+        Assert.Equal(typeof(TursoOptionsExtension).Assembly.GetName().Name, db.Database.ProviderName);
     }
 
     [Fact]

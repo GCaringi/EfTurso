@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore.Query;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Query.Internal;
+#else
 namespace EfTurso.Query.Internal;
+#endif
 
 /// <summary>
 /// Creates <see cref="TursoQuerySqlGenerator" /> instances.
