@@ -1,9 +1,16 @@
-using EfTurso.Infrastructure;
+#if TURSO_DATABASE
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+// Not in Microsoft.EntityFrameworkCore: with EfTurso in the same application the calls would be ambiguous.
+namespace EfTurso.Database;
+#else
 // ReSharper disable once CheckNamespace
 namespace Microsoft.EntityFrameworkCore;
+#endif
 
 /// <summary>
 /// Turso/libSQL specific extension methods for <see cref="DatabaseFacade"/> (<c>context.Database</c>).
@@ -34,6 +41,6 @@ public static class TursoDatabaseFacadeExtensions
     {
         ArgumentNullException.ThrowIfNull(database);
         return database.GetService<IDbContextTransactionManager>() as ITursoRelationalConnection
-            ?? throw new InvalidOperationException("BeginImmediateTransaction needs a context configured with UseTurso.");
+            ?? throw new InvalidOperationException($"BeginImmediateTransaction needs a context configured with {TursoConnectionGuard.UseMethod}.");
     }
 }

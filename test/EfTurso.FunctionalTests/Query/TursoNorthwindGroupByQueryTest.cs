@@ -1,4 +1,5 @@
 using EfTurso.FunctionalTests.TestUtilities;
+using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore.TestUtilities;
 
 namespace Microsoft.EntityFrameworkCore.Query;
@@ -26,6 +27,19 @@ public class TursoNorthwindGroupByQueryTest : NorthwindGroupByQueryRelationalTes
     {
         Fixture.TestSqlLoggerFactory.Clear();
         Fixture.TestSqlLoggerFactory.SetTestOutputHelper(testOutputHelper);
+    }
+
+    // Turso Database 0.8.3 refuses an aggregate of the outer query inside a subquery.
+    public override async Task GroupBy_with_aggregate_containing_complex_where(bool async)
+    {
+        if (!TursoTestTarget.IsTursoDatabase)
+        {
+            await base.GroupBy_with_aggregate_containing_complex_where(async);
+            return;
+        }
+
+        var error = await Assert.ThrowsAnyAsync<TursoException>(() => base.GroupBy_with_aggregate_containing_complex_where(async));
+        Assert.Contains("misuse of aggregate", error.Message, StringComparison.Ordinal);
     }
 
     // The Sqlite query pipeline (reused by this provider) rejects APPLY at translation time with

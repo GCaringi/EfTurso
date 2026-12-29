@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);TURSO_DATABASE</DefineConstants>
+    <!-- xUnit3003 asks [TursoFact] and [TursoTheory] to pass on the source location, which only xunit v3 has: they are
+         shared with the test projects that are still on xunit v2. -->
+    <NoWarn>$(NoWarn);NU1605;xUnit3003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <!-- xunit v3 on VSTest, for the reasons given in EfTurso.FunctionalTests.csproj. -->
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <Content Include="..\EfTurso.FunctionalTests\xunit.runner.json" Link="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Specification.Tests" Version="11.0.1" />
+    <!-- Fase 5: relational spec-test bases (RelationalTestStore, NorthwindQueryRelationalFixture,
+         NorthwindWhereQueryRelationalTestBase, TestSqlLoggerFactory...) for the conformance suite. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational.Specification.Tests" Version="11.0.1" />
+    <!-- Design-time only -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\TursoTestTarget.cs" Link="Shared\TursoTestTarget.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="EfTurso.Database" />
+    <Using Include="EfTurso.Client" />
+    <Using Include="EfTurso.Database.Data.TursoDatabaseEngine" Alias="ProviderEngine" />
+    <Using Include="EfTurso.Database.Data" />
+    <Using Include="EfTurso.Database.Infrastructure" />
+    <Using Include="EfTurso.Database.Migrations.Internal" />
+    <Using Include="EfTurso.Database.Query.Internal" />
+    <Using Include="EfTurso.Database.Scaffolding.Internal" />
+    <Using Include="EfTurso.Database.Storage" />
+    <Using Include="EfTurso.Database.Storage.Internal" />
+    <Using Include="EfTurso.Database.Update.Internal" />
+    <Using Include="EfTurso.Database.Design.Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests of EfTurso.FunctionalTests, compiled for the other library. -->
+    <Compile Include="..\EfTurso.FunctionalTests\**\*.cs" Exclude="..\EfTurso.FunctionalTests\bin\**;..\EfTurso.FunctionalTests\obj\**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\TursoDatabaseNames.cs" Link="Shared\TursoDatabaseNames.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EfTurso.Database\EfTurso.Database.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,4 +1,8 @@
+#if TURSO_DATABASE
+namespace EfTurso.Database.Scaffolding.Internal;
+#else
 namespace EfTurso.Scaffolding.Internal;
+#endif
 
 /// <summary>
 /// Reads from the text of a <c>CREATE TABLE</c> the two facts about its columns that no <c>PRAGMA</c> gives:

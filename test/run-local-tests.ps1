@@ -37,7 +37,10 @@ $projects = @(
     "test\EfTurso.Client.Tests\EfTurso.Client.Tests.csproj",
     "test\EfTurso.Data.Tests\EfTurso.Data.Tests.csproj",
     "test\EfTurso.Tests\EfTurso.Tests.csproj",
-    "test\EfTurso.FunctionalTests\EfTurso.FunctionalTests.csproj"
+    "test\EfTurso.FunctionalTests\EfTurso.FunctionalTests.csproj",
+    "test\EfTurso.Database.Tests\EfTurso.Database.Tests.csproj",
+    "test\EfTurso.Database.Provider.Tests\EfTurso.Database.Provider.Tests.csproj",
+    "test\EfTurso.Database.FunctionalTests\EfTurso.Database.FunctionalTests.csproj"
 ) | ForEach-Object { Join-Path $repoRoot $_ }
 
 $env:TURSO_TEST_TARGET = "local"

@@ -1,7 +1,11 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Infrastructure;
+#else
 namespace EfTurso.Infrastructure;
+#endif
 
 /// <summary>
 /// Options extension for Turso/libSQL, registered by <c>UseTurso()</c> on
@@ -101,7 +105,11 @@ public class TursoOptionsExtension : RelationalOptionsExtension
 
     /// <inheritdoc />
     public override void ApplyServices(IServiceCollection services)
+#if TURSO_DATABASE
+        => services.AddEntityFrameworkTursoDatabase();
+#else
         => services.AddEntityFrameworkTurso();
+#endif
 
     /// <summary>
     /// Returns a copy of these options with the given maximum wait for the migration lock.

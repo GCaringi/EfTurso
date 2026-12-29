@@ -7,7 +7,11 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Sqlite.Query.Internal;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Query.Internal;
+#else
 namespace EfTurso.Query.Internal;
+#endif
 
 /// <summary>
 /// SQL generator for Turso Cloud.

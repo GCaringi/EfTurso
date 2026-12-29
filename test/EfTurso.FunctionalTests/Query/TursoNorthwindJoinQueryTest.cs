@@ -1,4 +1,5 @@
 using EfTurso.FunctionalTests.TestUtilities;
+using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore.TestModels.Northwind;
 using Microsoft.EntityFrameworkCore.TestUtilities;
 
@@ -21,6 +22,25 @@ public class TursoNorthwindJoinQueryTest : NorthwindJoinQueryRelationalTestBase<
     {
         Fixture.TestSqlLoggerFactory.Clear();
         Fixture.TestSqlLoggerFactory.SetTestOutputHelper(testOutputHelper);
+    }
+
+    public override Task FullJoin(bool async)
+        => FullJoinOnAnIndexedColumn(() => base.FullJoin(async));
+
+    public override Task FullJoin_with_unmatched_rows_on_both_sides(bool async)
+        => FullJoinOnAnIndexedColumn(() => base.FullJoin_with_unmatched_rows_on_both_sides(async));
+
+    // Turso Database 0.8.3 refuses a FULL JOIN whose second table has an index on the column.
+    private static async Task FullJoinOnAnIndexedColumn(Func<Task> test)
+    {
+        if (!TursoTestTarget.IsTursoDatabase)
+        {
+            await test();
+            return;
+        }
+
+        var error = await Assert.ThrowsAnyAsync<TursoException>(test);
+        Assert.Contains("FULL OUTER JOIN requires an equality condition", error.Message, StringComparison.Ordinal);
     }
 
     public override Task SelectMany_with_client_eval(bool async)

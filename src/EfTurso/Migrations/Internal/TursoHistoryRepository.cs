@@ -7,13 +7,16 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using EfTurso.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Sqlite.Migrations.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 
+#if TURSO_DATABASE
+namespace EfTurso.Database.Migrations.Internal;
+#else
 namespace EfTurso.Migrations.Internal;
+#endif
 
 /// <summary>
 /// Migrations history repository for Turso/libSQL.
@@ -132,6 +135,15 @@ public class TursoHistoryRepository : SqliteHistoryRepository
         => Dependencies.RawSqlCommandBuilder
             .Build(CreateInsertLockSql())
             .ExecuteNonQueryAsync(parameters, cancellationToken);
+
+    /// <summary>
+    /// Whether the history table is there. Turso Database keeps the names of the tables in lower case, so the comparison of the
+    /// Sqlite provider would not find it and every migration would run again.
+    /// </summary>
+    protected override string ExistsSql
+        => "SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"name\" = "
+            + Dependencies.TypeMappingSource.GetMapping(typeof(string)).GenerateSqlLiteral(TableName)
+            + " COLLATE NOCASE AND \"type\" = 'table';";
 
     private string LockTable
         => Dependencies.SqlGenerationHelper.DelimitIdentifier(LockTableName);

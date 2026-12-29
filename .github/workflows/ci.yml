@@ -72,11 +72,20 @@ jobs:
       - name: EF Core provider unit tests (retry strategy, no cloud)
         run: dotnet test test/EfTurso.Tests/EfTurso.Tests.csproj --no-build -c Release $HANG_ARGS --results-directory TestResults
 
+      - name: Turso Database tests (local file, no server)
+        run: |
+          for project in EfTurso.Database.Tests EfTurso.Database.Provider.Tests; do
+            dotnet test test/$project --no-build -c Release $HANG_ARGS --results-directory TestResults || failed=1
+          done
+          exit ${failed:-0}
+
       - name: Pack and check that the packages depend on the exact version of each other
         run: |
           dotnet pack src/EfTurso.Client/EfTurso.Client.csproj -c Release --no-build -o artifacts
           dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -o artifacts
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -o artifacts
+          dotnet pack src/EfTurso.Database.Data/EfTurso.Database.Data.csproj -c Release --no-build -o artifacts
+          dotnet pack src/EfTurso.Database/EfTurso.Database.csproj -c Release --no-build -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 
       - name: Upload the diagnostics of a hang
@@ -171,7 +180,31 @@ jobs:
           name: test-results-sqlite-file
           path: TestResults/
 
-  # EfTurso.Client and EfTurso.Data declare themselves compatible with trimming and NativeAOT (#154). The analyzers check it at
+  # The same conformance suite, compiled for EfTurso.Database, on a local Turso Database file (#272).
+  test-turso-database-file:
+    name: Full suite (Turso Database file)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Conformance tests on a file
+        run: dotnet test test/EfTurso.Database.FunctionalTests -c Release $HANG_ARGS --logger "trx;LogFilePrefix=file" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-turso-database-file
+          path: TestResults/
+
+  # EfTurso.Client, EfTurso.Data and EfTurso.Database.Data declare themselves compatible with trimming and NativeAOT (#154). The analyzers check it at
   # build time; this job publishes a real native executable (any warning fails it) and runs it.
   aot-smoke:
     name: NativeAOT smoke test
@@ -204,7 +237,7 @@ jobs:
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
-    needs: [changes, build-test, test-sqld, test-sqlite-file, aot-smoke]
+    needs: [changes, build-test, test-sqld, test-sqlite-file, test-turso-database-file, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:

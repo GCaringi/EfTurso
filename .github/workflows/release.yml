@@ -61,6 +61,8 @@ jobs:
           dotnet pack src/EfTurso.Client/EfTurso.Client.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
           dotnet pack src/EfTurso.Data/EfTurso.Data.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
           dotnet pack src/EfTurso/EfTurso.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
+          dotnet pack src/EfTurso.Database.Data/EfTurso.Database.Data.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
+          dotnet pack src/EfTurso.Database/EfTurso.Database.csproj -c Release --no-build -p:Version=$VERSION -o artifacts
           bash .github/scripts/check-package-dependency.sh artifacts
 
       - uses: actions/upload-artifact@v7

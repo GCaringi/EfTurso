@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>ADO.NET provider for Turso Database, the engine written in Rust: a local file or memory inside the process, or a remote database.</Description>
+    <PackageTags>turso;tursodb;sqlite;embedded;ado.net;database</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- An exact version: the C interface of the engine changes between versions. -->
+    <TursoNativeVersion Condition="'$(TursoNativeVersion)' == ''">[0.8.3]</TursoNativeVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\icon_final_512.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EfTurso.Database" />
+    <InternalsVisibleTo Include="EfTurso.Database.Tests" />
+    <InternalsVisibleTo Include="EfTurso.Database.Provider.Tests" />
+    <InternalsVisibleTo Include="EfTurso.Database.FunctionalTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EfTurso.Client\EfTurso.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only the native library, made by Turso; the code that calls it is in this project. -->
+    <PackageReference Include="Turso.Data.Native" Version="$(TursoNativeVersion)" />
+  </ItemGroup>
+
+  <!-- The exact version of EfTurso.Client, for the reason given in EfTurso.csproj. -->
+  <Target Name="PinEfTursoVersions" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="$([System.String]::Copy('%(Filename)').StartsWith('EfTurso'))">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+
+</Project>
