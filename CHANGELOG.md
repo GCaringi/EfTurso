@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
+
+### Changed
+- **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it, and code that only calls `UseTurso` does not change.
+
 ## [10.0.1-beta] - 2026-12-28
 
 The first public beta. The repository is public since this version.

@@ -1,10 +1,10 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/EfTurso.Data/EfTurso.Data.csproj" />
+    <Project Path="src/EfTurso.Client/EfTurso.Client.csproj" />
     <Project Path="src/EfTurso/EfTurso.csproj" />
   </Folder>
   <Folder Name="/test/">
-    <Project Path="test/EfTurso.Data.Tests/EfTurso.Data.Tests.csproj" />
+    <Project Path="test/EfTurso.Client.Tests/EfTurso.Client.Tests.csproj" />
     <Project Path="test/EfTurso.Tests/EfTurso.Tests.csproj" />
     <Project Path="test/EfTurso.FunctionalTests/EfTurso.FunctionalTests.csproj" />
     <Project Path="test/EfTurso.AotSmokeTest/EfTurso.AotSmokeTest.csproj" />

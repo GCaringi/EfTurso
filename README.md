@@ -386,11 +386,11 @@ A transaction takes the write lock at its **first write**, so many of them can r
 - `ExecuteReader(CommandBehavior.SchemaOnly)` does **not run** the statement: the server only parses it, and the reader has the columns and no rows. A `TursoBatch` refuses it with a `NotSupportedException`. `GetColumnSchema`, `GetSchemaTable` and `DataTable.Load` work too. The server does not say which table a column comes from, so keys and nullability are unknown and `CommandBehavior.KeyInfo` has no effect. A column whose values have different types is described as `object`.
 - Parameters are bound **by name**: `:name`, `@name` or `$name` in the SQL, and the `ParameterName` may carry one of those prefixes (only one is removed). A parameter without a name (a positional `?`) throws an `InvalidOperationException` before anything is sent, and `TursoCommand.Connection` only accepts a `TursoConnection`.
 - `System.Half` values can be parameters and are read with `GetFieldValue<Half>`. They are stored as `REAL`, like `float`. For entity properties see the [types table](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#types).
-- `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Data", TursoFactory.Instance);`
+- `TursoFactory.Instance` is the `DbProviderFactory`. To resolve it by name: `DbProviderFactories.RegisterFactory("EfTurso.Client", TursoFactory.Instance);`
 
 #### Trimming and NativeAOT
 
-`EfTurso.Data` can be used in applications published with `PublishTrimmed` or `PublishAot`: the package declares it, the build checks it, and the CI runs a native executable against `sqld`. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
+`EfTurso.Client` can be used in applications published with `PublishTrimmed` or `PublishAot`: the package declares it, the build checks it, and the CI runs a native executable against `sqld`. This is only about the ADO.NET layer. With EF Core (the `EfTurso` package) it is not supported, because EF Core itself does not fully support NativeAOT.
 
 ### Checking the database
 
@@ -406,12 +406,13 @@ Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (c
 
 - .NET 10
 - Entity Framework Core 10 (`10.0.x`). This is the only supported EF Core major version for now; the provider relies on EF Core Sqlite internals, so the dependency is limited to the range `[10.0.10, 10.1.0)` and a weekly CI job checks it against the latest 10.0.x patch.
-- `EfTurso` and `EfTurso.Data` at the same version. Installing `EfTurso` brings the right `EfTurso.Data`; if your project also references `EfTurso.Data` directly, update the two together. NuGet refuses an older `EfTurso.Data` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
+- `EfTurso` and `EfTurso.Client` at the same version. Installing `EfTurso` brings the right `EfTurso.Client`; if your project also references `EfTurso.Client` directly, update the two together. NuGet refuses an older `EfTurso.Client` (`NU1605`) but only warns about a newer one (`NU1608`): do not ignore that warning, the combination can fail at runtime.
+- Coming from `10.0.1-beta` or earlier: `EfTurso.Client` replaces `EfTurso.Data`. Remove the reference to `EfTurso.Data` if your project has one, and replace `using EfTurso.Data;` with `using EfTurso.Client;`. Code that only calls `UseTurso` does not change.
 - A [Turso Cloud](https://turso.tech) database and its auth token
 
 > **Transport:** the server URL must use `https` (a `libsql://` URL is rewritten to `https://`). Plain `http` is accepted only for loopback hosts such as a local `sqld` (`http://localhost:8080`), so the auth token is never sent in clear text. Other schemes, malformed URLs and URLs with user info throw `ArgumentException`.
 
-> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
+> **Errors:** server and HTTP failures are thrown as `HranaException`, which derives from `System.Data.Common.DbException`, so `catch (DbException)` works. Its base type is `TursoException`, the error of a database wherever it is, with the same code in `SqliteCode`. `HranaCode` holds the error code the server returned for a failed statement (for example `SQLITE_CONSTRAINT`), `StatusCode` the HTTP status of an HTTP-level failure, and `IsTransient` says whether running the operation again can help. It is `true` for the statuses 408, 425, 429 and 5xx, for a transaction that the server rolled back because it was idle or refused because another connection writes (`SQLITE_BUSY`), and for a `Streaming=true` result that was interrupted. A transaction has to run again from the start. A truncated or malformed server response is also reported as a `HranaException`, never as a parsing exception.
 
 > **Tests:** the test suite runs against a local `sqld` container (no account needed) on every pull request, and a release is also verified against a real Turso Cloud database before it is published. How to run each tier is in [CONTRIBUTING.md](https://github.com/GCaringi/EfTurso/blob/master/CONTRIBUTING.md#running-the-tests).
 
@@ -425,20 +426,20 @@ This provider takes advantage of the ~99% SQL compatibility between libSQL and S
 | Type mapping | Inherited from Sqlite |
 | SQL generation & migrations | Inherited from Sqlite; own migration lock |
 | `SaveChanges` batching, retries, scaffolding | `EfTurso` |
-| Connection / protocol | `EfTurso.Data` (Hrana over HTTP) |
+| Connection / protocol | `EfTurso.Client` (Hrana over HTTP) |
 | EF Core integration (`UseTurso`, options) | `EfTurso` |
 
 ## Project Structure
 
 ```text
 /src
-  EfTurso.Data/                        # ADO.NET layer (System.Data.Common)
+  EfTurso.Client/                      # ADO.NET layer (System.Data.Common)
   EfTurso/          # EF Core provider
 /test
-  EfTurso.Data.Tests/
+  EfTurso.Client.Tests/
   EfTurso.Tests/
   EfTurso.FunctionalTests/
-  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Data
+  EfTurso.AotSmokeTest/                # NativeAOT executable that uses EfTurso.Client
 ```
 
 ## Resources
