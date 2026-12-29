@@ -264,7 +264,8 @@ jobs:
           "$RUNNER_TEMP/aot/EfTurso.AotSmokeTest"
 
   # The single status check to require for merging. It passes when the test jobs passed or were
-  # skipped (documentation-only change) and fails if any of them failed or was cancelled. A
+  # skipped (documentation-only change) and fails for any other result: failed, cancelled, or
+  # "abandoned", which is what a job gets when GitHub finds no free machine for it (#273). A
   # workflow-level "paths" filter would instead leave a required check pending forever.
   ci-ok:
     name: CI OK
@@ -277,6 +278,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "Job results: $RESULTS"
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*) exit 1 ;;
-          esac
+          for result in $RESULTS; do
+            case $result in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
