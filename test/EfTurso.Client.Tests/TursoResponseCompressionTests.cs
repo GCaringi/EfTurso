@@ -12,10 +12,10 @@ public sealed class TursoResponseCompressionTests : IDisposable
     private const int TextLength = 20_000;
 
     // One row with a long text: much smaller compressed than not.
-    private static readonly byte[] _plain = Encoding.UTF8.GetBytes(
+    private static readonly byte[] _plain = Encoding.UTF8.GetBytes(NewStreamHandler.WithResult(
         "{\"baton\":null,\"results\":[{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":[{\"name\":\"x\",\"decltype\":null}],\"rows\":[[{\"type\":\"text\",\"value\":\""
         + new string('a', TextLength)
-        + "\"}]],\"affected_row_count\":0,\"last_insert_rowid\":null}}},{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}]}");
+        + "\"}]],\"affected_row_count\":0,\"last_insert_rowid\":null}}},{\"type\":\"ok\",\"response\":{\"type\":\"close\"}}]}"));
 
     private readonly HttpListener _listener = new();
     private readonly string _url;

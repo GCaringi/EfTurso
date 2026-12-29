@@ -17,7 +17,7 @@ public class HranaResponseParsingTests
     }
 
     private static HranaHttpClient Client(string body)
-        => new(new HttpClient(new StubHandler(body)) { BaseAddress = new Uri("https://db.example") });
+        => new(new HttpClient(new NewStreamHandler(new StubHandler(body))) { BaseAddress = new Uri("https://db.example") });
 
     private static string OkResult(string rows = "[]", string cols = "[]", string extra = "")
         => "{\"type\":\"ok\",\"response\":{\"type\":\"execute\",\"result\":{\"cols\":" + cols + ",\"rows\":" + rows + extra + "}}}";
@@ -42,8 +42,9 @@ public class HranaResponseParsingTests
         var ex = await Assert.ThrowsAsync<HranaException>(() => client.ExecuteBatchAsync(
             [new HranaBatchStatement("SELECT 1"), new HranaBatchStatement("SELECT 2"), new HranaBatchStatement("SELECT 3")]));
 
-        Assert.Contains("expected 3", ex.Message);
-        Assert.Contains("received 2", ex.Message);
+        // One more than the statements: the answer to the foreign keys of the new stream.
+        Assert.Contains("expected 4", ex.Message);
+        Assert.Contains("received 3", ex.Message);
     }
 
     [Fact]

@@ -48,6 +48,15 @@ internal static class HranaRequestWriter
     // as \u002B. The relaxed one escapes only what JSON requires; it is called unsafe for JSON placed in an HTML page.
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// <summary>
+    /// What every new stream starts with. libSQL enforces the foreign keys by itself, but the new engine of Turso leaves
+    /// them off, and would accept a row that refers to nothing without an error. Inside a transaction the PRAGMA has no
+    /// effect, so it goes before the <c>BEGIN</c>.
+    /// </summary>
+    public const string ForeignKeysSql = "PRAGMA foreign_keys=ON";
+
+    private static readonly HranaBatchStatement ForeignKeys = new(ForeignKeysSql);
+
     private static readonly HranaBatchStatement Begin = new("BEGIN");
 
     // Writing never awaits, so one writer per thread is enough.
@@ -56,9 +65,10 @@ internal static class HranaRequestWriter
 
     /// <param name="baton">The stream to continue, or null for a new one.</param>
     /// <param name="request">The statements of the caller.</param>
+    /// <param name="foreignKeys">Whether <see cref="ForeignKeysSql"/> goes before everything else.</param>
     /// <param name="begin">Whether a <c>BEGIN</c> goes in front of them.</param>
     /// <param name="trailer">What goes after them.</param>
-    public static byte[] Write(string? baton, HranaRequest request, bool begin, HranaTrailer trailer)
+    public static byte[] Write(string? baton, HranaRequest request, bool foreignKeys, bool begin, HranaTrailer trailer)
     {
         using var buffer = new PooledBuffer();
         var writer = _writer ??= new Utf8JsonWriter(buffer, Options);
@@ -73,7 +83,7 @@ internal static class HranaRequestWriter
             }
             else
             {
-                WriteRequests(writer, request, begin, trailer);
+                WriteRequests(writer, request, foreignKeys, begin, trailer);
             }
 
             writer.WriteEndObject();
@@ -90,16 +100,24 @@ internal static class HranaRequestWriter
         }
     }
 
-    /// <summary>The body of a <c>/v3/cursor</c> request, which has room for one batch and nothing else.</summary>
+    /// <summary>
+    /// The body of a <c>/v3/cursor</c> request, which has room for one batch and nothing else: the query is its second
+    /// step, after <see cref="ForeignKeysSql"/>.
+    /// </summary>
     public static byte[] WriteCursor(HranaBatchStatement query)
-        => Write(null, new HranaRequest([query], HranaRequestKind.Cursor), begin: false, HranaTrailer.None);
+        => Write(null, new HranaRequest([ForeignKeys, query], HranaRequestKind.Cursor), foreignKeys: false, begin: false, HranaTrailer.None);
 
     /// <summary>The request that only closes a stream.</summary>
-    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), begin: false, HranaTrailer.Close);
+    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), foreignKeys: false, begin: false, HranaTrailer.Close);
 
-    private static void WriteRequests(Utf8JsonWriter writer, HranaRequest request, bool begin, HranaTrailer trailer)
+    private static void WriteRequests(Utf8JsonWriter writer, HranaRequest request, bool foreignKeys, bool begin, HranaTrailer trailer)
     {
         writer.WriteStartArray("requests"u8);
+        if (foreignKeys)
+        {
+            WriteExecute(writer, ForeignKeys);
+        }
+
         if (begin)
         {
             WriteExecute(writer, Begin);

@@ -125,7 +125,7 @@ public class TursoModificationCommandBatchTests
         var options = new DbContextOptionsBuilder()
             .UseTurso("Server=https://db.example", o =>
             {
-                o.UseHttpClient(new HttpClient(server));
+                o.UseHttpClient(new HttpClient(new NewStreamHandler(server)));
                 if (maxBatchSize is { } size)
                 {
                     o.MaxBatchSize(size);

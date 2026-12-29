@@ -189,20 +189,27 @@ internal sealed class HranaHttpClient : ITursoClient
     }
 
     /// <summary>
-    /// Normalizes <c>libsql://</c> to <c>https://</c> and rejects anything that could send the bearer
+    /// Normalizes <c>libsql://</c> and <c>turso://</c> to <c>https://</c> and rejects anything that could send the bearer
     /// token in clear text: only <c>https</c> is accepted, plus <c>http</c> for loopback hosts (a local
     /// <c>sqld</c>). Malformed URLs and URLs carrying user info are rejected too.
     /// </summary>
     private static Uri ValidateServerUrl(string serverUrl)
         => CheckServerUrl(serverUrl, out var uri) is { } problem ? throw new ArgumentException(problem, nameof(serverUrl)) : uri;
 
+    // What the dashboard and the CLI of Turso write: turso:// is for the databases of the new engine.
+    private static readonly string[] TursoSchemes = ["libsql://", "turso://"];
+
     // The rules of ValidateServerUrl: what is wrong with the URL, or null when it can be used.
     private static string? CheckServerUrl(string? serverUrl, out Uri uri)
     {
         var url = serverUrl ?? string.Empty;
-        if (url.StartsWith("libsql://", StringComparison.OrdinalIgnoreCase))
+        foreach (var scheme in TursoSchemes)
         {
-            url = "https://" + url["libsql://".Length..];
+            if (url.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+            {
+                url = "https://" + url[scheme.Length..];
+                break;
+            }
         }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out uri!))
@@ -712,13 +719,14 @@ internal sealed class HranaHttpClient : ITursoClient
     // The next three run while holding _streamLock, and are shared by the async and the sync path.
 
     /// <summary>
-    /// The requests the client added to the ones of the caller, whose results are not the caller's: the deferred
-    /// <c>BEGIN</c> at the head, and <c>get_autocommit</c> at the end of a request that must leave the transaction open.
+    /// The requests the client added to the ones of the caller, whose results are not the caller's: at the head the
+    /// foreign keys of a new stream and the deferred <c>BEGIN</c>, in this order, and <c>get_autocommit</c> at the end of
+    /// a request that must leave the transaction open.
     /// </summary>
-    private readonly record struct AddedRequests(bool Begin, bool AutocommitCheck)
+    private readonly record struct AddedRequests(bool ForeignKeys, bool Begin, bool AutocommitCheck)
     {
         /// <summary>How many results at the head of the answer are not the caller's.</summary>
-        public int Skip => Begin ? 1 : 0;
+        public int Skip => (ForeignKeys ? 1 : 0) + (Begin ? 1 : 0);
     }
 
     /// <summary>How the answer to a request shows that the transaction it belongs to is gone.</summary>
@@ -745,18 +753,18 @@ internal sealed class HranaHttpClient : ITursoClient
         public void Dispose() => Body.Dispose();
     }
 
-    // The request JSON: the BEGIN of a transaction that has not started on the server yet at the head, the close
-    // request when no transaction needs the stream, and the current baton. Inside a transaction the last request asks
+    // The request JSON: at the head the foreign keys, when the request opens a new stream, and the BEGIN of a transaction
+    // that has not started on the server yet; the close request when no transaction needs the stream, and the current baton. Inside a transaction the last request asks
     // whether it is still open (#149): it travels in the same HTTP call, so it costs no round trip. A COMMIT or a
     // ROLLBACK ends the transaction, so there is nothing to ask after it.
     private byte[] BuildRequestBody(HranaRequest request, out AddedRequests added)
     {
         ThrowIfBroken();
-        added = new AddedRequests(Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
+        added = new AddedRequests(ForeignKeys: _baton is null, Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
         var trailer = added.AutocommitCheck ? HranaTrailer.AutocommitCheck
             : _keepStreamOpen ? HranaTrailer.None
             : HranaTrailer.Close;
-        return HranaRequestWriter.Write(_baton, request, added.Begin, trailer);
+        return HranaRequestWriter.Write(_baton, request, added.ForeignKeys, added.Begin, trailer);
     }
 
     private void ThrowIfBroken()
@@ -782,8 +790,7 @@ internal sealed class HranaHttpClient : ITursoClient
         return message;
     }
 
-    // Checks the status, keeps the baton of the response and, when the request began the transaction, checks that the
-    // BEGIN worked. Takes over the body: it goes into the answer, or is released when the answer is refused.
+    // Checks the status, keeps the baton of the response and checks that what the client put at the head worked. Takes over the body: it goes into the answer, or is released when the answer is refused.
     private PipelineResponse AcceptResponse(HttpResponseMessage response, HranaResponseBody body, AddedRequests added, HranaRequest request)
     {
         try
@@ -846,8 +853,9 @@ internal sealed class HranaHttpClient : ITursoClient
         {
             // The BEGIN reached the server whether it worked or not.
             _beginPending = false;
-            CheckDeferredBegin(root);
         }
+
+        CheckAddedHead(root, added);
 
         if (_baton is not null && UpdateStreamUri(root) is { } problem)
         {
@@ -905,7 +913,7 @@ internal sealed class HranaHttpClient : ITursoClient
     private TransactionLoss FindTransactionLoss(JsonElement root, AddedRequests added, HranaRequest request)
     {
         // A BEGIN IMMEDIATE that was refused: there was no transaction yet, so none is lost.
-        if (!_keepStreamOpen || (request.Kind == HranaRequestKind.BeginImmediate && FirstResult(root) is { } first && ParseResultEntry(first).IsError))
+        if (!_keepStreamOpen || (request.Kind == HranaRequestKind.BeginImmediate && ResultAt(root, added.Skip) is { } first && ParseResultEntry(first).IsError))
         {
             return TransactionLoss.None;
         }
@@ -929,9 +937,9 @@ internal sealed class HranaHttpClient : ITursoClient
     private static bool EndsTransaction(HranaRequest request)
         => request.Kind == HranaRequestKind.Execute && request.Statements[^1].Sql is var sql && (IsRollback(sql) || IsCommit(sql));
 
-    private static JsonElement? FirstResult(JsonElement root)
-        => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
-            ? results[0]
+    private static JsonElement? ResultAt(JsonElement root, int index)
+        => root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > index
+            ? results[index]
             : null;
 
     private static JsonElement? LastResult(JsonElement root)
@@ -977,20 +985,30 @@ internal sealed class HranaHttpClient : ITursoClient
         }
     }
 
-    // The BEGIN is the first result. If it failed, the statements after it have already run outside a transaction (a
-    // pipeline keeps going after an error): the failure is reported and the stream is marked lost, so nothing more
-    // runs in a transaction that does not exist. A plain BEGIN only fails when the service itself is failing.
-    private static void CheckDeferredBegin(JsonElement root)
+    // The results of what the client put at the head. If the BEGIN failed, the statements after it have already run
+    // outside a transaction (a pipeline keeps going after an error): the failure is reported and the stream is marked
+    // lost, so nothing more runs in a transaction that does not exist. If the foreign keys failed, the statements ran
+    // without the check. Both only fail when the service itself is failing.
+    private static void CheckAddedHead(JsonElement root, AddedRequests added)
     {
-        if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array || results.GetArrayLength() == 0)
+        for (var i = 0; i < added.Skip; i++)
         {
-            throw Malformed("the answer to BEGIN is missing.");
-        }
+            if (ResultAt(root, i) is not { } result)
+            {
+                // Without a BEGIN the parser of the results reports what is missing.
+                if (added.Begin)
+                {
+                    throw Malformed("the answer to BEGIN is missing.");
+                }
 
-        var outcome = ParseResultEntry(results[0]);
-        if (outcome.IsError)
-        {
-            throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
+                return;
+            }
+
+            var outcome = ParseResultEntry(result);
+            if (outcome.IsError)
+            {
+                throw new HranaException($"Hrana error: {outcome.ErrorMessage}", outcome.HranaCode);
+            }
         }
     }
 

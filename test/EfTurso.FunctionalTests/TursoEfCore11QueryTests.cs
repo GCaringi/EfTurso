@@ -126,7 +126,7 @@ public class TursoEfCore11QueryTests
         {
             var query = context.Categories
                 .FullJoin(context.Products, c => (int?)c.Id, p => p.CategoryId, (c, p) => new { Category = c!.Name, Product = p!.Name });
-            if (TursoTestTarget.IsTursoDatabase)
+            if (TursoTestTarget.IsTursoDatabase && TursoTestTarget.IsLocalFile)
             {
                 // The index of the foreign key is on the column of the join: see TursoNorthwindJoinQueryTest.
                 await Assert.ThrowsAnyAsync<TursoException>(() => query.ToListAsync());

@@ -33,7 +33,7 @@ public class HranaStreamCloseTests
     private static (HranaHttpClient Client, RecordingHandler Handler) Create(Func<int, HttpResponseMessage> respond)
     {
         var handler = new RecordingHandler(respond);
-        var http = new HttpClient(handler) { BaseAddress = new Uri("https://db.example") };
+        var http = new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") };
         return (new HranaHttpClient(http), handler);
     }
 
@@ -145,7 +145,7 @@ public class HranaStreamCloseTests
     {
         var gate = new TaskCompletionSource();
         var handler = new HangingAfterFirstHandler(gate.Task);
-        var http = new HttpClient(handler) { BaseAddress = new Uri("https://db.example") };
+        var http = new HttpClient(new NewStreamHandler(handler)) { BaseAddress = new Uri("https://db.example") };
         var client = new HranaHttpClient(http);
         client.BeginTransactionStream();
         await client.ExecuteStmtAsync("INSERT INTO t VALUES (1)"); // carries the BEGIN

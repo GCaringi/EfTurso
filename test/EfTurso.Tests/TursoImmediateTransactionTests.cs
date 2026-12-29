@@ -33,7 +33,7 @@ public class TursoImmediateTransactionTests
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseTurso("Server=https://db.example", o =>
             {
-                o.UseHttpClient(new HttpClient(server));
+                o.UseHttpClient(new HttpClient(new NewStreamHandler(server)));
                 if (retry)
                 {
                     o.EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(1));

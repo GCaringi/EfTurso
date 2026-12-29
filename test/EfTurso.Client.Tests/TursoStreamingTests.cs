@@ -13,7 +13,7 @@ namespace EfTurso.Client.Tests;
 public sealed class TursoStreamingTests : IDisposable
 {
     private const string Head = """{"baton":"b1","base_url":null}""";
-    private const string Begin = """{"type":"step_begin","step":0,"cols":[{"name":"id","decltype":"INTEGER"},{"name":"name","decltype":null}]}""";
+    private const string Begin = """{"type":"step_begin","step":1,"cols":[{"name":"id","decltype":"INTEGER"},{"name":"name","decltype":null}]}""";
     private const string End = """{"type":"step_end","affected_row_count":0,"last_insert_rowid":null}""";
     private const string Buffered =
         """{"baton":null,"results":[{"type":"ok","response":{"type":"execute","result":{"cols":[{"name":"x","decltype":null}],"rows":[[{"type":"text","value":"buffered"}]],"affected_row_count":0,"last_insert_rowid":null}}},{"type":"ok","response":{"type":"close"}}]}""";
@@ -85,7 +85,7 @@ public sealed class TursoStreamingTests : IDisposable
             }
             else
             {
-                Send(Buffered);
+                Send(NewStreamHandler.WithResult(Buffered));
             }
 
             response.Close();
@@ -176,9 +176,29 @@ public sealed class TursoStreamingTests : IDisposable
         }
 
         Assert.Equal(
-            ("/v3/cursor", """{"baton":null,"batch":{"steps":[{"stmt":{"sql":"SELECT @p","args":[],"named_args":[{"name":"p","value":{"type":"integer","value":"5"}}],"want_rows":true}}]}}"""),
+            ("/v3/cursor", """{"baton":null,"batch":{"steps":[{"stmt":{"sql":"PRAGMA foreign_keys=ON","args":[],"named_args":[],"want_rows":false}},{"condition":{"type":"ok","step":0},"stmt":{"sql":"SELECT @p","args":[],"named_args":[{"name":"p","value":{"type":"integer","value":"5"}}],"want_rows":true}}]}}"""),
             NextRequest());
         Assert.Equal(("/v3/pipeline", """{"baton":"b1","requests":[{"type":"close"}]}"""), NextRequest());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_answer_to_the_statement_before_the_query_is_not_a_result(bool async)
+    {
+        Serve(
+            Head,
+            """{"type":"step_begin","step":0,"cols":[{"name":"foreign_keys","decltype":null}]}""",
+            """{"type":"row","row":[{"type":"integer","value":"1"}]}""",
+            End, Begin, Row(7), End);
+        using var connection = Open();
+        using var command = Command(connection, "SELECT 1");
+        using var reader = await ExecuteAsync(command, async);
+
+        Assert.Equal(2, reader.FieldCount);
+        Assert.True(await ReadAsync(reader, async));
+        Assert.Equal(7L, reader.GetInt64(0));
+        Assert.False(await ReadAsync(reader, async));
     }
 
     [Theory]
@@ -316,7 +336,7 @@ public sealed class TursoStreamingTests : IDisposable
     [InlineData(false)]
     public async Task An_error_after_some_rows_is_the_one_of_the_server(bool async)
     {
-        Serve(Head, Begin, Row(1), """{"type":"step_error","step":0,"error":{"message":"integer overflow","code":"SQLITE_ERROR"}}""");
+        Serve(Head, Begin, Row(1), """{"type":"step_error","step":1,"error":{"message":"integer overflow","code":"SQLITE_ERROR"}}""");
         using var connection = Open();
         using var command = Command(connection);
         using var reader = await ExecuteAsync(command, async);
@@ -354,7 +374,7 @@ public sealed class TursoStreamingTests : IDisposable
     [InlineData(false)]
     public async Task An_error_before_the_columns_is_thrown_by_ExecuteReader(bool async)
     {
-        Serve(Head, """{"type":"step_error","step":0,"error":{"message":"syntax error","code":"SQL_PARSE_ERROR"}}""");
+        Serve(Head, """{"type":"step_error","step":1,"error":{"message":"syntax error","code":"SQL_PARSE_ERROR"}}""");
         using var connection = Open();
         using var command = Command(connection);
 

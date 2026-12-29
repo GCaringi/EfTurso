@@ -21,7 +21,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\NewStreamHandler.cs" Link="Shared\NewStreamHandler.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="EfTurso.TestInfrastructure" />
     <Using Include="EfTurso.Client" />
     <Using Include="EfTurso.Infrastructure" />
     <Using Include="EfTurso.Migrations.Internal" />

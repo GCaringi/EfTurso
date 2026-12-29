@@ -19,7 +19,7 @@ public class HranaRetryAfterTests
 
     private static async Task<HranaException> Fail(HttpStatusCode status, Action<HttpResponseMessage> configure)
     {
-        using var client = new HranaHttpClient(new HttpClient(new StubHandler(status, configure)) { BaseAddress = new Uri("https://db.example") });
+        using var client = new HranaHttpClient(new HttpClient(new NewStreamHandler(new StubHandler(status, configure))) { BaseAddress = new Uri("https://db.example") });
         return await Assert.ThrowsAsync<HranaException>(() => client.ExecuteStmtAsync("SELECT 1"));
     }
 

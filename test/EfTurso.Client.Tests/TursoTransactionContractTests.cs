@@ -9,7 +9,7 @@ namespace EfTurso.Client.Tests;
 /// <summary>State errors, dispose behavior and savepoints of <see cref="TursoTransaction" /> (#36).</summary>
 public class TursoTransactionContractTests
 {
-    // Three results: the first request of a transaction carries its BEGIN in front of the statement and get_autocommit after it.
+    // The first request of a transaction carries its BEGIN in front of the statement and get_autocommit after it.
     private const string One = """{"type":"ok","response":{"type":"execute","result":{"cols":[],"rows":[],"affected_row_count":0,"last_insert_rowid":null}}}""";
     private const string InTransaction = """{"type":"ok","response":{"type":"get_autocommit","is_autocommit":false}}""";
     private const string Ok = "{\"baton\":\"b1\",\"results\":[" + One + "," + One + "," + InTransaction + "]}";
@@ -45,7 +45,7 @@ public class TursoTransactionContractTests
                         if (!answered && RequestIsComplete(received.ToString()))
                         {
                             answered = true;
-                            var body = Encoding.UTF8.GetBytes(Ok);
+                            var body = Encoding.UTF8.GetBytes(NewStreamHandler.WithResult(Ok));
                             var head = Encoding.ASCII.GetBytes(
                                 $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n");
                             await stream.WriteAsync(head);
@@ -283,6 +283,10 @@ public class TursoTransactionContractTests
         {
             await using var transaction = (TursoTransaction)await connection.BeginTransactionAsync();
 
+            // The first write takes the lock. On the new engine a savepoint alone fixes the snapshot, and a write of
+            // the test classes that run in parallel would then make the next one fail (#245).
+            Run(connection, $"INSERT INTO {table} VALUES (0)", transaction);
+
             await transaction.SaveAsync("sp1");
             Run(connection, $"INSERT INTO {table} VALUES (1)", transaction);
             await transaction.ReleaseAsync("sp1");
@@ -293,7 +297,7 @@ public class TursoTransactionContractTests
 
             await transaction.CommitAsync();
 
-            Assert.Equal(1, Count(connection, table));
+            Assert.Equal(2, Count(connection, table));
         }
         finally
         {
