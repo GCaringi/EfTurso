@@ -24,6 +24,9 @@ public class TursoRelationalCommand : RelationalCommand
     {
     }
 
+    // See TursoCommand.RowChecks. Null for a batch that runs in the transaction of EF Core or of the application.
+    internal IReadOnlyList<bool>? RowChecks { get; set; }
+
     /// <inheritdoc />
     public override DbCommand CreateDbCommand(
         RelationalCommandParameterObject parameterObject, Guid commandId, DbCommandMethod commandMethod)
@@ -34,6 +37,7 @@ public class TursoRelationalCommand : RelationalCommand
         if (command is TursoCommand tursoCommand)
         {
             tursoCommand.SplitStatements = true;
+            tursoCommand.RowChecks = RowChecks;
         }
 
         return command;

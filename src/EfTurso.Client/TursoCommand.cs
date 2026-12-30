@@ -201,6 +201,16 @@ public sealed class TursoCommand : DbCommand
     /// </summary>
     internal bool SplitStatements { get; set; }
 
+    /// <summary>
+    /// Makes <c>ExecuteReader</c> run the statements of the text in a transaction of their own, all in one request (#275).
+    /// One value for each statement: whether it must change exactly one row. If one does not, nothing is saved and the
+    /// reader has <see cref="TursoDataReader.RowCheckFailed"/>. Only for a server. Set by the EF Core provider.
+    /// </summary>
+    internal IReadOnlyList<bool>? RowChecks { get; set; }
+
+    private TursoDataReader ToReader(IReadOnlyList<HranaExecuteResult>? atomicResults, CommandBehavior behavior)
+        => atomicResults is null ? TursoDataReader.ForFailedRowCheck() : TursoBatch.ToReader(atomicResults, Connection, behavior);
+
     // The statements of the text when it has to be split and has more than one, otherwise null.
     private List<SqlStatement>? SeveralStatements()
         => SplitStatements && SqlStatementSplitter.Split(CommandText) is { Count: > 1 } statements ? statements : null;
@@ -241,6 +251,14 @@ public sealed class TursoCommand : DbCommand
             return ToReader(Execute((client, _, token) => client.Describe(CommandText, Timeout, token)), behavior);
         }
 
+        if (RowChecks is { } checks)
+        {
+            return ToReader(
+                Execute((client, args, token) => ((HranaHttpClient)client).ExecuteAtomic(
+                    Bind(SqlStatementSplitter.Split(CommandText), args), checks, Timeout, token)),
+                behavior);
+        }
+
         if (SeveralStatements() is { } statements)
         {
             var results = Execute((client, args, token) => client.ExecuteChain(Bind(statements, args), Timeout, token));
@@ -257,6 +275,16 @@ public sealed class TursoCommand : DbCommand
         {
             return ToReader(
                 await ExecuteAsync((client, _, token) => client.DescribeAsync(CommandText, Timeout, token), cancellationToken).ConfigureAwait(false),
+                behavior);
+        }
+
+        if (RowChecks is { } checks)
+        {
+            return ToReader(
+                await ExecuteAsync(
+                    (client, args, token) => ((HranaHttpClient)client).ExecuteAtomicAsync(
+                        Bind(SqlStatementSplitter.Split(CommandText), args), checks, Timeout, token),
+                    cancellationToken).ConfigureAwait(false),
                 behavior);
         }
 

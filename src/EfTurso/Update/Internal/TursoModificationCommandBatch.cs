@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 
@@ -13,6 +14,12 @@ namespace EfTurso.Update.Internal;
 /// reads the result sets back (generated values, affected rows); this class makes it run as one Hrana batch, limits its
 /// size and finds the entity that a failed statement belongs to.
 /// </summary>
+/// <remarks>
+/// When the whole <c>SaveChanges</c> fits in one batch, the transaction travels in the same request too (#275): the
+/// server checks how many rows each statement changed and commits by itself. EF Core opens no transaction then, as it
+/// does for a single row. When a check fails the server has rolled everything back, and the batch runs again in a
+/// transaction of EF Core, which finds the conflict, or not, exactly as it always did.
+/// </remarks>
 public class TursoModificationCommandBatch : AffectedCountModificationCommandBatch
 {
     /// <summary>
@@ -29,6 +36,11 @@ public class TursoModificationCommandBatch : AffectedCountModificationCommandBat
     // For each modification command, how many SQL statements it became and their estimated size in the request.
     private readonly List<(int Statements, long Size)> _parts = [];
     private long _size;
+
+    // For each statement whether it must change one row, when the batch can run in one request; otherwise null.
+    private bool[]? _rowChecks;
+    private TursoRelationalCommand? _command;
+    private bool _rowCheckFailed;
 
     /// <summary>
     /// This is an internal API that supports the EfTurso infrastructure and not
@@ -69,12 +81,106 @@ public class TursoModificationCommandBatch : AffectedCountModificationCommandBat
     public override void Complete(bool moreBatchesExpected)
     {
         base.Complete(moreBatchesExpected);
-        StoreCommand = new RawSqlCommand(
-            new TursoRelationalCommand(_commandDependencies, StoreCommand!.RelationalCommand), StoreCommand.ParameterValues);
+        _command = new TursoRelationalCommand(_commandDependencies, StoreCommand!.RelationalCommand);
+        StoreCommand = new RawSqlCommand(_command, StoreCommand.ParameterValues);
+        if (!moreBatchesExpected && CanCommitByItself())
+        {
+            _rowChecks = ResultSetMappings.Select(m => m != ResultSetMapping.NoResults).ToArray();
+            SetRequiresTransaction(false);
+        }
+    }
+
+    // A single row is one request already. Whatever could see or change the transaction of EF Core, or needs to know for
+    // sure that nothing was saved before it tries again, keeps that transaction.
+    private bool CanCommitByItself()
+    {
+        var context = Dependencies.CurrentContext.Context;
+        return RequiresTransaction
+            && ModificationCommands.Count > 1
+            && _parts.TrueForAll(p => p.Statements == 1) // not with UseSqlReturningClause(false)
+            && context.Database.AutoTransactionBehavior == AutoTransactionBehavior.WhenNeeded
+            && context.Database.GetDbConnection() is TursoConnection { LocalPath: null }
+            && Dependencies.Logger.Interceptors is var interceptors
+            && interceptors?.Aggregate<IDbTransactionInterceptor>() is null
+            && interceptors?.Aggregate<IDbCommandInterceptor>() is null
+            && ExecutionStrategy.Current is null
+            && !context.Database.CreateExecutionStrategy().RetriesOnFailure;
     }
 
     /// <inheritdoc />
     public override void Execute(IRelationalConnection connection)
+    {
+        if (TryCommitByItself(connection))
+        {
+            ExecuteCommand(connection);
+            if (!_rowCheckFailed)
+            {
+                return;
+            }
+
+            _command!.RowChecks = null;
+            using var transaction = connection.BeginTransaction();
+            ExecuteCommand(connection);
+            transaction.Commit();
+            return;
+        }
+
+        ExecuteCommand(connection);
+    }
+
+    /// <inheritdoc />
+    public override async Task ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken = default)
+    {
+        if (TryCommitByItself(connection))
+        {
+            await ExecuteCommandAsync(connection, cancellationToken).ConfigureAwait(false);
+            if (!_rowCheckFailed)
+            {
+                return;
+            }
+
+            _command!.RowChecks = null;
+            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using var _ = transaction.ConfigureAwait(false);
+            await ExecuteCommandAsync(connection, cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await ExecuteCommandAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The application can have opened a transaction, or this can be the last of several batches.
+    private bool TryCommitByItself(IRelationalConnection connection)
+    {
+        _rowCheckFailed = false;
+        _command!.RowChecks = connection.CurrentTransaction is null ? _rowChecks : null;
+        return _command.RowChecks is not null;
+    }
+
+    /// <inheritdoc />
+    protected override void Consume(RelationalDataReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        _rowCheckFailed = reader.DbDataReader is TursoDataReader { RowCheckFailed: true };
+        if (!_rowCheckFailed)
+        {
+            base.Consume(reader);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task ConsumeAsync(RelationalDataReader reader, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        _rowCheckFailed = reader.DbDataReader is TursoDataReader { RowCheckFailed: true };
+        if (!_rowCheckFailed)
+        {
+            await base.ConsumeAsync(reader, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void ExecuteCommand(IRelationalConnection connection)
     {
         try
         {
@@ -86,8 +192,7 @@ public class TursoModificationCommandBatch : AffectedCountModificationCommandBat
         }
     }
 
-    /// <inheritdoc />
-    public override async Task ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken = default)
+    private async Task ExecuteCommandAsync(IRelationalConnection connection, CancellationToken cancellationToken)
     {
         try
         {
