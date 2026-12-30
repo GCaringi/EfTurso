@@ -108,7 +108,7 @@ public class TursoBusyTransactionTests
         Assert.Equal("SQLITE_BUSY", error.HranaCode);
         Assert.True(error.IsTransient);
         transaction.Rollback();
-        Assert.Equal("ROLLBACK", server.Requests[^1]);
+        Assert.Equal("ROLLBACK | close", server.Requests[^1]);
     }
 
     // What ran before in the same request may have been saved outside the transaction: running it again could write twice.
@@ -147,7 +147,7 @@ public class TursoBusyTransactionTests
         Run(connection, null, "INSERT 2");
 
         Assert.Equal(
-            ["BEGIN IMMEDIATE | get_autocommit", "INSERT 1 | get_autocommit", "COMMIT", "INSERT 2 | close"],
+            ["BEGIN IMMEDIATE | get_autocommit", "INSERT 1 | get_autocommit", "COMMIT | close", "INSERT 2 | close"],
             server.Requests);
     }
 
@@ -161,7 +161,7 @@ public class TursoBusyTransactionTests
 
         await (await BeginAsync(connection, async)).DisposeAsync();
 
-        Assert.Equal(["BEGIN IMMEDIATE | get_autocommit", "ROLLBACK"], server.Requests);
+        Assert.Equal(["BEGIN IMMEDIATE | get_autocommit", "ROLLBACK | close"], server.Requests);
     }
 
     [Theory]

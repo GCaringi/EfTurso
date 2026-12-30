@@ -119,7 +119,7 @@ public class TursoDeferredBeginTests
         Assert.Equal(3, server.Requests.Count);
         Assert.Equal(["INSERT INTO t VALUES (1)", "get_autocommit"], Sql(server.Requests[1]));
         Assert.Equal("b1", server.Requests[1]["baton"]!.GetValue<string>());
-        Assert.Equal(["COMMIT"], Sql(server.Requests[2]));
+        Assert.Equal(["COMMIT", "close"], Sql(server.Requests[2]));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public class TursoDeferredBeginTests
         Insert(connection, transaction);
         transaction.Dispose();
 
-        Assert.Equal(["ROLLBACK"], Sql(server.Requests[^1]));
+        Assert.Equal(["ROLLBACK", "close"], Sql(server.Requests[^1]));
     }
 
     [Fact]

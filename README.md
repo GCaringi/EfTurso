@@ -330,7 +330,7 @@ The memory used no longer grows with the result, the first row arrives sooner, a
 
 ### Saving many rows
 
-`SaveChanges` sends up to **500 rows in one request**, and the `COMMIT` in a second one. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
+`SaveChanges` sends up to **500 rows in one request**, and the `COMMIT` in a second one, which also closes the stream on the server. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
 
 - `UseTurso(..., o => o.MaxBatchSize(n))` changes the number of rows per request; `MaxBatchSize(1)` sends one at a time. More than 500 gained nothing when measured.
 - A request is also closed when its values reach 4 MiB, so rows with large texts or BLOBs travel in smaller groups.
@@ -401,6 +401,8 @@ Prefer the async methods (`ExecuteReaderAsync`, `SaveChangesAsync`, ...) in web 
 ### Transactions and savepoints
 
 A transaction runs on one Hrana stream; a command on a connection with a pending transaction must have it assigned (`command.Transaction`), which EF Core does for you. Committing or rolling back twice throws an `InvalidOperationException`. Savepoints are supported (`Save`, `Rollback(name)`, `Release`), so EF Core can make `SaveChanges` inside your own transaction recoverable. Disposing a transaction that was not completed rolls it back, waiting at most 5 seconds; if the server cannot be reached the stream is simply abandoned and the server discards the transaction.
+
+The `COMMIT` and the `ROLLBACK` close the stream in the same request, so the end of a transaction costs one round trip and closing the connection after it costs none. For this reason a `COMMIT` that the server refuses, for example because of a foreign key declared `DEFERRABLE INITIALLY DEFERRED`, ends the transaction: nothing of it is saved, `Rollback` and `Dispose` work without a request, and calling `Commit` again throws an `InvalidOperationException`. Run the transaction again from the start. On a local file a refused `COMMIT` leaves the transaction open, as SQLite does.
 
 If the server closes the stream while the transaction is open, the transaction is lost. The statement that finds out throws a `HranaException`, and the following ones, `Commit` included, throw an `InvalidOperationException` instead of running outside the transaction. Roll back or dispose the transaction (no request is sent), then run it again from the start. `TursoRetryingExecutionStrategy` does not retry this error, except when the server says that the transaction was idle for too long (below).
 

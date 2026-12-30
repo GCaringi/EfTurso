@@ -195,18 +195,106 @@ public class TursoLostStreamTests
     }
 
     [Fact]
-    public void A_COMMIT_that_fails_and_closes_the_stream_can_still_be_rolled_back()
+    public void A_COMMIT_that_fails_ends_the_transaction_and_can_still_be_rolled_back()
     {
-        var server = new FakeServer { LosesStreamAt = 2, FailingSql = "COMMIT" };
+        var server = new FakeServer { FailingSql = "COMMIT" };
         using var connection = Open(server);
         using var transaction = (TursoTransaction)connection.BeginTransaction();
         Run(connection, transaction, "INSERT 1");
 
         var ex = Assert.Throws<HranaException>(transaction.Commit);
         Assert.Equal("SQLITE_CONSTRAINT", ex.HranaCode);
+        Assert.Throws<InvalidOperationException>(transaction.Commit);
 
         transaction.Rollback(); // the server has nothing left to undo: no request on a new stream
-        Assert.Equal(["BEGIN | INSERT 1 | get_autocommit", "COMMIT"], server.Requests);
+        Assert.Equal(["BEGIN | INSERT 1 | get_autocommit", "COMMIT | close"], server.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_ROLLBACK_that_fails_on_dispose_leaves_the_connection_usable(bool async)
+    {
+        var server = new FakeServer { FailingSql = "ROLLBACK" };
+        using var connection = Open(server);
+        var transaction = (TursoTransaction)connection.BeginTransaction();
+        Run(connection, transaction, "INSERT 1");
+
+        if (async)
+        {
+            await transaction.DisposeAsync();
+        }
+        else
+        {
+            transaction.Dispose();
+        }
+
+        Assert.IsType<HranaException>(transaction.DisposeRollbackFailure);
+        Run(connection, null, "INSERT 2");
+        Assert.Equal(["ROLLBACK | close", "INSERT 2 | close"], server.Requests[^2..]);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task The_end_of_a_transaction_closes_its_stream_in_the_same_request(bool commit, bool async)
+    {
+        var server = new FakeServer();
+        var connection = Open(server);
+        var transaction = (TursoTransaction)connection.BeginTransaction();
+        Run(connection, transaction, "INSERT 1");
+
+        var end = (commit, async) switch
+        {
+            (true, true) => transaction.CommitAsync(),
+            (true, false) => Task.Run(transaction.Commit),
+            (false, true) => transaction.RollbackAsync(),
+            (false, false) => Task.Run(transaction.Rollback),
+        };
+        await end;
+        await transaction.DisposeAsync();
+        await connection.DisposeAsync();
+
+        // Closing the connection has nothing left to close.
+        Assert.Equal(["BEGIN | INSERT 1 | get_autocommit", (commit ? "COMMIT" : "ROLLBACK") + " | close"], server.Requests);
+    }
+
+    [TursoFact]
+    public void A_COMMIT_refused_by_the_server_saves_nothing_and_the_connection_goes_on()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var (parent, child) = ("cfp_" + id, "cfc_" + id);
+        using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        connection.Open();
+        Run(connection, null, $"CREATE TABLE {parent} (id INTEGER PRIMARY KEY)");
+        Run(connection, null, $"CREATE TABLE {child} (id INTEGER PRIMARY KEY, p INTEGER REFERENCES {parent}(id) DEFERRABLE INITIALLY DEFERRED)");
+        try
+        {
+            using (var transaction = (TursoTransaction)connection.BeginTransaction())
+            {
+                Run(connection, transaction, $"INSERT INTO {child} VALUES (1, 99)"); // checked by the COMMIT
+                var error = Assert.Throws<HranaException>(transaction.Commit);
+                Assert.Contains("FOREIGN KEY", error.Message, StringComparison.OrdinalIgnoreCase);
+                transaction.Rollback();
+            }
+
+            using (var transaction = (TursoTransaction)connection.BeginTransaction())
+            {
+                Run(connection, transaction, $"INSERT INTO {child} VALUES (2, 1)");
+                Run(connection, transaction, $"INSERT INTO {parent} VALUES (1)");
+                transaction.Commit();
+            }
+
+            using var ids = Command(connection, null, $"SELECT group_concat(id) FROM {child}");
+            Assert.Equal("2", ids.ExecuteScalar()?.ToString());
+        }
+        finally
+        {
+            Run(connection, null, $"DROP TABLE {child}");
+            Run(connection, null, $"DROP TABLE {parent}");
+        }
     }
 
     [Theory]
@@ -386,7 +474,7 @@ public class TursoLostStreamTests
         Run(connection, transaction, "INSERT 3");
         transaction.Commit();
 
-        Assert.Equal(["INSERT 3 | get_autocommit", "COMMIT"], server.Requests[^2..]);
+        Assert.Equal(["INSERT 3 | get_autocommit", "COMMIT | close"], server.Requests[^2..]);
     }
 
     [Fact]
