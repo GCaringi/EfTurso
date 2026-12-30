@@ -4,9 +4,11 @@ using System.Text.Json;
 namespace EfTurso.Client;
 
 /// <summary>
-/// The statements of one pipeline call and how they are sent.
+/// The statements of one pipeline call and how they are sent. <paramref name="RowChecks"/> is only for
+/// <see cref="HranaRequestKind.Atomic"/>: for each statement, whether it must change exactly one row.
 /// </summary>
-internal readonly record struct HranaRequest(IReadOnlyList<HranaBatchStatement> Statements, HranaRequestKind Kind);
+internal readonly record struct HranaRequest(
+    IReadOnlyList<HranaBatchStatement> Statements, HranaRequestKind Kind, IReadOnlyList<bool>? RowChecks = null);
 
 internal enum HranaRequestKind
 {
@@ -18,6 +20,9 @@ internal enum HranaRequestKind
 
     /// <summary>All of them are the steps of one <c>batch</c> request that stops at the first failure.</summary>
     Chain,
+
+    /// <summary>Like <see cref="Chain"/>, but in a transaction of its own that begins and ends in the same batch (#275).</summary>
+    Atomic,
 
     /// <summary>The only "statement" is a script: a text with several statements, sent as one <c>sequence</c> request.</summary>
     Sequence,
@@ -58,6 +63,15 @@ internal static class HranaRequestWriter
     private static readonly HranaBatchStatement ForeignKeys = new(ForeignKeysSql);
 
     private static readonly HranaBatchStatement Begin = new("BEGIN");
+
+    private static readonly HranaBatchStatement Commit = new("COMMIT");
+
+    private static readonly HranaBatchStatement Rollback = new("ROLLBACK");
+
+    // Fails unless the statement before it changed exactly one row: a batch has no condition on a number of rows, but it
+    // stops at an error, and json() of something that is not JSON is one. changes() does not count what triggers and
+    // foreign key actions changed.
+    private static readonly HranaBatchStatement RowCheck = new("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('rows') END");
 
     // Writing never awaits, so one writer per thread is enough.
     [ThreadStatic]
@@ -131,6 +145,12 @@ internal static class HranaRequestWriter
                 WriteSteps(writer, request.Statements);
                 writer.WriteEndObject();
                 break;
+            case HranaRequestKind.Atomic:
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "batch"u8);
+                WriteAtomicSteps(writer, request);
+                writer.WriteEndObject();
+                break;
             case HranaRequestKind.Sequence or HranaRequestKind.Describe:
                 writer.WriteStartObject();
                 writer.WriteString("type"u8, request.Kind == HranaRequestKind.Sequence ? "sequence"u8 : "describe"u8);
@@ -170,18 +190,72 @@ internal static class HranaRequestWriter
         writer.WriteStartArray("steps"u8);
         for (var i = 0; i < statements.Count; i++)
         {
-            writer.WriteStartObject();
-            if (i > 0)
-            {
-                writer.WriteStartObject("condition"u8);
-                writer.WriteString("type"u8, "ok"u8);
-                writer.WriteNumber("step"u8, i - 1);
-                writer.WriteEndObject();
-            }
+            WriteStep(writer, statements[i], i);
+        }
 
-            WriteStatement(writer, statements[i]);
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    // A step that runs only if the one before it succeeded.
+    private static void WriteStep(Utf8JsonWriter writer, HranaBatchStatement statement, int index)
+    {
+        writer.WriteStartObject();
+        if (index > 0)
+        {
+            writer.WriteStartObject("condition"u8);
+            WriteOk(writer, index - 1);
             writer.WriteEndObject();
         }
+
+        WriteStatement(writer, statement);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteOk(Utf8JsonWriter writer, int step)
+    {
+        writer.WriteString("type"u8, "ok"u8);
+        writer.WriteNumber("step"u8, step);
+    }
+
+    // BEGIN, the statements, each followed by its check if it has one, COMMIT and ROLLBACK. HranaHttpClient reads the
+    // results in the same order.
+    private static void WriteAtomicSteps(Utf8JsonWriter writer, HranaRequest request)
+    {
+        writer.WriteStartObject("batch"u8);
+        writer.WriteStartArray("steps"u8);
+        var step = 0;
+        WriteStep(writer, Begin, step++);
+        for (var i = 0; i < request.Statements.Count; i++)
+        {
+            WriteStep(writer, request.Statements[i], step++);
+            if (request.RowChecks![i])
+            {
+                WriteStep(writer, RowCheck, step++);
+            }
+        }
+
+        var commit = step;
+        WriteStep(writer, Commit, commit);
+
+        // Only if the BEGIN succeeded and the COMMIT did not, whether it failed or was skipped.
+        writer.WriteStartObject();
+        writer.WriteStartObject("condition"u8);
+        writer.WriteString("type"u8, "and"u8);
+        writer.WriteStartArray("conds"u8);
+        writer.WriteStartObject();
+        WriteOk(writer, 0);
+        writer.WriteEndObject();
+        writer.WriteStartObject();
+        writer.WriteString("type"u8, "not"u8);
+        writer.WriteStartObject("cond"u8);
+        WriteOk(writer, commit);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        WriteStatement(writer, Rollback);
+        writer.WriteEndObject();
 
         writer.WriteEndArray();
         writer.WriteEndObject();
