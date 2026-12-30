@@ -452,6 +452,20 @@ A transaction takes the write lock at its **first write**, so many of them can r
 
 ### Using the ADO.NET provider directly
 
+The types and members have the shape of `Microsoft.Data.Sqlite`:
+
+```csharp
+await using var connection = new TursoConnection(connectionString);
+await connection.OpenAsync();
+
+await using var command = new TursoCommand("SELECT Name FROM Blogs WHERE Id = @id", connection);
+command.Parameters.Add(new TursoParameter("@id", 1));
+await using var reader = await command.ExecuteReaderAsync();
+```
+
+- `CreateCommand`, `BeginTransaction`, `ExecuteReader`, `Parameters` and their asynchronous versions return the types of the provider, so there is nothing to cast. `TursoCommand.Transaction` only accepts a `TursoTransaction`.
+- **`DbType` and `Size` of a parameter have no effect.** A value is stored according to its .NET type (see the [types table](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#types)), and never cut to `Size`, while `Microsoft.Data.Sqlite` cuts it. To store another type, convert the value.
+- C# takes a constant zero for an enum, so `new TursoParameter("@n", 0L)` calls the constructor with a `DbType`. It throws an `ArgumentException` instead of storing NULL. Write `0`, `(object)0L` or `AddWithValue("@n", 0L)`; variables are not affected.
 - **`Open()` does not contact the server.** Hrana is plain HTTP, so a wrong URL, a bad token or a network failure only appear when the first command runs. `Open()` only validates the connection string. To check reachability and credentials up front, run `SELECT 1` or read `ServerVersion` (the server's `sqlite_version()`, asked once per open connection).
 - `ConnectionString` cannot change while the connection is open, and `StateChange` is raised on open and close.
 - In asynchronous code close with `await using`, `CloseAsync` or `DisposeAsync`. If a transaction was left open, closing asks the server to drop it and waits up to 2 seconds for the answer: the asynchronous methods await it, `Close` and `Dispose` block the thread.
