@@ -321,8 +321,11 @@ The memory used no longer grows with the result, the first row arrives sooner, a
 
 ### Saving many rows
 
-`SaveChanges` sends up to **500 rows in one request**, and the `COMMIT` in a second one, which also closes the stream on the server. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
+`SaveChanges` sends up to **500 rows in one request**. When they are all the rows of the save, the transaction is in the same request, `COMMIT` included (#275): the server checks that each statement changed its row, and commits or rolls back by itself. With more rows, or with new rows that need the generated key of other new rows, there is one request for each group and one for the `COMMIT`. Inserting 1,000 rows on Turso Cloud took about 0.25 seconds instead of 40 (#143). A single row is one request without a transaction, as before.
 
+- A save in one request has no transaction on the client, like the save of a single row: the log shows no `BEGIN` and `COMMIT`. If a row was changed or deleted by somebody else, nothing is saved and the provider runs the save again with a transaction, so you get the same `DbUpdateConcurrencyException` as always, two requests later.
+- These saves keep the transaction of EF Core and a separate `COMMIT`: inside a transaction of yours, with a transaction or command interceptor, with `EnableRetryOnFailure` (see [the risk of a lost answer](#one-request-and-retries)), on a table with `UseSqlReturningClause(false)`, and with `context.Database.AutoTransactionBehavior = AutoTransactionBehavior.Always`, which is how you turn the single request off.
+- <a id="one-request-and-retries"></a>If the answer is lost, because of a timeout or of the network, a save in one request may have been committed or not: look at the data before you save again. This is why `EnableRetryOnFailure`, which saves again by itself, turns the single request off: with a separate `COMMIT` a lost answer to the rows means that nothing was saved.
 - `UseTurso(..., o => o.MaxBatchSize(n))` changes the number of rows per request; `MaxBatchSize(1)` sends one at a time. More than 500 gained nothing when measured.
 - A request is also closed when its values reach 4 MiB, so rows with large texts or BLOBs travel in smaller groups.
 - The command timeout applies to each request, so to all the rows in it.
@@ -353,7 +356,7 @@ Rules:
 - Still applied: the token (sent with every request), `MaxResponseSize`, the command timeout, cancellation and the `https` rule (`http` only for loopback).
 - No longer applied: `ConnectionLifetime` and `ConnectTimeout`, because they belong to the handler. Configure them on your `SocketsHttpHandler` (`PooledConnectionLifetime`, `ConnectTimeout`).
 - Compressed responses are up to your handler too: they are off unless you set `AutomaticDecompression = DecompressionMethods.All` on it. Large results are then several times smaller on the network.
-- Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests of a transaction: a handler that resends a request cannot know which statements are safe to repeat.
+- Retries: a resilience handler and `EnableRetryOnFailure` both retry. Use one of them, or keep the handler's retries off for the requests that write: a handler that resends a request cannot know which statements are safe to repeat.
 
 ### Tracing
 

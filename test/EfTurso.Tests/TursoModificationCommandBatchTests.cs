@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace EfTurso.Tests;
 
 /// <summary>
-/// What <c>SaveChanges</c> sends when it changes several rows (#143), against a fake server: the requests, the limits
+/// What <c>SaveChanges</c> sends when it changes several rows (#143, #275), against a fake server: the requests, the limits
 /// of a batch and the entity reported for a failure. The results on a real server are checked by the functional tests.
 /// </summary>
 public class TursoModificationCommandBatchTests
@@ -32,6 +32,7 @@ public class TursoModificationCommandBatchTests
     private sealed class FakeServer : HttpMessageHandler
     {
         private long _lastId;
+        private bool _changedNothing;
 
         // One entry per request, with the SQL of its statements. "batch:" marks the statements of a Hrana batch.
         public List<List<string>> Requests { get; } = [];
@@ -42,7 +43,16 @@ public class TursoModificationCommandBatchTests
         public string? FailsOn { get; init; }
 
         // The update or delete that has this text as a parameter matches no row.
-        public string? MatchesNothing { get; init; }
+        public string? MatchesNothing { get; set; }
+
+        // Called after each request, to change the data between one and the next.
+        public Action<FakeServer>? AfterRequest { get; init; }
+
+        // The COMMIT inside a batch fails with this code.
+        public string? CommitFails { get; init; }
+
+        // The COMMIT inside a batch has neither a result nor an error.
+        public bool CommitIsNotAnswered { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -62,6 +72,7 @@ public class TursoModificationCommandBatchTests
                 });
             }
 
+            AfterRequest?.Invoke(this);
             var ends = sent[^1] is "COMMIT" or "ROLLBACK" || requests[^1]!["type"]!.GetValue<string>() == "close";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -85,11 +96,32 @@ public class TursoModificationCommandBatchTests
             var failed = false;
             foreach (var step in steps)
             {
-                sent.Add("batch: " + Sql(step!["stmt"]!));
-                var result = failed ? null : Run(step["stmt"]!);
-                errors.Add(result is null && !failed ? "{\"message\":\"it failed\",\"code\":\"SQLITE_CONSTRAINT\"}" : "null");
-                results.Add(result ?? "null");
-                failed |= result is null;
+                // Every step depends on the one before it, except the ROLLBACK, which runs when the COMMIT did not work.
+                var sql = Sql(step!["stmt"]!);
+                var condition = step["condition"]?["type"]?.GetValue<string>();
+                Assert.Equal(sql == "ROLLBACK" ? "and" : results.Count == 0 ? null : "ok", condition);
+                if (sql == "ROLLBACK" ? !failed : failed)
+                {
+                    results.Add("null");
+                    errors.Add("null");
+                    continue;
+                }
+
+                var isCheck = sql.Contains("changes()", StringComparison.Ordinal);
+                sent.Add(isCheck ? "batch: check" : "batch: " + sql);
+                var code = isCheck ? (_changedNothing ? "SQLITE_ERROR" : null) : sql == "COMMIT" ? CommitFails : null;
+                var result = code is null ? Run(step["stmt"]!) : null;
+                if (result is null)
+                {
+                    failed = true;
+                    errors.Add($"{{\"message\":\"it failed\",\"code\":\"{code ?? "SQLITE_CONSTRAINT"}\"}}");
+                }
+                else
+                {
+                    errors.Add("null");
+                }
+
+                results.Add(result is null || (sql == "COMMIT" && CommitIsNotAnswered) ? "null" : result);
             }
 
             return $"{{\"type\":\"ok\",\"response\":{{\"type\":\"batch\",\"result\":{{\"step_results\":[{string.Join(",", results)}],\"step_errors\":[{string.Join(",", errors)}]}}}}}}";
@@ -109,6 +141,7 @@ public class TursoModificationCommandBatchTests
                 return null;
             }
 
+            _changedNothing = Has(MatchesNothing);
             var sql = Sql(statement);
             var value = sql.Contains("RETURNING \"Id\"", StringComparison.Ordinal) ? ++_lastId
                 : sql.Contains("RETURNING 1", StringComparison.Ordinal) ? 1
@@ -120,7 +153,8 @@ public class TursoModificationCommandBatchTests
     }
 
     private static TestContext CreateContext(
-        FakeServer server, int? maxBatchSize = null, AutoTransactionBehavior transactions = AutoTransactionBehavior.WhenNeeded, IInterceptor? interceptor = null)
+        FakeServer server, int? maxBatchSize = null, AutoTransactionBehavior transactions = AutoTransactionBehavior.WhenNeeded, IInterceptor? interceptor = null,
+        Action<TursoDbContextOptionsBuilder>? configure = null)
     {
         var options = new DbContextOptionsBuilder()
             .UseTurso("Server=https://db.example", o =>
@@ -130,6 +164,8 @@ public class TursoModificationCommandBatchTests
                 {
                     o.MaxBatchSize(size);
                 }
+
+                configure?.Invoke(o);
             });
         if (interceptor is not null)
         {
@@ -162,14 +198,21 @@ public class TursoModificationCommandBatchTests
 
         Assert.Equal(20, await SaveAsync(context, async));
 
-        // BEGIN and all the rows, then the COMMIT.
-        Assert.Equal([21, 1], server.Requests.Select(r => r.Count));
-        Assert.Equal("BEGIN", server.Requests[0][0]);
-        Assert.All(server.Requests[0].Skip(1), sql => Assert.StartsWith("batch: INSERT", sql, StringComparison.Ordinal));
+        // BEGIN, each row with its check, COMMIT.
+        var sent = Assert.Single(server.Requests);
+        Assert.Equal(42, sent.Count);
+        Assert.Equal("batch: BEGIN", sent[0]);
+        Assert.Equal("batch: COMMIT", sent[^1]);
+        Assert.All(sent[1..^1].Chunk(2), pair =>
+        {
+            Assert.StartsWith("batch: INSERT", pair[0], StringComparison.Ordinal);
+            Assert.Equal("batch: check", pair[1]);
+        });
         Assert.Equal(Enumerable.Range(1, 20).Select(i => (long)i), items.Select(i => i.Id));
 
         // Every statement carries its own two parameters only.
-        Assert.All(server.ParametersPerStatement.Skip(1).Take(20), count => Assert.Equal(2, count));
+        Assert.Equal(20, server.ParametersPerStatement.Count(count => count == 2));
+        Assert.All(server.ParametersPerStatement, count => Assert.True(count is 0 or 2));
     }
 
     [Fact]
@@ -188,7 +231,7 @@ public class TursoModificationCommandBatchTests
     [Theory]
     [InlineData(1, new[] { 2, 1, 1, 1, 1, 1 })] // one row per request, as before
     [InlineData(2, new[] { 3, 2, 1, 1 })]
-    [InlineData(null, new[] { 6, 1 })]
+    [InlineData(null, new[] { 12 })] // BEGIN, 5 rows with their checks, COMMIT
     public async Task MaxBatchSize_limits_the_rows_of_a_request(int? maxBatchSize, int[] expected)
     {
         var server = new FakeServer();
@@ -215,7 +258,7 @@ public class TursoModificationCommandBatchTests
     [Fact]
     public async Task Contexts_with_a_different_MaxBatchSize_do_not_share_it()
     {
-        foreach (var (size, requests) in new[] { (1, 5), (4, 2), (1, 5) })
+        foreach (var (size, requests) in new[] { (1, 5), (4, 1), (1, 5) })
         {
             var server = new FakeServer();
             await using var context = CreateContext(server, size);
@@ -244,7 +287,7 @@ public class TursoModificationCommandBatchTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Several_rows_take_two_requests_with_the_end_of_the_context_included(bool async)
+    public async Task Several_rows_take_one_request_with_the_end_of_the_context_included(bool async)
     {
         var server = new FakeServer();
         await using (var context = CreateContext(server))
@@ -253,8 +296,7 @@ public class TursoModificationCommandBatchTests
             await SaveAsync(context, async);
         }
 
-        Assert.Equal(2, server.Requests.Count);
-        Assert.Equal(["COMMIT"], server.Requests[1]);
+        Assert.Single(server.Requests);
     }
 
     [Theory]
@@ -270,7 +312,35 @@ public class TursoModificationCommandBatchTests
 
         Assert.Same(items[2], Assert.Single(ex.Entries).Entity);
         Assert.Equal("SQLITE_CONSTRAINT", Assert.IsType<HranaException>(ex.InnerException).HranaCode);
-        Assert.Equal("ROLLBACK", server.Requests[^1][0]);
+        Assert.Equal("batch: ROLLBACK", Assert.Single(server.Requests)[^1]);
+    }
+
+    [Theory]
+    [InlineData("SQLITE_CONSTRAINT", false)]
+    [InlineData("SQLITE_BUSY", true)] // nothing was saved, so it is safe to try again
+    public async Task A_COMMIT_that_fails_is_a_DbUpdateException(string code, bool transient)
+    {
+        var server = new FakeServer { CommitFails = code };
+        await using var context = CreateContext(server);
+        Add(context, 2);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        var inner = Assert.IsType<HranaException>(ex.InnerException);
+        Assert.Equal((code, transient), (inner.HranaCode, inner.IsTransient));
+        Assert.Equal("batch: ROLLBACK", Assert.Single(server.Requests)[^1]);
+    }
+
+    [Fact]
+    public async Task A_COMMIT_without_an_answer_does_not_pass_for_a_save()
+    {
+        var server = new FakeServer { CommitIsNotAnswered = true };
+        await using var context = CreateContext(server);
+        Add(context, 2);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.All(context.ChangeTracker.Entries(), entry => Assert.Equal(EntityState.Added, entry.State));
     }
 
     [Theory]
@@ -290,7 +360,116 @@ public class TursoModificationCommandBatchTests
         var ex = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => SaveAsync(context, async));
 
         Assert.Same(items[1], Assert.Single(ex.Entries).Entity);
-        Assert.Equal("ROLLBACK", server.Requests[^1][0]);
+
+        // The server stopped at the check; then the same rows in a transaction of EF Core, which finds the conflict.
+        Assert.Equal(["batch: check", "batch: ROLLBACK"], server.Requests[0][^2..]);
+        Assert.Equal("BEGIN", server.Requests[1][0]);
+        Assert.Equal(["ROLLBACK"], server.Requests[2]);
+        Assert.Equal(3, server.Requests.Count);
+    }
+
+    private static Item[] Change(TestContext context, int count)
+    {
+        var items = Enumerable.Range(1, count).Select(i => new Item { Id = i, Name = "item " + i }).ToArray();
+        context.AttachRange(items.AsEnumerable());
+        foreach (var item in items)
+        {
+            item.Data = [1];
+        }
+
+        return items;
+    }
+
+    private sealed class IgnoreConflicts : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult> ThrowingConcurrencyExceptionAsync(
+            ConcurrencyExceptionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+            => new(InterceptionResult.Suppress());
+    }
+
+    [Fact]
+    public async Task A_conflict_that_the_application_ignores_still_saves_the_other_rows()
+    {
+        var server = new FakeServer { MatchesNothing = "item 2" };
+        await using var context = CreateContext(server, interceptor: new IgnoreConflicts());
+        Change(context, 3);
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal(["COMMIT"], server.Requests[^1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_that_is_back_the_second_time_is_saved(bool async)
+    {
+        var server = new FakeServer { MatchesNothing = "item 2", AfterRequest = s => s.MatchesNothing = null };
+        await using var context = CreateContext(server);
+        Change(context, 3);
+
+        Assert.Equal(3, await SaveAsync(context, async));
+
+        Assert.Equal(3, server.Requests.Count);
+        Assert.Equal(["COMMIT"], server.Requests[^1]);
+        Assert.Null(context.Database.CurrentTransaction);
+    }
+
+    private sealed class WatchTransactions : DbTransactionInterceptor
+    {
+        public int Committed { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Committed++;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData("always")]
+    [InlineData("transaction interceptor")]
+    [InlineData("command interceptor")]
+    [InlineData("retries")]
+    [InlineData("own transaction")]
+    public async Task These_keep_the_transaction_of_EF_Core(string reason)
+    {
+        var server = new FakeServer();
+        var watch = new WatchTransactions();
+        await using var context = CreateContext(
+            server,
+            transactions: reason == "always" ? AutoTransactionBehavior.Always : AutoTransactionBehavior.WhenNeeded,
+            interceptor: reason switch
+            {
+                "transaction interceptor" => watch,
+                "command interceptor" => new TaggingInterceptor(extraStatement: null),
+                _ => null,
+            },
+            configure: o =>
+            {
+                if (reason == "retries")
+                {
+                    o.EnableRetryOnFailure();
+                }
+            });
+        Add(context, 3);
+
+        if (reason == "own transaction")
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        else
+        {
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal("BEGIN", server.Requests[0][0]);
+        Assert.Equal(["COMMIT"], server.Requests[^1]);
+        Assert.DoesNotContain(server.Requests.SelectMany(r => r), sql => sql is "batch: COMMIT" or "batch: check");
+        Assert.Equal(reason == "transaction interceptor" ? 1 : 0, watch.Committed);
     }
 
     [Fact]

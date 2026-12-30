@@ -516,6 +516,42 @@ internal sealed class HranaHttpClient : ITursoClient
         return await SendAsync(request, response => ParseChainResult(response, statements.Count), timeout, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Executes the statements in a transaction that begins and ends in the same request (#275). The server commits only
+    /// if every statement succeeded, and every one marked in <paramref name="rowChecks"/> changed exactly one row;
+    /// otherwise it rolls everything back. Not for a connection with an open transaction.
+    /// </summary>
+    /// <returns>One result per statement, or null when a statement did not change one row: nothing was saved.</returns>
+    /// <exception cref="HranaException">A statement or the <c>COMMIT</c> failed: nothing was saved.</exception>
+    public IReadOnlyList<HranaExecuteResult>? ExecuteAtomic(
+        IReadOnlyList<HranaBatchStatement> statements,
+        IReadOnlyList<bool> rowChecks,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+        => _syncSend
+            ? Send(BuildAtomicRequest(statements, rowChecks), response => ParseAtomicResult(response, rowChecks), timeout, cancellationToken)
+            : ExecuteAtomicAsync(statements, rowChecks, timeout, cancellationToken).GetAwaiter().GetResult();
+
+    /// <summary>The asynchronous twin of <see cref="ExecuteAtomic"/>.</summary>
+    public async Task<IReadOnlyList<HranaExecuteResult>?> ExecuteAtomicAsync(
+        IReadOnlyList<HranaBatchStatement> statements,
+        IReadOnlyList<bool> rowChecks,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+        => await SendAsync(
+            BuildAtomicRequest(statements, rowChecks), response => ParseAtomicResult(response, rowChecks), timeout, cancellationToken).ConfigureAwait(false);
+
+    private HranaRequest BuildAtomicRequest(IReadOnlyList<HranaBatchStatement> statements, IReadOnlyList<bool> rowChecks)
+    {
+        if (_keepStreamOpen)
+        {
+            throw new InvalidOperationException("The connection already has a transaction.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNotEqual(rowChecks.Count, statements.Count);
+        return new HranaRequest(statements, HranaRequestKind.Atomic, rowChecks);
+    }
+
     // The one batch request of a chain, or null for no statements.
     private static HranaRequest? BuildChainRequest(IReadOnlyList<HranaBatchStatement> statements)
     {
@@ -962,13 +998,14 @@ internal sealed class HranaHttpClient : ITursoClient
     // statement can leave the transaction open, and Added.Begin means that it began with this request.
     // With the transaction still open, SQLITE_BUSY means that another connection writes (#245). When it is lost instead,
     // the statements before this one may have been saved outside it, so running it again would not be safe.
+    // A request with a transaction of its own (rolledBack) leaves nothing behind when it fails, so it is safe too.
     private static HranaException StatementError(
-        string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null)
+        string message, string? code, PipelineResponse response, (int Index, int Count)? failedStatement = null, bool rolledBack = false)
         => new(message, code)
         {
             FailedStatement = failedStatement,
             TransactionRolledBack = response is { Loss: TransactionLoss.StreamClosed, Added.Begin: false } && code == "SQLITE_BUSY",
-            TransactionBusy = response is { Loss: TransactionLoss.None, Added.AutocommitCheck: true } && code == "SQLITE_BUSY",
+            TransactionBusy = (rolledBack || response is { Loss: TransactionLoss.None, Added.AutocommitCheck: true }) && code == "SQLITE_BUSY",
         };
 
     // Called after the results have been parsed, so that an error of the server (a constraint, a transaction timeout)
@@ -1371,6 +1408,72 @@ internal sealed class HranaHttpClient : ITursoClient
     private static List<HranaExecuteResult> ParseChainResult(PipelineResponse pipeline, int stepCount)
     {
         using var _ = pipeline;
+        var (stepResults, stepErrors) = GetSteps(pipeline, stepCount);
+
+        var results = new List<HranaExecuteResult>(stepCount);
+        for (var i = 0; i < stepCount; i++)
+        {
+            var error = stepErrors[i];
+            if (error.ValueKind != JsonValueKind.Null)
+            {
+                var (message, code) = ReadError(error);
+                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline, (i, stepCount));
+            }
+
+            results.Add(ParseStep(stepResults[i], i));
+        }
+
+        ThrowIfTransactionLost(pipeline);
+        return results;
+    }
+
+    private static HranaExecuteResult ParseStep(JsonElement result, int statement)
+        => result.ValueKind == JsonValueKind.Object
+            ? ParseStatementResult(result)
+            : throw Malformed($"statement {statement} has neither a result nor an error.");
+
+    // The steps are the ones HranaRequestWriter.WriteAtomicSteps writes. Null when a row check failed.
+    private static List<HranaExecuteResult>? ParseAtomicResult(PipelineResponse pipeline, IReadOnlyList<bool> rowChecks)
+    {
+        using var _ = pipeline;
+        var commit = 1 + rowChecks.Count + rowChecks.Count(c => c);
+        var (stepResults, stepErrors) = GetSteps(pipeline, commit + 2);
+
+        ThrowIfFailed(0, "BEGIN", null);
+        var results = new List<HranaExecuteResult>(rowChecks.Count);
+        var step = 1;
+        for (var i = 0; i < rowChecks.Count; i++)
+        {
+            ThrowIfFailed(step, $"statement {i}", (i, rowChecks.Count));
+            results.Add(ParseStep(stepResults[step++], i));
+            if (rowChecks[i] && stepErrors[step++].ValueKind != JsonValueKind.Null)
+            {
+                return stepResults[commit].ValueKind == JsonValueKind.Null
+                    ? null
+                    : throw Malformed("the transaction was committed although a statement failed.");
+            }
+        }
+
+        ThrowIfFailed(commit, "COMMIT", null);
+
+        // Without an explicit answer the rows must not pass for saved.
+        return stepResults[commit].ValueKind == JsonValueKind.Object
+            ? results
+            : throw Malformed("the COMMIT has neither a result nor an error.");
+
+        void ThrowIfFailed(int index, string what, (int, int)? failedStatement)
+        {
+            if (stepErrors[index].ValueKind != JsonValueKind.Null)
+            {
+                var (message, code) = ReadError(stepErrors[index]);
+                throw StatementError($"Hrana error in {what}: {message}", code, pipeline, failedStatement, rolledBack: true);
+            }
+        }
+    }
+
+    // The results and the errors of the steps of a batch, one of each for every step.
+    private static (JsonElement Results, JsonElement Errors) GetSteps(PipelineResponse pipeline, int stepCount)
+    {
         var entry = GetResults(pipeline.Root, expectedCount: 1, pipeline.Added)[pipeline.Added.Skip];
 
         if (entry.ValueKind != JsonValueKind.Object)
@@ -1413,27 +1516,7 @@ internal sealed class HranaHttpClient : ITursoClient
                 $"expected {stepCount} step(s) but received {stepResults.GetArrayLength()} result(s) and {stepErrors.GetArrayLength()} error(s).");
         }
 
-        var results = new List<HranaExecuteResult>(stepCount);
-        for (var i = 0; i < stepCount; i++)
-        {
-            var error = stepErrors[i];
-            if (error.ValueKind != JsonValueKind.Null)
-            {
-                var (message, code) = ReadError(error);
-                throw StatementError($"Hrana error in statement {i}: {message}", code, pipeline, (i, stepCount));
-            }
-
-            var result = stepResults[i];
-            if (result.ValueKind != JsonValueKind.Object)
-            {
-                throw Malformed($"statement {i} has neither a result nor an error.");
-            }
-
-            results.Add(ParseStatementResult(result));
-        }
-
-        ThrowIfTransactionLost(pipeline);
-        return results;
+        return (stepResults, stepErrors);
     }
 
     internal static object?[] DecodeRow(JsonElement row)

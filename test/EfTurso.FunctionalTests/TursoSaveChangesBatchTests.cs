@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace EfTurso.FunctionalTests;
 
 /// <summary>
-/// <c>SaveChanges</c> with several rows in one request (#143), on a real server: what is stored, the generated keys and
+/// <c>SaveChanges</c> with several rows in one request (#143, #275), on a real server: what is stored, the generated keys and
 /// what is left after a failure. The requests themselves are checked by the unit tests, on a fake server.
 /// </summary>
 [Collection("Cloud")]
@@ -157,6 +157,81 @@ public class TursoSaveChangesBatchTests
             Assert.Same(author.Books[1], Assert.Single(ex.Entries).Entity);
             await using var check = CreateContext();
             Assert.Equal(["1", "2", "3"], await check.Books.OrderBy(b => b.Title).Select(b => b.Title).ToListAsync());
+        });
+
+    private sealed class CountingHandler() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        public int Requests { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    // A file has no requests to count, so there only the data is checked.
+    [TursoTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task The_whole_save_is_one_request_unless_a_row_is_gone(bool async)
+        => RunAsync(async () =>
+        {
+            using var handler = new CountingHandler();
+            using var http = new HttpClient(handler);
+            await using var db = new LibraryContext(new DbContextOptionsBuilder().UseTurso(TursoTestTarget.ConnectionString, o =>
+            {
+                if (!TursoTestTarget.IsLocalFile)
+                {
+                    o.UseHttpClient(http);
+                }
+            }).Options);
+            async Task<int> CountAsync(Func<Task> action)
+            {
+                handler.Requests = 0;
+                await action();
+                return TursoTestTarget.IsLocalFile ? -1 : handler.Requests;
+            }
+
+            var authors = Enumerable.Range(1, 500).Select(i => new Author { Name = "author " + i }).ToArray();
+            db.AddRange(authors.AsEnumerable());
+            var insert = await CountAsync(() => SaveAsync(db, async));
+
+            // A trigger that changes other rows must not disturb the count of the rows of the statement.
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER batch_trigger AFTER UPDATE ON batch_authors BEGIN INSERT INTO batch_notes (Text) VALUES ('a'); INSERT INTO batch_notes (Text) VALUES ('b'); END");
+            authors[0].Name = "changed";
+            db.RemoveRange(authors[2..]); // with the update and the insert 500 rows, the most in one batch
+            db.Add(new Author { Name = "new" });
+            var mixed = await CountAsync(() => SaveAsync(db, async));
+
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM batch_authors WHERE Name = 'new'");
+            authors[0].Name = "not saved";
+            db.Remove(db.Authors.Local.Single(a => a.Name == "new"));
+            var conflict = await CountAsync(() => Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => SaveAsync(db, async)));
+
+            Assert.Equal(TursoTestTarget.IsLocalFile ? (-1, -1, -1) : (1, 1, 3), (insert, mixed, conflict));
+            await using var check = CreateContext();
+            Assert.Equal(["changed", "author 2"], await check.Authors.OrderBy(a => a.Id).Select(a => a.Name).ToListAsync());
+            Assert.Equal(2, await check.Notes.CountAsync());
+        });
+
+    [TursoFact]
+    public Task A_foreign_key_checked_by_the_COMMIT_stores_nothing()
+        => RunAsync(async () =>
+        {
+            await using var db = CreateContext();
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE batch_books");
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE batch_books (Id INTEGER PRIMARY KEY, AuthorId INTEGER NOT NULL REFERENCES batch_authors (Id) DEFERRABLE INITIALLY DEFERRED, Title TEXT NOT NULL, Version INTEGER NOT NULL)");
+            db.AddRange(new Book { AuthorId = 98, Title = "1" }, new Book { AuthorId = 99, Title = "2" });
+
+            await Assert.ThrowsAnyAsync<Exception>(() => db.SaveChangesAsync());
+
+            await using var check = CreateContext();
+            Assert.Equal(0, await check.Books.CountAsync());
+            check.Add(new Author { Name = "the connection still works" });
+            Assert.Equal(1, await check.SaveChangesAsync());
         });
 
     [TursoFact]

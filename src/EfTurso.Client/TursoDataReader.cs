@@ -56,6 +56,15 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         : this([new ReaderResultSet(cursor.Columns, cursor.DeclaredTypes, hasRow ? [cursor.Row] : [])], -1, connectionToClose)
         => _cursor = cursor;
 
+    /// <summary>
+    /// The answer to a command with <see cref="TursoCommand.RowChecks"/> when a statement did not change one row: nothing
+    /// was saved, and there is nothing to read.
+    /// </summary>
+    internal static TursoDataReader ForFailedRowCheck() => new([], null, []) { RowCheckFailed = true };
+
+    /// <summary>See <see cref="ForFailedRowCheck"/>.</summary>
+    internal bool RowCheckFailed { get; private init; }
+
     private static (IReadOnlyList<string>, IReadOnlyList<string?>, IReadOnlyList<IReadOnlyList<object?>>) Describe(ReaderResultSet set)
         => (set.Columns, set.DeclaredTypes ?? Array.Empty<string?>(), set.Rows);
 
