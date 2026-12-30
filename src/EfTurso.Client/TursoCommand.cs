@@ -12,15 +12,19 @@ public sealed class TursoCommand : DbCommand
 {
     private readonly TursoParameterCollection _parameters = new();
     private TursoConnection? _connection;
+    private TursoTransaction? _transaction;
 
+    /// <summary>Creates an empty command.</summary>
     public TursoCommand()
     {
     }
 
-    public TursoCommand(string commandText, TursoConnection connection)
+    /// <summary>Creates a command with its SQL and, if given, its connection and transaction.</summary>
+    public TursoCommand(string? commandText, TursoConnection? connection = null, TursoTransaction? transaction = null)
     {
         CommandText = commandText;
         Connection = connection;
+        Transaction = transaction;
     }
 
     private string? _commandText;
@@ -96,13 +100,36 @@ public sealed class TursoCommand : DbCommand
                 $"A Turso command needs a {nameof(TursoConnection)}, not a {value.GetType().Name}.", nameof(value)),
         };
     }
+
+    /// <summary>The parameters of the command.</summary>
+    public new TursoParameterCollection Parameters => _parameters;
+
     protected override DbParameterCollection DbParameterCollection => _parameters;
+
     /// <summary>
     /// The transaction the command runs in. As with SqlClient and Microsoft.Data.Sqlite, a command on a
     /// connection that has a pending transaction must have that transaction assigned, and a command
     /// whose transaction is not the connection's current one is rejected when it executes.
     /// </summary>
-    protected override DbTransaction? DbTransaction { get; set; }
+    public new TursoTransaction? Transaction
+    {
+        get => _transaction;
+        set => _transaction = value;
+    }
+
+    /// <inheritdoc cref="Transaction" />
+    /// <exception cref="ArgumentException">The value is a transaction of another provider.</exception>
+    protected override DbTransaction? DbTransaction
+    {
+        get => _transaction;
+        set => _transaction = value switch
+        {
+            null => null,
+            TursoTransaction transaction => transaction,
+            _ => throw new ArgumentException(
+                $"A Turso command needs a {nameof(TursoTransaction)}, not a {value.GetType().Name}.", nameof(value)),
+        };
+    }
 
     public new TursoConnection? Connection
     {
@@ -191,8 +218,12 @@ public sealed class TursoCommand : DbCommand
         // Hrana does not support prepared statements explicitly — statements are sent as text
     }
 
-    protected override DbParameter CreateDbParameter()
-        => new TursoParameter();
+    /// <summary>Creates a parameter. It has to be added to <see cref="Parameters" />.</summary>
+#pragma warning disable CA1822 // It hides an instance member of DbCommand.
+    public new TursoParameter CreateParameter() => new();
+#pragma warning restore CA1822
+
+    protected override DbParameter CreateDbParameter() => CreateParameter();
 
     /// <summary>
     /// Lets <c>ExecuteReader</c> run a text with several statements, in one request and stopping at the first failure,
@@ -240,11 +271,14 @@ public sealed class TursoCommand : DbCommand
         });
     }
 
+    /// <summary>Runs the command and returns its rows.</summary>
+    public new TursoDataReader ExecuteReader() => ExecuteReader(CommandBehavior.Default);
+
     /// <summary>
     /// Runs the command and returns its rows. With <see cref="CommandBehavior.SchemaOnly"/> the statement is not run: the
     /// server only parses it, and the reader has the columns and no rows.
     /// </summary>
-    protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+    public new TursoDataReader ExecuteReader(CommandBehavior behavior)
     {
         if ((behavior & CommandBehavior.SchemaOnly) != 0)
         {
@@ -268,8 +302,24 @@ public sealed class TursoCommand : DbCommand
         return OpenCursor(behavior) ?? ToReader(ExecuteCore(wantRows: true), behavior);
     }
 
-    /// <inheritdoc cref="ExecuteDbDataReader" />
+    protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => ExecuteReader(behavior);
+
+    /// <inheritdoc cref="ExecuteReader()" />
+    public new Task<TursoDataReader> ExecuteReaderAsync() => ExecuteReaderAsync(CommandBehavior.Default, CancellationToken.None);
+
+    /// <inheritdoc cref="ExecuteReader()" />
+    public new Task<TursoDataReader> ExecuteReaderAsync(CancellationToken cancellationToken)
+        => ExecuteReaderAsync(CommandBehavior.Default, cancellationToken);
+
+    /// <inheritdoc cref="ExecuteReader(CommandBehavior)" />
+    public new Task<TursoDataReader> ExecuteReaderAsync(CommandBehavior behavior)
+        => ExecuteReaderAsync(behavior, CancellationToken.None);
+
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+        => await ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc cref="ExecuteReader(CommandBehavior)" />
+    public new async Task<TursoDataReader> ExecuteReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {
         if ((behavior & CommandBehavior.SchemaOnly) != 0)
         {
@@ -379,7 +429,7 @@ public sealed class TursoCommand : DbCommand
         => (behavior & CommandBehavior.CloseConnection) != 0 ? Connection : null;
 
     private void ValidateTransaction(TursoConnection connection)
-        => ValidateTransaction(connection, DbTransaction);
+        => ValidateTransaction(connection, _transaction);
 
     // Shared with TursoBatch: the transaction a command (or batch) names must be the connection's current one.
     internal static void ValidateTransaction(TursoConnection connection, DbTransaction? transaction)

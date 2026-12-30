@@ -12,7 +12,7 @@ public class CloudConcurrentWriterTests(Xunit.Abstractions.ITestOutputHelper out
 {
     private static string UniqueTableName => "cloud_writer_probe_" + Guid.NewGuid().ToString("N")[..8];
 
-    private static void Execute(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
+    private static void Execute(TursoConnection connection, string sql, TursoTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

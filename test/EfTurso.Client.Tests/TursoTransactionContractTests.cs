@@ -101,7 +101,7 @@ public class TursoTransactionContractTests
         return (long)command.ExecuteScalar()!;
     }
 
-    private static void Run(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
+    private static void Run(TursoConnection connection, string sql, TursoTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
