@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Data;
 using System.Data.Common;
 
 namespace EfTurso.Client;
@@ -19,6 +20,21 @@ public sealed class TursoParameterCollection : DbParameterCollection
 
     public override object SyncRoot => ((ICollection)_parameters).SyncRoot;
 
+    /// <summary>The parameter at a position. A new one is refused if its name is already in the collection.</summary>
+    public new TursoParameter this[int index]
+    {
+        get => _parameters[index];
+        set => SetParameter(index, value);
+    }
+
+    /// <summary>The parameter with a name, whatever its prefix.</summary>
+    /// <exception cref="IndexOutOfRangeException">There is no parameter with that name.</exception>
+    public new TursoParameter this[string parameterName]
+    {
+        get => _parameters[RequireIndex(parameterName)];
+        set => SetParameter(parameterName, value);
+    }
+
     /// <summary>Adds a parameter and returns it.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">A parameter with the same name is already in the collection.</exception>
@@ -32,7 +48,15 @@ public sealed class TursoParameterCollection : DbParameterCollection
 
     /// <summary>Adds a new parameter with the given name and value, and returns it.</summary>
     public TursoParameter AddWithValue(string parameterName, object? value)
-        => Add(new TursoParameter { ParameterName = parameterName, Value = value });
+        => Add(new TursoParameter(parameterName, value));
+
+    /// <summary>
+    /// Adds a new parameter with the given name and type, and returns it, so that its value can be set. To add a value
+    /// use <see cref="AddWithValue"/>.
+    /// </summary>
+    /// <inheritdoc cref="TursoParameter(string?, DbType)" path="/exception"/>
+    public TursoParameter Add(string parameterName, DbType dbType)
+        => Add(new TursoParameter(parameterName, dbType));
 
     public override int Add(object value)
     {
@@ -89,10 +113,10 @@ public sealed class TursoParameterCollection : DbParameterCollection
     public override void RemoveAt(string parameterName) => _parameters.RemoveAt(RequireIndex(parameterName));
 
     protected override DbParameter GetParameter(int index)
-        => _parameters[index];
+        => this[index];
 
     protected override DbParameter GetParameter(string parameterName)
-        => _parameters[RequireIndex(parameterName)];
+        => this[parameterName];
 
     protected override void SetParameter(int index, DbParameter value)
     {
