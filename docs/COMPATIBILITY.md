@@ -129,7 +129,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | An aggregate of the outer query inside a subquery | **Unsupported** | `misuse of aggregate function`. 1 conformance test pins this. Works in 0.9.0-pre.10. |
 | `FULL JOIN` in your own SQL | **Partial** | Can fail with "requires an equality condition" although it has one, when the second table has an index on the column of the join. |
 | Names of tables | **Partial** | Kept in lower case, also in the classes that `dotnet ef dbcontext scaffold` generates. The migration history is found all the same. |
-| Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server, unless the connection string has `Foreign Keys=False`. |
+| Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every request or transaction that can write on a server, unless the connection string has `Foreign Keys=False`. |
 | `Mode=ReadOnly` | Supported | It is `PRAGMA query_only`: a write fails with `SQLITE_ERROR`, and SQL can turn it off again. |
 | `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
 | Functions, aggregates and collations in C# | **Partial** | One function for each name. The names of the engine are refused. A collation works in queries, not in a table or an index. The error of a function rolls the open transaction back. |

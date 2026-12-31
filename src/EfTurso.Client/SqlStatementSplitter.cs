@@ -63,6 +63,13 @@ internal static partial class SqlStatementSplitter
     }
 
     /// <summary>
+    /// Whether the statement can depend on <c>PRAGMA foreign_keys</c>: everything that can write, and a query that reads
+    /// the setting itself, with <c>pragma_foreign_keys</c>. When in doubt it says yes.
+    /// </summary>
+    public static bool NeedsForeignKeys(string sql)
+        => !IsQuery(sql) || sql.Contains("foreign_keys", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Whether the text begins with a word of a statement that changes rows, tables or indexes, and that can run inside a
     /// transaction. A <c>WITH</c> counts too, because what it begins comes later.
     /// </summary>

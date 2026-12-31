@@ -285,7 +285,7 @@ LINQ, `SaveChanges`, migrations, `EnableRetryOnFailure` and `dotnet ef dbcontext
 - The engine keeps the names of the tables in lower case. Queries do not notice, but `scaffold` generates the classes from those names.
 - Some SQL behaves differently from SQLite, in two cases **without an error**. LINQ queries are written so that this does not happen; SQL written by hand has to take care: see the [compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#turso-database).
 - One application can use `EfTurso` and `EfTurso.Database` together. A connection created for one engine is refused by the provider of the other.
-- On Turso Cloud this engine is an opt-in beta (`turso db create --tursodb`). `UseTursoDatabase("Server=turso://...;Token=...")` connects to such a database. The provider turns the foreign keys on there too, at the head of the request that opens each stream, so it costs no round trip. For a libSQL database, which is what Turso Cloud creates by default, use `EfTurso`.
+- On Turso Cloud this engine is an opt-in beta (`turso db create --tursodb`). `UseTursoDatabase("Server=turso://...;Token=...")` connects to such a database. The provider turns the foreign keys on there too, at the head of each request that can write, so it costs no round trip. On Turso Cloud that setting makes the next request to the database slow (about 600 ms instead of 40, measured in December 2026), so a request that only reads does not send it: reads are fast, except the first one after a write. For a libSQL database, which is what Turso Cloud creates by default, use `EfTurso`.
 
 ### Starting from an existing database
 

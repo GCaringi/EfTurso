@@ -54,9 +54,9 @@ internal static class HranaRequestWriter
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
-    /// What every new stream starts with. libSQL enforces the foreign keys by itself, but the new engine of Turso leaves
-    /// them off, and would accept a row that refers to nothing without an error. Inside a transaction the PRAGMA has no
-    /// effect, so it goes before the <c>BEGIN</c>. With <c>Foreign Keys=False</c> the statement turns them off instead.
+    /// What every new stream that can write starts with. libSQL enforces the foreign keys by itself, but the new engine
+    /// of Turso leaves them off, and would accept a row that refers to nothing without an error. Inside a transaction the
+    /// PRAGMA has no effect, so it goes before the <c>BEGIN</c>. With <c>Foreign Keys=False</c> the statement turns them off instead.
     /// </summary>
     public const string ForeignKeysSql = "PRAGMA foreign_keys=ON";
 
@@ -117,11 +117,11 @@ internal static class HranaRequestWriter
     }
 
     /// <summary>
-    /// The body of a <c>/v3/cursor</c> request, which has room for one batch and nothing else: the query is its second
-    /// step, after <see cref="ForeignKeysSql"/>.
+    /// The body of a <c>/v3/cursor</c> request: one batch, with the query as its only step. It writes nothing, so it does
+    /// not need <see cref="ForeignKeysSql"/>.
     /// </summary>
-    public static byte[] WriteCursor(HranaBatchStatement query, bool foreignKeys)
-        => Write(null, new HranaRequest([Pragma(foreignKeys), query], HranaRequestKind.Cursor), foreignKeys: null, begin: false, HranaTrailer.None);
+    public static byte[] WriteCursor(HranaBatchStatement query)
+        => Write(null, new HranaRequest([query], HranaRequestKind.Cursor), foreignKeys: null, begin: false, HranaTrailer.None);
 
     /// <summary>The request that only closes a stream.</summary>
     public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), foreignKeys: null, begin: false, HranaTrailer.Close);
