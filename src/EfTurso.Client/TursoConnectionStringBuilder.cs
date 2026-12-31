@@ -185,13 +185,19 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         set => SetValue(DefaultTimeoutKey, value?.ToString(CultureInfo.InvariantCulture));
     }
 
-    /// <summary>Whether the foreign keys are enforced (default <see langword="true"/>).</summary>
+    /// <summary>
+    /// Whether the foreign keys are enforced (default <see langword="true"/>). A value that is written is also sent to a
+    /// server; without one the client turns them on only where the engine leaves them off.
+    /// </summary>
     /// <exception cref="ArgumentException">The value is neither <c>true</c> nor <c>false</c>.</exception>
     public bool ForeignKeys
     {
         get => GetBool(ForeignKeysKey, whenMissing: true);
-        set => SetValue(ForeignKeysKey, value ? null : "false");
+        set => SetValue(ForeignKeysKey, value ? "true" : "false");
     }
+
+    /// <summary><see cref="ForeignKeys"/>, or <see langword="null"/> when the connection string does not say it.</summary>
+    internal bool? WrittenForeignKeys => GetValue(ForeignKeysKey) is null ? null : ForeignKeys;
 
     /// <summary>
     /// How a <see cref="Guid"/> is stored (default <see cref="TursoGuidFormat.Text"/>). For ADO.NET only: EF Core refuses

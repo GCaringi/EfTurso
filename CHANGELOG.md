@@ -20,6 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
 
 ### Changed
+- The client knows which engine a server runs, from `UseTurso` or `UseTursoDatabase` (#330). libSQL never gets `PRAGMA foreign_keys=ON`, which it does not need: only Turso Database does. **`UseTurso`, or a `TursoConnection` alone, with an `https://` address of a server that runs Turso Database does not turn the foreign keys on there**: use `EfTurso.Database`, or write `Foreign Keys=True` in the connection string. `turso://` addresses are recognized.
+- `TursoConnectionStringBuilder.ForeignKeys = true` writes `Foreign Keys=true` instead of leaving the key out (#330).
 - **Breaking for existing data:** a `decimal` is stored in one form, the one of `Microsoft.Data.Sqlite`: `10m` and `10.00m` are both `10.0`, `1.50m` is `1.5` (#322). See the entry under "Fixed" for the reason. No digit is lost, but the zeros at the end do not come back. Values stored by an earlier version keep the old form, and `==` can stop finding them. Convert each `decimal` column once, for example in a migration with `migrationBuilder.Sql`:
 
   ```sql
@@ -42,7 +44,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `==`, `!=`, `Contains`, `Distinct` and `GroupBy` over `decimal` give the right rows (#322). The values are compared as texts, and the same number could be stored as `10`, `10.0` or `10.00`: `p.Price == 10m` did not find a price saved as `10m`, without an error. For existing data see "Changed".
 - `TursoConnection.ServerVersion` can be read for the first time inside a transaction (#314). It failed with an `InvalidOperationException`, unless it had been read before the transaction began.
 - A connection whose transaction could not be rolled back by `Dispose`, for example because the server did not answer, can be used again (#274). Its next commands failed with "The transaction stream was lost after a failed request".
-- Foreign keys are enforced on a server that runs Turso Database (#269). The engine leaves them off, so a row that referred to nothing was saved without an error and `ON DELETE CASCADE` did nothing. The provider now sends `PRAGMA foreign_keys=ON` at the head of the request that opens each stream, to every server: no extra round trip, and nothing changes on libSQL, which already enforces them. A `PRAGMA foreign_keys=OFF` of the application still works for the rest of its stream.
+- Foreign keys are enforced on a server that runs Turso Database (#269). The engine leaves them off, so a row that referred to nothing was saved without an error and `ON DELETE CASCADE` did nothing. The provider now sends `PRAGMA foreign_keys=ON` at the head of the request that opens a stream, only to that engine (#330): no extra round trip, and nothing changes on libSQL, which already enforces them. A `PRAGMA foreign_keys=OFF` of the application still works for the rest of its stream.
 - `EnsureCreated` creates the tables in an empty database of that engine (#269). It took the internal tables of the engine for tables of the application and did nothing.
 
 ## [10.0.1-beta] - 2026-12-28

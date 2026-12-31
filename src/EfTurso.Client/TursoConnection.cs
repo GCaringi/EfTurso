@@ -12,6 +12,7 @@ namespace EfTurso.Client;
 public sealed partial class TursoConnection : DbConnection
 {
     private string? _connectionString;
+    private LocalEngine? _engine;
     private TursoConnectionStringBuilder? _parsed;
     private ConnectionState _state = ConnectionState.Closed;
     private ITursoClient? _client;
@@ -40,11 +41,31 @@ public sealed partial class TursoConnection : DbConnection
     internal TursoConnection(string? connectionString, LocalEngine engine)
     {
         _connectionString = connectionString;
-        Engine = engine;
+        _engine = engine;
     }
 
-    /// <summary>What opens a local file; <see langword="null"/> for a connection that can only reach a server.</summary>
-    internal LocalEngine? Engine { get; set; }
+    /// <summary>
+    /// What opens a local file, and the engine a server is expected to run; <see langword="null"/> for a connection that
+    /// can only reach a server, until it is given to a context.
+    /// </summary>
+    internal LocalEngine? Engine
+    {
+        get => _engine;
+        set
+        {
+            _engine = value;
+            if (_client is HranaHttpClient client)
+            {
+                client.ForeignKeys = ServerForeignKeys(Parsed); // the connection was open already
+            }
+        }
+    }
+
+    // What to say to the server about the foreign keys: what is written in the connection string, or else to turn them on
+    // where the engine leaves them off. Null says nothing, for libSQL, which enforces them by itself (#330).
+    private bool? ServerForeignKeys(TursoConnectionStringBuilder builder)
+        => builder.WrittenForeignKeys
+            ?? (_engine is { ServerLeavesForeignKeysOff: true } || HranaHttpClient.IsTursoDatabaseUrl(builder.Server ?? string.Empty) ? true : null);
 
     /// <summary>
     /// An <see cref="System.Net.Http.HttpClient"/> the application owns (for example from <c>IHttpClientFactory</c>
@@ -302,6 +323,7 @@ public sealed partial class TursoConnection : DbConnection
         }
 
         ThrowIfServerHasFunctions();
+        var serverForeignKeys = ServerForeignKeys(builder);
         var streaming = builder.Streaming;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
@@ -311,7 +333,7 @@ public sealed partial class TursoConnection : DbConnection
         }
 
         _client = _httpClient is { } provided
-            ? new HranaHttpClient(server, provided, builder.Token, builder.MaxResponseSize) { ForeignKeys = foreignKeys }
+            ? new HranaHttpClient(server, provided, builder.Token, builder.MaxResponseSize) { ForeignKeys = serverForeignKeys }
             : new HranaHttpClient(
                 server,
                 builder.Token,
@@ -319,7 +341,7 @@ public sealed partial class TursoConnection : DbConnection
                 builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
                 builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null)
             {
-                ForeignKeys = foreignKeys,
+                ForeignKeys = serverForeignKeys,
             };
         Streaming = streaming;
         SetState(ConnectionState.Open);
