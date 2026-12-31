@@ -812,8 +812,8 @@ internal sealed class HranaHttpClient : ITursoClient
             _baton, request, added.ForeignKeys ? ForeignKeys : null, added.Begin, added.AutocommitCheck ? HranaTrailer.AutocommitCheck : HranaTrailer.Close);
     }
 
-    // On Turso Cloud, a database of the new engine takes about 600 ms instead of 40 for the request that comes after one
-    // with the PRAGMA (#327), so a request that only reads goes without it. A transaction may write later, and a script is
+    // On Turso Cloud, a database of the new engine at times takes about 600 ms instead of 40 for the request that comes
+    // after one with the PRAGMA (#327), so a request that only reads goes without it. A transaction may write later, and a script is
     // not looked into: both always have it. The server refuses a second statement hidden after a query.
     private bool NeedsForeignKeys(HranaRequest request)
     {
