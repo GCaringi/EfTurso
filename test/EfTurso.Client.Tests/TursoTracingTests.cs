@@ -93,7 +93,7 @@ public sealed class TursoTracingTests : IDisposable
                 ? (200, Pipeline())
                 : _answer(context.Request.Url!.AbsolutePath);
             context.Response.StatusCode = status;
-            context.Response.OutputStream.Write(Encoding.UTF8.GetBytes(body));
+            context.Response.OutputStream.Write(Encoding.UTF8.GetBytes(NewStreamHandler.Answer(request, body)));
             context.Response.Close();
         }
         catch (Exception)
@@ -103,7 +103,7 @@ public sealed class TursoTracingTests : IDisposable
     }
 
     private static string Pipeline(params string[] results)
-        => NewStreamHandler.WithResult("{\"baton\":null,\"results\":[" + string.Join(",", [.. results, Closed]) + "]}");
+        => "{\"baton\":null,\"results\":[" + string.Join(",", [.. results, Closed]) + "]}";
 
     private static string Batch(int steps)
         => Pipeline("{\"type\":\"ok\",\"response\":{\"type\":\"batch\",\"result\":{\"step_results\":["

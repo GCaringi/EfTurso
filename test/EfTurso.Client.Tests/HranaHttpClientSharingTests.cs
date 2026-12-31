@@ -120,7 +120,7 @@ public class HranaHttpClientSharingTests
     public async Task A_normal_response_passes_with_a_small_limit()
     {
         var http = new HttpClient(new NewStreamHandler(new CapturingHandler(_ => Ok(OneResult)))) { BaseAddress = new Uri("https://db.example") };
-        using var client = new HranaHttpClient(http, maxResponseSize: NewStreamHandler.WithResult(OneResult).Length);
+        using var client = new HranaHttpClient(http, maxResponseSize: OneResult.Length);
 
         var result = await client.ExecuteStmtAsync("SELECT 1");
 

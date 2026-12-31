@@ -56,12 +56,13 @@ public class TursoMethodCallTranslatorProvider : SqliteMethodCallTranslatorProvi
             var right = factory.ApplyTypeMapping(arguments[2], mapping);
 
             // The engines fail on a NULL, and one row without a vector would stop the whole query. EF Core takes the
-            // condition away where a value cannot be NULL.
+            // condition away where a value cannot be NULL. The function must not say that it passes a NULL on: EF Core 11
+            // would then take the condition away everywhere.
             return factory.Case(
                 [
                     new CaseWhenClause(
                         factory.AndAlso(factory.IsNotNull(left), factory.IsNotNull(right)),
-                        factory.Function(name, [left, right], nullable: true, argumentsPropagateNullability: [true, true], typeof(double)))
+                        factory.Function(name, [left, right], nullable: true, argumentsPropagateNullability: [false, false], typeof(double)))
                 ],
                 elseResult: null);
         }
