@@ -133,6 +133,76 @@ public sealed class SqliteFileTests : IDisposable
     }
 
     [Fact]
+    public void Functions_of_the_application_run_in_SQL()
+    {
+        using var connection = Open();
+        TestInfrastructure.FunctionChecks.Run(connection);
+
+        // One name can have a function for each number of arguments, and none of them touches REGEXP.
+        connection.CreateFunction("f", (long x) => x);
+        connection.CreateFunction("f", (long x, long y) => x + y);
+        Assert.Equal("1,3", Scalar(connection, "SELECT f(1) || ',' || f(1, 2)"));
+        Assert.Equal(1L, Scalar(connection, "SELECT 'abc' REGEXP '^a'"));
+
+        // A function of SQLite can be replaced.
+        connection.CreateFunction("upper", (string x) => "my " + x);
+        Assert.Equal("my a", Scalar(connection, "SELECT upper('a')"));
+    }
+
+    [Fact]
+    public void Functions_live_as_long_as_their_connection()
+        => TestInfrastructure.FunctionChecks.Memory(() => Open());
+
+    [Fact]
+    public void An_index_uses_a_function_and_a_collation_of_the_application()
+    {
+        using var connection = Open();
+        var fail = false;
+        connection.CreateFunction("size", (string x) => x.Length, isDeterministic: true);
+        connection.CreateCollation("LENGTH", (x, y) => fail ? throw new InvalidDataException("not now") : x.Length.CompareTo(y.Length));
+        Run(connection, "CREATE TABLE t (v TEXT COLLATE LENGTH UNIQUE)");
+        Run(connection, "CREATE INDEX i ON t (size(v))");
+        Run(connection, "INSERT INTO t VALUES ('ccc'), ('a')");
+        Assert.Equal("SQLITE_CONSTRAINT", Assert.Throws<TursoException>(() => Run(connection, "INSERT INTO t VALUES ('b')")).SqliteCode);
+        Assert.Equal("a,ccc", Scalar(connection, "SELECT group_concat(v) FROM (SELECT v FROM t ORDER BY v)"));
+        Assert.Equal("ccc", Scalar(connection, "SELECT v FROM t WHERE size(v) = 3"));
+
+        // SQLite would save a row in the wrong place of the index.
+        fail = true;
+        Assert.IsType<InvalidDataException>(Assert.Throws<TursoException>(() => Run(connection, "INSERT INTO t VALUES ('bb')")).InnerException);
+        using (var transaction = connection.BeginTransaction())
+        {
+            Assert.IsType<InvalidDataException>(Assert.Throws<TursoException>(() => Run(connection, "INSERT INTO t VALUES ('bb')")).InnerException);
+            Assert.ThrowsAny<Exception>(transaction.Commit);
+        }
+
+        fail = false;
+        Assert.Equal(2L, Scalar(connection, "SELECT COUNT(*) FROM t"));
+        Assert.Equal("ok", Scalar(connection, "PRAGMA integrity_check"));
+        Assert.Equal(1, Run(connection, "INSERT INTO t VALUES ('bb')"));
+    }
+
+    [Fact]
+    public void A_timeout_stops_a_query_that_calls_a_function()
+    {
+        using var connection = OpenWith("Mode=Memory;Default Timeout=1");
+        connection.CreateFunction("same", (long x) => x);
+        connection.CreateCollation("ANY", string.CompareOrdinal);
+        Assert.Throws<TimeoutException>(
+            () => Scalar(connection, "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT same(i) FROM n) SELECT COUNT(*) FROM n"));
+        Assert.Equal(1L, Scalar(connection, "SELECT same(1)"));
+    }
+
+    [Fact]
+    public void The_formats_of_the_connection_string_apply_to_a_function()
+    {
+        using var connection = OpenWith("Mode=Memory;Guid Format=Blob");
+        var id = Guid.NewGuid();
+        connection.CreateFunction("same", (Guid x) => x == id ? x : Guid.Empty);
+        Assert.Equal(id.ToByteArray(), Scalar(connection, "SELECT same(@v)", ("@v", id)));
+    }
+
+    [Fact]
     public void Only_a_new_file_gets_the_WAL_mode()
     {
         using (var connection = Open())

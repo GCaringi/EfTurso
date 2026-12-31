@@ -46,6 +46,52 @@ internal unsafe struct TursoDatabaseConfig
     public uint OpenFlags;
 }
 
+/// <summary><c>turso_extension_value_type_t</c>: the types of the values of a function, with other numbers than <see cref="TursoValueKind"/>.</summary>
+internal enum TursoFunctionValueKind
+{
+    Null = 0,
+    Integer = 1,
+    Float = 2,
+    Text = 3,
+    Blob = 4,
+    Error = 5,
+}
+
+/// <summary><c>turso_value_t</c>, an argument or the result of a function.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct TursoFunctionValue
+{
+    public TursoFunctionValueKind Kind;
+
+    /// <summary>A union: an integer, the bits of a float, or the address of one of the structures below.</summary>
+    public long Data;
+}
+
+/// <summary><c>turso_extension_text_t</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct TursoFunctionText
+{
+    public int Subtype;
+    public byte* Text;
+    public uint Length;
+}
+
+/// <summary><c>turso_extension_blob_t</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct TursoFunctionBlob
+{
+    public byte* Data;
+    public ulong Length;
+}
+
+/// <summary><c>turso_extension_error_t</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct TursoFunctionError
+{
+    public int Code;
+    public TursoFunctionText* Message;
+}
+
 /// <summary>
 /// The C interface of the engine (<c>turso.h</c>), at the version of the
 /// <c>Turso.Data.Native</c> package. Check it again when that version changes.
@@ -77,6 +123,35 @@ internal static unsafe partial class TursoDatabaseNativeMethods
 
     [LibraryImport(Library)]
     public static partial long turso_connection_last_insert_rowid(nint connection);
+
+    [LibraryImport(Library)]
+    public static partial TursoStatus turso_connection_register_scalar_function(
+        nint connection, byte* name, int arguments, byte deterministic, nint context,
+        delegate* unmanaged[Cdecl]<nint, int, TursoFunctionValue*, nint, nint, TursoFunctionValue> function,
+        nint contextDestructor,
+        delegate* unmanaged[Cdecl]<TursoFunctionValue*, void> valueDestructor,
+        byte** error);
+
+    [LibraryImport(Library)]
+    public static partial TursoStatus turso_connection_register_aggregate_function(
+        nint connection, byte* name, int arguments, nint context,
+        delegate* unmanaged[Cdecl]<nint, nint> init,
+        delegate* unmanaged[Cdecl]<nint, nint, int, TursoFunctionValue*, TursoFunctionValue> step,
+        delegate* unmanaged[Cdecl]<nint, nint, TursoFunctionValue> final,
+        nint contextDestructor, nint aggregateDestructor,
+        delegate* unmanaged[Cdecl]<TursoFunctionValue*, void> valueDestructor,
+        byte** error);
+
+    [LibraryImport(Library)]
+    public static partial TursoStatus turso_connection_unregister_function(nint connection, byte* name, byte** error);
+
+    [LibraryImport(Library)]
+    public static partial TursoStatus turso_connection_register_collation(
+        nint connection, byte* name, nint context,
+        delegate* unmanaged[Cdecl]<nint, byte*, nuint, byte*, nuint, int> compare, nint contextDestructor, byte** error);
+
+    [LibraryImport(Library)]
+    public static partial TursoStatus turso_connection_unregister_collation(nint connection, byte* name, byte** error);
 
     [LibraryImport(Library)]
     public static partial TursoStatus turso_connection_prepare_first(nint connection, byte* sql, nint* statement, nuint* tail, byte** error);
