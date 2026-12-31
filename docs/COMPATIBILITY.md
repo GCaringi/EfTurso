@@ -96,8 +96,8 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `Half` | REAL | **Partial**: ADO.NET parameters and `GetFieldValue<Half>` only, with `NaN` and the infinities stored as NULL. EF Core 10 does not map entity properties of this type (EF Core 11 does): add a conversion, `HasConversion(v => (double)v, v => (Half)v)`. |
 | `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
-| `Guid` | TEXT | Upper case. |
-| `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. |
+| `Guid` | TEXT | Upper case. `Guid Format=Blob` in the connection string is for ADO.NET only; with EF Core use `HasConversion<byte[]>()`. |
+| `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. `DateTime Format` and `DateTime Kind` in the connection string are for ADO.NET only. |
 | `byte[]` | BLOB | |
 | Any other CLR type | Not available | `The parameter value type '...' is not supported by the Turso provider.` Use a value converter. |
 
@@ -128,7 +128,8 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | An aggregate of the outer query inside a subquery | **Unsupported** | `misuse of aggregate function`. 1 conformance test pins this. Works in 0.9.0-pre.10. |
 | `FULL JOIN` in your own SQL | **Partial** | Can fail with "requires an equality condition" although it has one, when the second table has an index on the column of the join. |
 | Names of tables | **Partial** | Kept in lower case, also in the classes that `dotnet ef dbcontext scaffold` generates. The migration history is found all the same. |
-| Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server. |
+| Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server, unless the connection string has `Foreign Keys=False`. |
+| `Mode=ReadOnly` | Supported | It is `PRAGMA query_only`: a write fails with `SQLITE_ERROR`, and SQL can turn it off again. |
 | `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
 | On a server | **Partial** | An opt-in beta on Turso Cloud. There the client tests and a reduced EF Core suite passed on 29 December 2026 (756 and 69 tests). The full conformance suite passes on engine 0.9.0-pre.10 behind a test server of this repository, not on Turso Cloud, where it has not been run. |
 

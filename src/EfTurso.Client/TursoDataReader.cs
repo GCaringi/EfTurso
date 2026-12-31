@@ -20,6 +20,7 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     private IReadOnlyList<string?> _declaredTypes;
     private IReadOnlyList<IReadOnlyList<object?>> _rows;
     private readonly DbConnection? _connectionToClose;
+    private readonly TursoFormats _formats;
     private Dictionary<string, int>? _ordinals;
     private int _position = -1;
     private bool _closed;
@@ -30,8 +31,9 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         IReadOnlyList<string> columns,
         IReadOnlyList<string?>? declaredTypes,
         IReadOnlyList<IReadOnlyList<object?>> rows,
-        DbConnection? connectionToClose = null)
-        : this([new ReaderResultSet(columns, declaredTypes, rows)], -1, connectionToClose)
+        DbConnection? connectionToClose = null,
+        TursoFormats? formats = null)
+        : this([new ReaderResultSet(columns, declaredTypes, rows)], -1, connectionToClose, formats)
     {
     }
 
@@ -39,12 +41,14 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     internal TursoDataReader(
         IReadOnlyList<ReaderResultSet> resultSets,
         int recordsAffected,
-        DbConnection? connectionToClose = null)
+        DbConnection? connectionToClose = null,
+        TursoFormats? formats = null)
     {
         ArgumentOutOfRangeException.ThrowIfZero(resultSets.Count);
         _resultSets = resultSets;
         _recordsAffected = recordsAffected;
         _connectionToClose = connectionToClose;
+        _formats = formats ?? TursoFormats.Default;
         (_columns, _declaredTypes, _rows) = Describe(resultSets[0]);
     }
 
@@ -52,8 +56,8 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     /// A reader that takes the rows from the server while they are read. The first one has been read already, because
     /// <see cref="HasRows"/> and <see cref="GetFieldType"/> need it: it is the only one in the result set.
     /// </summary>
-    internal TursoDataReader(HranaCursor cursor, bool hasRow, DbConnection? connectionToClose)
-        : this([new ReaderResultSet(cursor.Columns, cursor.DeclaredTypes, hasRow ? [cursor.Row] : [])], -1, connectionToClose)
+    internal TursoDataReader(HranaCursor cursor, bool hasRow, DbConnection? connectionToClose, TursoFormats? formats)
+        : this([new ReaderResultSet(cursor.Columns, cursor.DeclaredTypes, hasRow ? [cursor.Row] : [])], -1, connectionToClose, formats)
         => _cursor = cursor;
 
     /// <summary>
@@ -191,9 +195,9 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
             : GetFieldType(ordinal).Name;
 
     // A date is TEXT (what this provider writes) or a number: SQLite's own date functions produce a
-    // Julian day (REAL, or INTEGER for whole days). Every date method goes through ToDateTime.
+    // Julian day (REAL, or INTEGER for whole days). The connection string can say that it is something else.
     public override DateTime GetDateTime(int ordinal)
-        => ToDateTime(this[ordinal], text => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        => _formats.ReadDateTime(this[ordinal]);
 
     // A decimal column is TEXT; a decimal computed by the query (SUM, arithmetic, ...) is REAL.
     public override decimal GetDecimal(int ordinal)
@@ -396,8 +400,7 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     }
 
     public override float GetFloat(int ordinal) => Convert.ToSingle(this[ordinal], CultureInfo.InvariantCulture);
-    public override Guid GetGuid(int ordinal) => Guid.Parse(
-        Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!);
+    public override Guid GetGuid(int ordinal) => _formats.ReadGuid(this[ordinal]);
     public override short GetInt16(int ordinal) => Convert.ToInt16(this[ordinal], CultureInfo.InvariantCulture);
     public override int GetInt32(int ordinal) => Convert.ToInt32(this[ordinal], CultureInfo.InvariantCulture);
     public override long GetInt64(int ordinal) => Convert.ToInt64(this[ordinal], CultureInfo.InvariantCulture);
@@ -702,24 +705,18 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     }
 
     /// <summary>
-    /// Reads a date with its offset. A text without an offset, and a number (a Julian day), are taken as UTC.
+    /// Reads a date with its offset. A number, and a text without an offset, are taken as UTC. With <c>DateTime Kind=Local</c>
+    /// in the connection string such a text is local.
     /// </summary>
     /// <exception cref="InvalidCastException">The value is NULL.</exception>
     public DateTimeOffset GetDateTimeOffset(int ordinal)
-    {
-        var value = NotNull(ordinal);
-        return value is long or double
-            ? new DateTimeOffset(ToDateTime(value, _ => default), TimeSpan.Zero)
-            : DateTimeOffset.Parse(
-                Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal);
-    }
+        => _formats.ReadDateTimeOffset(NotNull(ordinal));
 
     private DateOnly GetDateOnly(int ordinal)
     {
         var value = this[ordinal];
         return value is long or double
-            ? DateOnly.FromDateTime(ToDateTime(value, _ => default))
+            ? DateOnly.FromDateTime(_formats.ReadDateTime(value))
             : DateOnly.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
     }
 
@@ -744,50 +741,8 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         };
     }
 
-    // A number is a Julian day; anything else is text for <paramref name="parseText" />.
-    private static DateTime ToDateTime(object value, Func<string, DateTime> parseText)
-        => value switch
-        {
-            long julianDay => FromJulianDate(julianDay),
-            double julianDay => FromJulianDate(julianDay),
-            _ => parseText(Convert.ToString(value, CultureInfo.InvariantCulture)!),
-        };
-
     private byte[] GetBlob(int ordinal)
         => (byte[])this[ordinal];
-
-    private static DateTime FromJulianDate(double julianDate)
-    {
-        // Same algorithm as Microsoft.Data.Sqlite (from SQLite's date.c). The names below replace the one-letter
-        // ones of date.c: iJD = julianMs, Z = dayNumber, A = centuryStep, B = shifted, C = yearStep, D = leapDays,
-        // E = monthStep, X1 = monthDays.
-        var julianMs = (long)(julianDate * 86400000.0 + 0.5);
-        var dayNumber = (int)((julianMs + 43200000) / 86400000);
-        var centuryStep = (int)((dayNumber - 1867216.25) / 36524.25);
-        centuryStep = dayNumber + 1 + centuryStep - (centuryStep / 4);
-        var shifted = centuryStep + 1524;
-        var yearStep = (int)((shifted - 122.1) / 365.25);
-        var leapDays = (36525 * (yearStep & 32767)) / 100;
-        var monthStep = (int)((shifted - leapDays) / 30.6001);
-        var monthDays = (int)(30.6001 * monthStep);
-        var day = shifted - leapDays - monthDays;
-        var month = monthStep < 14 ? monthStep - 1 : monthStep - 13;
-        var year = month > 2 ? yearStep - 4716 : yearStep - 4715;
-
-        var secondOfDay = (int)((julianMs + 43200000) % 86400000);
-        var fracSecond = secondOfDay / 1000.0;
-        secondOfDay = (int)fracSecond;
-        fracSecond -= secondOfDay;
-        var hour = secondOfDay / 3600;
-        secondOfDay -= hour * 3600;
-        var minute = secondOfDay / 60;
-        fracSecond += secondOfDay - minute * 60;
-
-        var second = (int)fracSecond;
-        var millisecond = (int)Math.Round((fracSecond - second) * 1000.0);
-
-        return new DateTime(year, month, day, hour, minute, second, millisecond);
-    }
 
     public override int GetValues(object[] values)
     {

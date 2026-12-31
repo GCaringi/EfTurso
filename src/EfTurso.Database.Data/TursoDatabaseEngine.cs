@@ -7,5 +7,5 @@ internal sealed class TursoDatabaseEngine : LocalEngine
 {
     public static readonly TursoDatabaseEngine Instance = new();
 
-    public override ITursoClient Open(string path) => new TursoDatabaseClient(path);
+    public override ITursoClient Open(string path, TursoOpenMode mode, bool foreignKeys) => new TursoDatabaseClient(path, mode, foreignKeys);
 }

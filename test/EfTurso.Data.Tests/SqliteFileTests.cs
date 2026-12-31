@@ -56,6 +56,56 @@ public sealed class SqliteFileTests : IDisposable
         Assert.Equal("Body", Assert.Single(connection.GetSchema("Columns", ["Texts"]).Rows.Cast<System.Data.DataRow>())["COLUMN_NAME"]);
     }
 
+    private static TursoConnection OpenWith(string connectionString)
+    {
+        var connection = new TursoSqliteDataSource(connectionString).CreateConnection();
+        connection.Open();
+        return connection;
+    }
+
+    [Fact]
+    public async Task The_options_of_the_connection_string_apply_to_a_file()
+    {
+        await TestInfrastructure.OptionChecks.RunAsync(options => OpenWith($"Data Source={FilePath};{options}"));
+
+        using var memory = OpenWith("Mode=Memory");
+        Assert.Equal(":memory:", memory.DataSource);
+        Assert.Equal(1L, Scalar(memory, "SELECT 1"));
+    }
+
+    [Fact]
+    public void The_mode_decides_whether_a_file_is_created_and_written()
+    {
+        foreach (var mode in new[] { "ReadOnly", "ReadWrite" })
+        {
+            Assert.Equal("SQLITE_CANTOPEN", Assert.Throws<TursoException>(() => OpenWith($"Data Source={FilePath};Mode={mode}")).SqliteCode);
+            Assert.False(File.Exists(FilePath));
+        }
+
+        using (var create = OpenWith($"Data Source={FilePath};Mode=ReadWriteCreate"))
+        {
+            Run(create, "CREATE TABLE t (v)");
+        }
+
+        using (var write = OpenWith($"Data Source={FilePath};Mode=ReadWrite"))
+        {
+            Assert.Equal(1, Run(write, "INSERT INTO t VALUES (1)"));
+        }
+
+        using var read = OpenWith($"Data Source={FilePath};Mode=ReadOnly");
+        Assert.Equal(1L, Scalar(read, "SELECT COUNT(*) FROM t"));
+        Assert.Equal("SQLITE_READONLY", Assert.Throws<TursoException>(() => Run(read, "INSERT INTO t VALUES (2)")).SqliteCode);
+        Assert.Equal("SQLITE_READONLY", Assert.Throws<TursoException>(() => Run(read, "CREATE TABLE u (v)")).SqliteCode);
+    }
+
+    [Fact]
+    public void The_default_timeout_stops_a_query()
+    {
+        using var connection = OpenWith("Mode=Memory;Default Timeout=1");
+        Assert.Throws<TimeoutException>(
+            () => Scalar(connection, "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n"));
+    }
+
     [Fact]
     public void A_file_is_created_and_kept()
     {

@@ -56,11 +56,13 @@ internal static class HranaRequestWriter
     /// <summary>
     /// What every new stream starts with. libSQL enforces the foreign keys by itself, but the new engine of Turso leaves
     /// them off, and would accept a row that refers to nothing without an error. Inside a transaction the PRAGMA has no
-    /// effect, so it goes before the <c>BEGIN</c>.
+    /// effect, so it goes before the <c>BEGIN</c>. With <c>Foreign Keys=False</c> the statement turns them off instead.
     /// </summary>
     public const string ForeignKeysSql = "PRAGMA foreign_keys=ON";
 
-    private static readonly HranaBatchStatement ForeignKeys = new(ForeignKeysSql);
+    private static readonly HranaBatchStatement ForeignKeysOn = new(ForeignKeysSql);
+
+    private static readonly HranaBatchStatement ForeignKeysOff = new("PRAGMA foreign_keys=OFF");
 
     private static readonly HranaBatchStatement Begin = new("BEGIN");
 
@@ -79,10 +81,10 @@ internal static class HranaRequestWriter
 
     /// <param name="baton">The stream to continue, or null for a new one.</param>
     /// <param name="request">The statements of the caller.</param>
-    /// <param name="foreignKeys">Whether <see cref="ForeignKeysSql"/> goes before everything else.</param>
+    /// <param name="foreignKeys">Whether a new stream enforces them, which goes before everything else; null to send nothing about it.</param>
     /// <param name="begin">Whether a <c>BEGIN</c> goes in front of them.</param>
     /// <param name="trailer">What goes after them.</param>
-    public static byte[] Write(string? baton, HranaRequest request, bool foreignKeys, bool begin, HranaTrailer trailer)
+    public static byte[] Write(string? baton, HranaRequest request, bool? foreignKeys, bool begin, HranaTrailer trailer)
     {
         using var buffer = new PooledBuffer();
         var writer = _writer ??= new Utf8JsonWriter(buffer, Options);
@@ -118,18 +120,20 @@ internal static class HranaRequestWriter
     /// The body of a <c>/v3/cursor</c> request, which has room for one batch and nothing else: the query is its second
     /// step, after <see cref="ForeignKeysSql"/>.
     /// </summary>
-    public static byte[] WriteCursor(HranaBatchStatement query)
-        => Write(null, new HranaRequest([ForeignKeys, query], HranaRequestKind.Cursor), foreignKeys: false, begin: false, HranaTrailer.None);
+    public static byte[] WriteCursor(HranaBatchStatement query, bool foreignKeys)
+        => Write(null, new HranaRequest([Pragma(foreignKeys), query], HranaRequestKind.Cursor), foreignKeys: null, begin: false, HranaTrailer.None);
 
     /// <summary>The request that only closes a stream.</summary>
-    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), foreignKeys: false, begin: false, HranaTrailer.Close);
+    public static byte[] WriteClose(string baton) => Write(baton, new HranaRequest([], HranaRequestKind.Execute), foreignKeys: null, begin: false, HranaTrailer.Close);
 
-    private static void WriteRequests(Utf8JsonWriter writer, HranaRequest request, bool foreignKeys, bool begin, HranaTrailer trailer)
+    private static HranaBatchStatement Pragma(bool foreignKeys) => foreignKeys ? ForeignKeysOn : ForeignKeysOff;
+
+    private static void WriteRequests(Utf8JsonWriter writer, HranaRequest request, bool? foreignKeys, bool begin, HranaTrailer trailer)
     {
         writer.WriteStartArray("requests"u8);
-        if (foreignKeys)
+        if (foreignKeys is { } enforced)
         {
-            WriteExecute(writer, ForeignKeys);
+            WriteExecute(writer, Pragma(enforced));
         }
 
         if (begin)
