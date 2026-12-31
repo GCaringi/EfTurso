@@ -413,6 +413,41 @@ public sealed class TursoConnection : DbConnection
     protected override DbBatch CreateDbBatch()
         => new TursoBatch { Connection = this };
 
+    /// <summary>The collections that <see cref="GetSchema(string, string[])"/> can read, with the number of their restrictions.</summary>
+    public override DataTable GetSchema() => GetSchema(DbMetaDataCollectionNames.MetaDataCollections);
+
+    /// <inheritdoc cref="GetSchema(string, string[])"/>
+    public override DataTable GetSchema(string collectionName) => GetSchema(collectionName, []);
+
+    /// <summary>
+    /// Describes the database: <c>Tables</c>, <c>Columns</c>, <c>Indexes</c>, <c>IndexColumns</c> or <c>ForeignKeys</c>, each
+    /// with one request to a server. The tables of the engine are left out. <c>MetaDataCollections</c> and
+    /// <c>ReservedWords</c> ask nothing to the database and work on a closed connection too.
+    /// </summary>
+    /// <param name="collectionName">The name of the collection. The case does not matter.</param>
+    /// <param name="restrictionValues">
+    /// The values to look for, compared without case; <see langword="null"/> for any value. <c>Tables</c>: name, type
+    /// (<c>table</c> or <c>view</c>). <c>Columns</c>: table, column. <c>Indexes</c> and <c>ForeignKeys</c>: table, name.
+    /// <c>IndexColumns</c>: table, index, column.
+    /// </param>
+    /// <exception cref="ArgumentException">The collection does not exist, or it has fewer restrictions.</exception>
+    /// <exception cref="InvalidOperationException">The connection is closed.</exception>
+    public override DataTable GetSchema(string collectionName, string?[] restrictionValues)
+        => TursoSchema.Get(this, collectionName, restrictionValues);
+
+    /// <inheritdoc cref="GetSchema()"/>
+    public override Task<DataTable> GetSchemaAsync(CancellationToken cancellationToken = default)
+        => GetSchemaAsync(DbMetaDataCollectionNames.MetaDataCollections, cancellationToken);
+
+    /// <inheritdoc cref="GetSchema(string, string[])"/>
+    public override Task<DataTable> GetSchemaAsync(string collectionName, CancellationToken cancellationToken = default)
+        => GetSchemaAsync(collectionName, [], cancellationToken);
+
+    /// <inheritdoc cref="GetSchema(string, string[])"/>
+    public override Task<DataTable> GetSchemaAsync(
+        string collectionName, string?[] restrictionValues, CancellationToken cancellationToken = default)
+        => TursoSchema.GetAsync(this, collectionName, restrictionValues, cancellationToken);
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)

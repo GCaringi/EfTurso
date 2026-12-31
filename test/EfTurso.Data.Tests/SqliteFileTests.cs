@@ -46,6 +46,17 @@ public sealed class SqliteFileTests : IDisposable
     }
 
     [Fact]
+    public async Task GetSchema_describes_the_tables_of_a_file()
+    {
+        await using var connection = Open();
+        await TestInfrastructure.SchemaChecks.RunAsync(connection);
+
+        // A virtual table has columns for its own use: here one named like the table, and "rank".
+        Run(connection, "CREATE VIRTUAL TABLE Texts USING fts5(Body)");
+        Assert.Equal("Body", Assert.Single(connection.GetSchema("Columns", ["Texts"]).Rows.Cast<System.Data.DataRow>())["COLUMN_NAME"]);
+    }
+
+    [Fact]
     public void A_file_is_created_and_kept()
     {
         using (var connection = Open())
