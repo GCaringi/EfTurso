@@ -91,6 +91,20 @@ public class TursoConnectionContractTests
         Assert.Same(version, connection.ServerVersion); // asked once per open connection
     }
 
+    [TursoFact]
+    public void ServerVersion_can_be_read_for_the_first_time_inside_a_transaction()
+    {
+        using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+
+        Assert.Matches(@"^\d+\.\d+\.\d+", connection.ServerVersion);
+
+        using var command = new TursoCommand("SELECT 1", connection, transaction);
+        Assert.Equal(1L, command.ExecuteScalar()); // the transaction goes on
+        transaction.Commit();
+    }
+
     // ---- isolation level
 
     [Theory]
