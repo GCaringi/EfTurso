@@ -62,6 +62,25 @@ internal static partial class SqlStatementSplitter
         static bool Is(ReadOnlySpan<char> word, string keyword) => word.Equals(keyword, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Whether the text begins with a word of a statement that changes rows, tables or indexes, and that can run inside a
+    /// transaction. A <c>WITH</c> counts too, because what it begins comes later.
+    /// </summary>
+    public static bool IsWrite(string sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        for (var match = Words().Match(sql); match.Success; match = match.NextMatch())
+        {
+            var word = match.Groups["word"].Value;
+            if (word.Length > 0)
+            {
+                return word.ToUpperInvariant() is "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH" or "CREATE" or "ALTER" or "REINDEX";
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The statements of <paramref name="sql"/> in order, without their semicolon and without empty ones.</summary>
     public static List<SqlStatement> Split(string sql)
     {

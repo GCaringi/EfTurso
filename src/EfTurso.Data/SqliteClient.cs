@@ -33,7 +33,7 @@ internal sealed unsafe class SqliteClient : LocalClient
         {
             fixed (byte* name = "regexp\0"u8)
             {
-                Check(sqlite3_create_function_v2(Handle, name, 2, Utf8 | Deterministic, 0, &Regexp, 0, 0, 0));
+                Check(sqlite3_create_function_v2(Handle, name, 2, Utf8 | Deterministic, 0, &Regexp, null, null, 0));
             }
 
             // A server enforces them, SQLite as it was compiled.
@@ -96,14 +96,15 @@ internal sealed unsafe class SqliteClient : LocalClient
     protected override HranaExecuteResult Run(
         string sql, IReadOnlyList<HranaValue>? args, IReadOnlyList<NamedArg>? namedArgs, bool wantRows, Limit limit)
     {
+        var outer = _connection.Watch.Limit; // of the statement that needs a transaction around it
         _connection.Watch.Limit = limit; // before preparing it, which reads the schema and can wait too
         try
         {
-            return RunPrepared(PrepareSingle(sql), args, namedArgs, wantRows, limit);
+            return RunWithCallbacks(sql, () => RunPrepared(PrepareSingle(sql), args, namedArgs, wantRows, limit));
         }
         finally
         {
-            _connection.Watch.Limit = null;
+            _connection.Watch.Limit = outer;
         }
     }
 
@@ -114,13 +115,16 @@ internal sealed unsafe class SqliteClient : LocalClient
         {
             fixed (byte* text = ToNative(sql))
             {
+                var start = text;
                 var next = text;
                 while (Prepare(next, out next) is var statement && (statement != 0 || *next != 0))
                 {
                     if (statement != 0)
                     {
-                        RunPrepared(statement, null, null, false, limit);
+                        RunWithCallbacks(ReadText(start, (int)(next - start)), () => RunPrepared(statement, null, null, false, limit));
                     }
+
+                    start = next;
                 }
             }
         }
@@ -372,7 +376,193 @@ internal sealed unsafe class SqliteClient : LocalClient
         };
     }
 
+    // ---- functions and collations of the application
+
+    protected override void RegisterFunction(LocalFunction function, nint context)
+    {
+        var flags = function.IsDeterministic ? Utf8 | Deterministic : Utf8;
+        fixed (byte* name = Encoding.UTF8.GetBytes(function.Name + '\0'))
+        {
+            Check(function.Scalar is not null
+                ? sqlite3_create_function_v2(Handle, name, function.ArgumentCount, flags, context, &CallFunction, null, null, 0)
+                : sqlite3_create_function_v2(Handle, name, function.ArgumentCount, flags, context, null, &StepAggregate, &FinishAggregate, 0));
+        }
+    }
+
+    protected override void UnregisterFunction(string name, int argumentCount)
+    {
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(sqlite3_create_function_v2(Handle, text, argumentCount, Utf8, 0, null, null, null, 0));
+        }
+    }
+
+    protected override void RegisterCollation(string name, nint context)
+    {
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(sqlite3_create_collation_v2(Handle, text, Utf8, context, &Compare, 0));
+        }
+    }
+
+    protected override void UnregisterCollation(string name)
+    {
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(sqlite3_create_collation_v2(Handle, text, Utf8, 0, null, 0));
+        }
+    }
+
+    private static object?[] ReadArguments(int count, nint* arguments)
+    {
+        var values = new object?[count];
+        for (var i = 0; i < count; i++)
+        {
+            var value = arguments[i];
+            values[i] = sqlite3_value_type(value) switch
+            {
+                1 => sqlite3_value_int64(value),
+                2 => sqlite3_value_double(value),
+                3 => ReadText(sqlite3_value_text(value), sqlite3_value_bytes(value)),
+                4 => new ReadOnlySpan<byte>(sqlite3_value_blob(value), sqlite3_value_bytes(value)).ToArray(),
+                _ => null,
+            };
+        }
+
+        return values;
+    }
+
+    private static void SetResult(nint context, HranaValue value)
+    {
+        switch (value.Type)
+        {
+            case HranaValue.Kind.Integer:
+                sqlite3_result_int64(context, value.AsInteger);
+                break;
+
+            case HranaValue.Kind.Float:
+                sqlite3_result_double(context, value.AsFloat);
+                break;
+
+            // As in BindValue.
+            case HranaValue.Kind.Text:
+                var utf8 = Encoding.UTF8.GetBytes(value.AsText);
+                fixed (byte* text = &MemoryMarshal.GetArrayDataReference(utf8.Length == 0 ? [0] : utf8))
+                {
+                    sqlite3_result_text(context, text, utf8.Length, Transient);
+                }
+
+                break;
+
+            case HranaValue.Kind.Blob:
+                var bytes = value.AsBlob;
+                fixed (byte* blob = &MemoryMarshal.GetArrayDataReference(bytes.Length == 0 ? [0] : bytes))
+                {
+                    sqlite3_result_blob(context, blob, bytes.Length, Transient);
+                }
+
+                break;
+
+            default:
+                sqlite3_result_null(context);
+                break;
+        }
+    }
+
+    private static void SetError(nint context, string message)
+    {
+        var bytes = Encoding.UTF8.GetBytes(message + '\0');
+        fixed (byte* text = bytes)
+        {
+            sqlite3_result_error(context, text, bytes.Length - 1);
+        }
+    }
+
     // ---- called by SQLite: an exception must not leave these methods
+
+    // LocalCallback catches what the application throws. The catch blocks here are for the rest, such as a value too long.
+#pragma warning disable CA1031
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void CallFunction(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            if (LocalCallback.From(sqlite3_user_data(context)).Call(ReadArguments(count, arguments), out var result) is { } error)
+            {
+                SetError(context, error);
+            }
+            else
+            {
+                SetResult(context, result);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void StepAggregate(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            var callback = LocalCallback.From(sqlite3_user_data(context));
+
+            // SQLite gives each group a memory of its own, with zeros at the beginning.
+            var group = sqlite3_aggregate_context(context, sizeof(nint));
+            if (*group == 0)
+            {
+                *group = callback.BeginAggregate();
+            }
+
+            if (callback.Step(*group, ReadArguments(count, arguments)) is { } error)
+            {
+                SetError(context, error);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FinishAggregate(nint context)
+    {
+        try
+        {
+            // Null for a group without rows.
+            var group = sqlite3_aggregate_context(context, 0);
+            if (LocalCallback.From(sqlite3_user_data(context)).Finish(group is null ? 0 : *group, out var result) is { } error)
+            {
+                SetError(context, error);
+            }
+            else
+            {
+                SetResult(context, result);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Compare(nint state, int leftLength, byte* left, int rightLength, byte* right)
+    {
+        try
+        {
+            return LocalCallback.From(state).Compare(ReadText(left, leftLength), ReadText(right, rightLength));
+        }
+        catch (Exception)
+        {
+            return new ReadOnlySpan<byte>(left, leftLength).SequenceCompareTo(new ReadOnlySpan<byte>(right, rightLength));
+        }
+    }
+#pragma warning restore CA1031
 
     // "text REGEXP pattern" calls regexp(pattern, text). SQLite has the operator, but not the function. A NULL does not
     // match, as on Turso Cloud.
@@ -400,11 +590,7 @@ internal sealed unsafe class SqliteClient : LocalClient
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            var message = Encoding.UTF8.GetBytes(ex.Message + '\0');
-            fixed (byte* text = message)
-            {
-                sqlite3_result_error(context, text, message.Length - 1);
-            }
+            SetError(context, ex.Message);
         }
     }
 

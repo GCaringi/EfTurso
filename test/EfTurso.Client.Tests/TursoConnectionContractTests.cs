@@ -105,6 +105,26 @@ public class TursoConnectionContractTests
         transaction.Commit();
     }
 
+    // ---- functions of the application
+
+    [Fact]
+    public void A_server_cannot_call_a_function_of_the_application()
+    {
+        using var connection = new TursoConnection(Unreachable);
+        Assert.Contains("local file", Assert.Throws<NotSupportedException>(() => connection.CreateFunction("f", () => 1)).Message, StringComparison.Ordinal);
+        connection.Open();
+        Assert.Throws<NotSupportedException>(() => connection.CreateFunction("f", () => 1));
+        Assert.Throws<NotSupportedException>(() => connection.CreateAggregate("f", 0, (int count) => count + 1));
+        Assert.Throws<NotSupportedException>(() => connection.CreateCollation("C", string.CompareOrdinal));
+
+        // The address can come after the function.
+        using var later = new TursoConnection();
+        later.CreateFunction("f", () => 1);
+        later.ConnectionString = Unreachable;
+        Assert.Throws<NotSupportedException>(later.Open);
+        Assert.Equal(ConnectionState.Closed, later.State);
+    }
+
     // ---- isolation level
 
     [Theory]

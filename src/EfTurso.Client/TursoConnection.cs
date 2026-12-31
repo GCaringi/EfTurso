@@ -9,7 +9,7 @@ namespace EfTurso.Client;
 /// ADO.NET connection to a Turso/libSQL server, with the Hrana protocol. The <c>TursoSqliteDataSource</c> of the package
 /// EfTurso.Data, and <c>UseTurso</c>, create one that opens a local SQLite file too.
 /// </summary>
-public sealed class TursoConnection : DbConnection
+public sealed partial class TursoConnection : DbConnection
 {
     private string? _connectionString;
     private TursoConnectionStringBuilder? _parsed;
@@ -301,6 +301,7 @@ public sealed class TursoConnection : DbConnection
             return;
         }
 
+        ThrowIfServerHasFunctions();
         var streaming = builder.Streaming;
         var server = builder.Server;
         if (string.IsNullOrEmpty(server))
@@ -328,7 +329,18 @@ public sealed class TursoConnection : DbConnection
     {
         var engine = Engine ?? throw new InvalidOperationException(
             "This connection can only reach a server. To open a local file create it with TursoSqliteDataSource, of the package EfTurso.Data.");
-        _client = engine.Open(path, mode, foreignKeys);
+        var client = engine.Open(path, mode, foreignKeys);
+        try
+        {
+            RegisterAll((LocalClient)client);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+
+        _client = client;
         Streaming = false; // it is about the answers of a server
         SetState(ConnectionState.Open);
     }

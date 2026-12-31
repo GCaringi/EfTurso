@@ -40,6 +40,38 @@ public class TursoDatabaseConnectionTests
     }
 
     [Fact]
+    public void Functions_of_the_application_run_in_SQL()
+    {
+        using var database = new TemporaryDatabase();
+        using var connection = database.Open();
+        TestInfrastructure.FunctionChecks.Run(connection, errorEndsTransaction: true);
+
+        // One function for each name, and no collation in the schema.
+        connection.CreateFunction("f", (long x) => x);
+        connection.CreateFunction("f", (long x, long y) => x + y);
+        Assert.Equal(3L, connection.Scalar("SELECT f(1, 2)"));
+        Assert.Throws<TursoException>(() => connection.Scalar("SELECT f(1)"));
+        connection.CreateCollation("MINE", string.CompareOrdinal);
+
+        // The engine would go on using its own, without an error.
+        Assert.Throws<NotSupportedException>(() => connection.CreateFunction("Upper", (string x) => x));
+        Assert.Throws<NotSupportedException>(() => connection.CreateAggregate("sum", 0L, (long total, long x) => total + x));
+        Assert.Throws<NotSupportedException>(() => connection.CreateCollation("nocase", string.CompareOrdinal));
+        Assert.Equal("A", connection.Scalar("SELECT upper('a')"));
+        Assert.Contains(
+            "custom collations are not supported",
+            Assert.Throws<TursoException>(() => connection.Run("CREATE TABLE t (v TEXT COLLATE MINE)")).Message,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Functions_live_as_long_as_their_connection()
+    {
+        using var database = new TemporaryDatabase();
+        TestInfrastructure.FunctionChecks.Memory(database.Open);
+    }
+
+    [Fact]
     public async Task GetSchema_describes_the_tables_of_a_file()
     {
         using var database = new TemporaryDatabase();
