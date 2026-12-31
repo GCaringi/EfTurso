@@ -156,6 +156,8 @@ public class TursoDatabaseModelFactory(
                     column.ValueGenerated = ValueGenerated.OnAdd;
                 }
 
+                column.StoreType = facts.VectorType ?? column.StoreType;
+
                 // BINARY is the default.
                 if (!string.Equals(facts.Collation, "BINARY", StringComparison.OrdinalIgnoreCase))
                 {
