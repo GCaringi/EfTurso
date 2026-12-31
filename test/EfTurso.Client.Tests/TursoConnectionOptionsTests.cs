@@ -21,11 +21,14 @@ public class TursoConnectionOptionsTests
 
         // Setting a default leaves nothing behind.
         builder.Mode = TursoOpenMode.ReadWriteCreate;
-        builder.ForeignKeys = true;
         builder.GuidFormat = TursoGuidFormat.Text;
         builder.DateTimeFormat = TursoDateTimeFormat.Text;
         builder.DateTimeKind = DateTimeKind.Unspecified;
         Assert.Equal(Server, builder.ConnectionString);
+
+        // This one says something more than the default: a server is told, whatever its engine (#330).
+        builder.ForeignKeys = true;
+        Assert.Equal(Server + ";Foreign Keys=true", builder.ConnectionString);
     }
 
     [Fact]
@@ -133,7 +136,7 @@ public class TursoConnectionOptionsTests
     }
 
     [Theory]
-    [InlineData("", "PRAGMA foreign_keys=ON")]
+    [InlineData(";Foreign Keys=True", "PRAGMA foreign_keys=ON")]
     [InlineData(";Foreign Keys=False", "PRAGMA foreign_keys=OFF")]
     [InlineData(";Foreign Keys=False;Streaming=true", "PRAGMA foreign_keys=OFF")]
     public async Task A_request_that_can_write_sets_the_foreign_keys(string options, string pragma)
@@ -193,7 +196,7 @@ public class TursoConnectionOptionsTests
     public Task A_server_has_the_options_too()
         => OptionChecks.RunAsync(options =>
         {
-            var connection = new TursoConnection($"{TursoTestTarget.ConnectionString};{options}");
+            var connection = new TursoConnection($"{TursoTestTarget.ClientConnectionString};{options}");
             connection.Open();
             return connection;
         });

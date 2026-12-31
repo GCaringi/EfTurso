@@ -96,6 +96,12 @@ internal static class TursoTestTarget
             ? $"Server={Environment.GetEnvironmentVariable("TURSO_URL")};Token={Environment.GetEnvironmentVariable("TURSO_TOKEN")}"
             : $"Server={LocalUrl}";
 
+    /// <summary>
+    /// The same for a connection without a provider. It does not know the engine behind an http address, so on Turso
+    /// Database it has to ask for the foreign keys (#330). For <c>sqld</c> it asks nothing.
+    /// </summary>
+    public static string ClientConnectionString => ConnectionString + (IsTursoDatabaseServer ? ";Foreign Keys=True" : "");
+
     /// <summary>Why the tests are skipped when <see cref="IsAvailable"/> is false.</summary>
     public static string SkipReason
         => IsCloud
