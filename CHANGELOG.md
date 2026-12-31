@@ -7,6 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TursoConnection.GetSchema` and `GetSchemaAsync` (#277), for the tools that read a database through ADO.NET: tables, columns, indexes with their columns, and foreign keys. Each collection is one request, and the tables of the engine are left out. See "Using the ADO.NET provider directly" in the README.
 - Typed ADO.NET members, with the shape of `Microsoft.Data.Sqlite` (#276): `CreateCommand`, `BeginTransaction`, `ExecuteReader`, `CreateParameter`, `Parameters` and `Transaction` use the types of the provider, asynchronous versions included, and so do the indexers of `TursoParameterCollection`. New constructors: `TursoCommand` with text, connection and transaction, `TursoParameter` with a name and a value or a type. `TursoDataReader` has `GetDateTimeOffset` and `GetTimeSpan`.
 - Two packages for Turso Database, the engine of Turso written in Rust (#272): `EfTurso.Database`, with `UseTursoDatabase("Data Source=app.db")`, and `EfTurso.Database.Data`, with `TursoDatabaseDataSource`, for ADO.NET alone. Experimental. They can be used next to `EfTurso` in one application. See "Turso Database" in the README.
 - `turso://` addresses, the ones of the Turso Database databases of Turso Cloud, are accepted in `Server` like `libsql://` (#269). They were refused with "Unsupported scheme".

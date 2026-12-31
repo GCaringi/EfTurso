@@ -63,6 +63,8 @@ try
         await transaction.RollbackAsync();
     }
 
+    Check("GetSchema", 6, connection.GetSchema("Columns", [table]).Rows.Count);
+
     // Typed reads. GetFieldValue<T> with enums and nullable types is where generic code could be missing.
     await using (var select = connection.CreateCommand())
     {
@@ -134,6 +136,7 @@ static async Task CheckFileAsync(string engine, Func<string, DbDataSource> creat
         Add(command, "@pattern", "^A");
         Check($"{engine}: REGEXP on a file", "Apple", await command.ExecuteScalarAsync());
         command.Parameters.Clear();
+        Check($"{engine}: GetSchema on a file", 2, (await file.GetSchemaAsync("Columns", ["t"])).Rows.Count);
         command.CommandText = "INSERT INTO t VALUES (1, 'again')";
         try
         {
