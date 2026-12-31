@@ -174,7 +174,26 @@ Settings and behavior you will want to know about once the first program runs.
 
 ### Connection string
 
-The connection string accepts `Server`, `Token` (or `AuthToken`) and `Database`. `Data Source` names a [local file](#local-sqlite-files) instead of a server; the address of a server is accepted there too. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)), and `Streaming` (see [Reading large results](#reading-large-results)).
+The connection string accepts `Server`, `Token` (or `AuthToken`) and `Database`. `Data Source` names a [local file](#local-sqlite-files) instead of a server; the address of a server is accepted there too. Values containing `;` can be quoted (`Token="..."`). An unknown key such as a typo (`Tokem=...`) throws an `ArgumentException` when the connection is opened instead of silently connecting without a token. `TursoConnectionStringBuilder.ToString()` masks the token; use its `ConnectionString` property for the real value. Other keys, all optional: `ConnectTimeout`, `ConnectionLifetime` and `MaxResponseSize` (see [Retries on transient failures](#retries-on-transient-failures)), and `Streaming` (see [Reading large results](#reading-large-results)). The case of a key and the spaces in it do not matter.
+
+These options change how the database is opened and how values are stored. Without them everything works as described in the rest of this page.
+
+| Key | Values (the first is the default) | Local file | Server | EF Core |
+| --- | --- | --- | --- | --- |
+| `Mode` | `ReadWriteCreate`, `ReadWrite` and `ReadOnly` (the file has to exist), `Memory` (without `Data Source`) | Yes | Refused: use a read-only token | Yes |
+| `Default Timeout` | `100`; seconds for the commands that do not set their own, `0` = no limit | Yes | Yes | Yes |
+| `Foreign Keys` | `True`, `False` | Yes | Yes | Yes |
+| `Guid Format` | `Text`, `Blob` (the 16 bytes of `Guid.ToByteArray()`) | Yes | Yes | Refused |
+| `DateTime Format` | `Text`, `JulianDay`, `UnixSeconds`, `UnixMilliseconds` | Yes | Yes | Refused |
+| `DateTime Kind` | `Unspecified`, `Utc`, `Local` | Yes | Yes | Refused |
+
+- An option that does not apply, or a wrong value, throws an `ArgumentException` when the connection is opened.
+- The last three are for a database that already has its own formats, read and written with ADO.NET. **EF Core refuses them** with a `NotSupportedException` at the first command: it writes values into its SQL, and translates the functions on dates, only for the default formats, so a query would not find what was saved. There, set a value converter on the property: `HasConversion<byte[]>()` stores a `Guid` as `Guid Format=Blob` does.
+- `Guid.ToByteArray()` does not have the bytes in the order of the text. Many programs that are not written in .NET store them in that order: `Blob` would read a different `Guid` there, without an error.
+- `DateTime Format` is for `DateTime` and `DateTimeOffset`. The numbers count from an instant in UTC: the offset is not kept, `JulianDay` and `UnixMilliseconds` keep the milliseconds and `UnixSeconds` the seconds. The column needs a numeric type, because one declared `TEXT` turns the number into text.
+- `DateTime Kind` says what the dates in the database are. A `DateTime` of the other kind is converted when it is written, one without a kind is taken as it is, and what is read has that kind.
+- With `Mode=ReadOnly` the engines may still create their own files next to the database. On a Turso Database file it is `PRAGMA query_only`, which SQL can turn off again. `EnsureDeleted` refuses to delete the file.
+- With `Foreign Keys=False` on a local file, a migration that rebuilds a table turns them on until the connection is closed, because EF Core ends it with `PRAGMA foreign_keys = 1`.
 
 ### Local SQLite files
 
@@ -386,7 +405,7 @@ The spans add what the HTTP span cannot say, because every request is a `POST` t
 
 ### Command timeout and cancellation
 
-Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
+Every command times out after 100 seconds by default, as the fixed HTTP timeout used to. Set another limit with `UseTurso(..., o => o.CommandTimeout(seconds))` or `command.CommandTimeout`, or with `Default Timeout` in the connection string for all the commands that do not have one; `0` means no limit. A command that runs out of time throws a `TimeoutException`, which the retrying execution strategy treats as transient. Cancelling a token or calling `DbCommand.Cancel()` throws an `OperationCanceledException`, which is never retried. Hrana over HTTP cannot interrupt a statement the server is already running: the client stops waiting, and the server finishes or aborts the statement by itself.
 
 ### Synchronous and asynchronous calls
 

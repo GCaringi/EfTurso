@@ -25,10 +25,10 @@ internal sealed unsafe class SqliteClient : LocalClient
 
     private readonly ConnectionHandle _connection;
 
-    public SqliteClient(string path)
+    public SqliteClient(string path, TursoOpenMode mode, bool foreignKeys)
     {
-        var isNew = path != MemoryPath && new FileInfo(path) is not { Exists: true, Length: > 0 };
-        _connection = ConnectionHandle.Open(path);
+        var isNew = path != MemoryPath && mode != TursoOpenMode.ReadOnly && new FileInfo(path) is not { Exists: true, Length: > 0 };
+        _connection = ConnectionHandle.Open(path, mode);
         try
         {
             fixed (byte* name = "regexp\0"u8)
@@ -36,8 +36,8 @@ internal sealed unsafe class SqliteClient : LocalClient
                 Check(sqlite3_create_function_v2(Handle, name, 2, Utf8 | Deterministic, 0, &Regexp, 0, 0, 0));
             }
 
-            // A server enforces them, plain SQLite only when it is asked to.
-            Execute("PRAGMA foreign_keys = ON");
+            // A server enforces them, SQLite as it was compiled.
+            Execute(foreignKeys ? "PRAGMA foreign_keys = ON" : "PRAGMA foreign_keys = OFF");
             if (isNew)
             {
                 // As on a server: a write does not wait for the connections that read. The mode stays in the file, and that
@@ -455,14 +455,20 @@ internal sealed unsafe class SqliteClient : LocalClient
 
         public override bool IsInvalid => handle == 0;
 
-        public static ConnectionHandle Open(string path)
+        public static ConnectionHandle Open(string path, TursoOpenMode mode)
         {
+            var access = mode switch
+            {
+                TursoOpenMode.ReadOnly => OpenReadOnly,
+                TursoOpenMode.ReadWrite => OpenReadWrite,
+                _ => OpenReadWrite | OpenCreate,
+            };
             var result = new ConnectionHandle();
             nint connection = 0;
             int status;
             fixed (byte* file = Encoding.UTF8.GetBytes(path + '\0'))
             {
-                status = sqlite3_open_v2(file, &connection, OpenReadWrite | OpenCreate | OpenFullMutex | OpenExtendedCodes, null);
+                status = sqlite3_open_v2(file, &connection, access | OpenFullMutex | OpenExtendedCodes, null);
             }
 
             result.SetHandle(connection); // also after an error: SQLite wants it closed

@@ -127,9 +127,15 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     /// Deletes a local file, or empties a database in memory. A remote database cannot be deleted.
     /// </summary>
     /// <exception cref="NotSupportedException">The database is remote.</exception>
+    /// <exception cref="InvalidOperationException">The connection string only allows to read the file.</exception>
     public override void Delete()
     {
         var path = LocalPath ?? throw NotSupported();
+
+        if (Dependencies.Connection.DbConnection is TursoConnection { IsReadOnly: true })
+        {
+            throw new InvalidOperationException($"The file '{path}' is not deleted: the connection string has 'Mode=ReadOnly'.");
+        }
 
         // A connection the application opened stays open for it, on the new and empty database.
         var connection = Dependencies.Connection.DbConnection;
