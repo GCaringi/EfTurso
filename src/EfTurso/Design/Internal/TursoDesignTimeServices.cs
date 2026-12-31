@@ -24,7 +24,8 @@ namespace EfTurso.Design.Internal;
 /// reused as-is, so the Sqlite annotation/code generation (e.g. <c>Sqlite:Autoincrement</c>
 /// for integer primary keys) is preserved in generated migrations instead of being dropped.
 /// Only <c>dotnet ef dbcontext scaffold</c> needs its own services: one reads the schema through a Turso
-/// connection, another writes <c>UseTurso</c> in the generated context (#152), and the third knows the type of a vector (#281).
+/// connection, another writes <c>UseTurso</c> in the generated context (#152), the third knows the type of a vector (#281),
+/// and in <c>EfTurso</c> the last one writes <c>IsVectorIndex</c> (#282).
 /// </summary>
 public sealed class TursoDesignTimeServices : IDesignTimeServices
 {
@@ -34,6 +35,9 @@ public sealed class TursoDesignTimeServices : IDesignTimeServices
         // The Sqlite services are added only where nothing is registered yet.
         serviceCollection
             .AddSingleton<IRelationalTypeMappingSource, TursoTypeMappingSource>()
+#if !TURSO_DATABASE
+            .AddSingleton<IAnnotationCodeGenerator, TursoAnnotationCodeGenerator>()
+#endif
             .AddSingleton<IDatabaseModelFactory, TursoDatabaseModelFactory>()
             .AddSingleton<IProviderConfigurationCodeGenerator, TursoCodeGenerator>();
         new SqliteDesignTimeServices().ConfigureDesignTimeServices(serviceCollection);

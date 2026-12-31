@@ -218,7 +218,7 @@ await using var connection = await source.OpenConnectionAsync();
 - Errors are a `TursoException`, with the same codes in `SqliteCode`. `HranaException` is only for a server: catch `TursoException` in code that uses both.
 - SQLite works on the thread that calls it, so the asynchronous methods complete before they return, also when they wait for another writer.
 - `Regex.IsMatch` runs with the regular expressions of .NET. Turso Cloud uses PCRE2, which differs in a few details ([compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#querying)).
-- The engine is plain SQLite. What libSQL adds needs a server, such as its vector indexes. The [vector functions](#vectors) for 32-bit numbers are there, written in C#. A file has no connection pool: every `Open` opens it again.
+- The engine is plain SQLite. What libSQL adds needs a server. The [vector functions](#vectors) for 32-bit numbers are there, written in C#, and a search with a [vector index](#vector-indexes) reads every row instead. A file has no connection pool: every `Open` opens it again.
 - `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
 
 ### Functions written in C#
@@ -301,7 +301,7 @@ dotnet ef dbcontext scaffold Name=ConnectionStrings:Turso EfTurso --output-dir M
 - Give the connection string by name, as above. If you write it in the command, **the token ends up in the generated code**; `--no-onconfiguring` avoids that too. A name is read from the configuration of the application, so it needs a project with a host (ASP.NET Core or a worker).
 - The result is the one of the Sqlite provider: tables, views, keys, foreign keys, indexes, defaults, collations and `AUTOINCREMENT`. The lock table of the migrations and the `libsql_` and `__turso_` tables are left out.
 - To choose the CLR types, it reads up to 65,537 rows of each table, which count as rows read in your Turso plan. Use `--table` to limit it.
-- An index on an expression, a vector index included, cannot be scaffolded: the command stops and names it. Scaffold the other tables with `--table`.
+- A [vector index](#vector-indexes) of libSQL becomes `IsVectorIndex(...)`. Any other index on an expression cannot be scaffolded, nor can a vector index with a filter or an option that `IsVectorIndex` does not have: the command stops and names it. Scaffold the other tables with `--table`.
 
 ### Migration lock
 
@@ -573,11 +573,42 @@ var nearest = await context.Documents
 - With `UseTursoDatabase` the methods need `using EfTurso.Database;`.
 - A vector with the wrong number of values is refused before it is sent. The engines do not check it when a row is written, and a search would then fail for every row.
 - The distance to a `null` vector is NULL, which comes first in the order: add `Where(d => d.Embedding != null)`.
-- The query reads every row. Vector indexes have no LINQ method yet.
+- The query reads every row. On libSQL a [vector index](#vector-indexes) avoids it.
 - A subquery cannot order by a distance from a column of the outer query (`no such column`): SQLite has this limit for every expression. Use a join.
 - On a SQLite file the functions are written in C#, with the bytes and the results of libSQL, so that tests need no server and the vectors can move between the two. SQL written by hand has `vector`, `vector32`, `vector_extract`, `vector_distance_cos` and `vector_distance_l2`, only for vectors of 32-bit numbers. They exist only in connections of this provider: another program that opens the file does not have them.
 - Adding a required vector column to a table that exists: `dotnet ef migrations add` writes an empty vector as the default value, which is refused when the migration runs. Put a vector of the right length there, or make the property nullable.
 - Without the column type a `float[]` is a JSON text, as in the Sqlite provider. The methods work on it too, but it is larger and nothing checks its length.
+
+### Vector indexes
+
+On libSQL a vector index finds the closest rows without reading the whole table. Declare it in the model, let a migration create it, and search with `VectorSearch`:
+
+```csharp
+modelBuilder.Entity<Document>().HasIndex(d => d.Embedding).IsVectorIndex(VectorMetric.Cosine);
+
+var nearest = await context.Documents
+    .VectorSearch(d => d.Embedding, question, 5) // the 5 closest rows, the closest first
+    .Include(d => d.Author)
+    .ToListAsync();
+```
+
+**It makes searches cheap and writes expensive.** The index is a graph: to add a row, libSQL first searches its neighbors and then changes them too. Turso counts these rows. Measured on a local `sqld` 0.24.32 with 1,000 made-up rows:
+
+| | Rows read | Rows written | Time |
+| --- | --- | --- | --- |
+| Insert a row, without the index | 1 | 1 | 0.5 ms |
+| Insert a row, vectors of 384 values | 70 | 25 on average, 41 for the last ones | 11 ms |
+| Insert a row, vectors of 1,536 values | | | about 75 ms |
+| Search 10 rows with the index, 384 values | 210 | | |
+
+It is worth it for a large table that is searched often and changes little. For a small one `OrderBy` with `VectorDistanceCosine` is enough. For the same reason, creating the index on a table that already has many rows takes long: raise `CommandTimeout` for that migration, or create it when the table is still empty.
+
+- The index is **approximate**: it can miss a close row. In a test with 1,500 rows it found all of the 10 closest ones, and about 9 of 10 after 200 vectors had been changed with `UPDATE`. In a table of a few rows, it can miss one that is written after a delete. `REINDEX <index>` builds it again.
+- `VectorSearch` is a method of the `DbSet`, for the start of a query. What follows, a query filter of the model included, works on the rows already found: `.VectorSearch(..., 5).Where(...)` can give fewer than 5. Ask for more rows, then use `Take`. Rows with a `null` vector are not found.
+- `IsVectorIndex` also takes `maxNeighbors` and `compressNeighbors`, which make the index smaller. Measure the results first: with 20 neighbors and vectors of 384 values, the test above found 4 rows of 10.
+- An index that libSQL cannot have is refused when the model is built: unique, with a filter, on more than one property, on a column that is not `F32_BLOB(n)`, or with a space or a hyphen in its name. A unique one would crash the server at the first row, and so would a search for 0 rows.
+- A **SQLite file** has no vector index. Migrations leave it out and `VectorSearch` reads every row, with exact results, so that tests need no server. A script for the server must come from a context that is connected to the server.
+- **Turso Database** has no vector index either: `EfTurso.Database` has no `IsVectorIndex`, and refuses a model that has one.
 
 ### Decimal precision
 

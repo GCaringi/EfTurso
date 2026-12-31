@@ -24,9 +24,9 @@ public sealed class TursoDatabaseCreator : RelationalDatabaseCreator
     // sqlite_% entries (sqlite_sequence, sqlite_stat1, ...) are system tables that always exist on Turso
     // Cloud, so they must not count as "user tables" or EnsureCreated would skip schema creation. Same
     // filter as the built-in SQLite provider. Turso Database also has __turso_% tables of its own; substr, because "_" is a
-    // wildcard for LIKE.
+    // wildcard for LIKE. libSQL keeps libsql_vector_meta_shadow after the last vector index is gone.
     private const string CountUserTablesSql =
-        "SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL AND \"name\" NOT LIKE 'sqlite_%' AND substr(\"name\", 1, 8) <> '__turso_';";
+        "SELECT COUNT(*) FROM \"sqlite_master\" WHERE \"type\" = 'table' AND \"rootpage\" IS NOT NULL AND \"name\" NOT LIKE 'sqlite_%' AND substr(\"name\", 1, 8) <> '__turso_' AND substr(\"name\", 1, 7) <> 'libsql_';";
 
     // The cheapest statement that proves the server is reachable, the token is accepted and the database answers.
     private const string ProbeSql = "SELECT 1;";

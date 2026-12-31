@@ -154,7 +154,7 @@ public class TursoVectorTypeMapping : RelationalTypeMapping
     public override Expression CustomizeDataReaderExpression(Expression expression)
         => Expression.Call(FromBytesMethod, expression);
 
-    private byte[] ToBytes(float[] vector)
+    internal byte[] ToBytes(float[] vector)
     {
         if (_dimensions is { } dimensions && vector.Length != dimensions)
         {
