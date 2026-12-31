@@ -6,6 +6,9 @@ namespace EfTurso.Client;
 /// </summary>
 internal abstract class LocalEngine
 {
-    /// <summary>Opens a file, which is created if it does not exist, or <c>:memory:</c>.</summary>
-    public abstract ITursoClient Open(string path);
+    /// <summary>Opens a file or <c>:memory:</c>.</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="mode">Whether it is created and written.</param>
+    /// <param name="foreignKeys">Whether the foreign keys are enforced.</param>
+    public abstract ITursoClient Open(string path, TursoOpenMode mode, bool foreignKeys);
 }

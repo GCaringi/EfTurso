@@ -37,6 +37,21 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
         }
     }
 
+    // Here and not in the constructor: the connection and its string can change later, and every command opens it first.
+    /// <inheritdoc />
+    public override bool Open(bool errorsExpected = false)
+    {
+        TursoConnectionGuard.RequireDefaultFormats(DbConnection);
+        return base.Open(errorsExpected);
+    }
+
+    /// <inheritdoc />
+    public override Task<bool> OpenAsync(CancellationToken cancellationToken, bool errorsExpected = false)
+    {
+        TursoConnectionGuard.RequireDefaultFormats(DbConnection);
+        return base.OpenAsync(cancellationToken, errorsExpected);
+    }
+
     /// <inheritdoc />
     public virtual void ResetStream()
         => (DbConnection as TursoConnection)?.ResetStream();

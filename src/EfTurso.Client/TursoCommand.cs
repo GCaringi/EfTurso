@@ -41,16 +41,18 @@ public sealed class TursoCommand : DbCommand
     /// <summary>The default <see cref="CommandTimeout" />, in seconds: what the fixed HTTP timeout used to be.</summary>
     public const int DefaultCommandTimeout = 100;
 
-    private int _commandTimeout = DefaultCommandTimeout;
+    // Null until it is set: the connection string then decides.
+    private int? _commandTimeout;
 
     /// <summary>
     /// How long, in seconds, one execution may take before it is abandoned with a <see cref="TimeoutException" />.
-    /// 0 means no limit, as in the other ADO.NET providers. Defaults to <see cref="DefaultCommandTimeout" />.
+    /// 0 means no limit, as in the other ADO.NET providers. Without a value of its own the command has the
+    /// <c>Default Timeout</c> of the connection string, or <see cref="DefaultCommandTimeout" />.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public override int CommandTimeout
     {
-        get => _commandTimeout;
+        get => _commandTimeout ?? Connection?.DefaultTimeout ?? DefaultCommandTimeout;
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
@@ -59,7 +61,7 @@ public sealed class TursoCommand : DbCommand
     }
 
     private TimeSpan Timeout
-        => _commandTimeout == 0 ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_commandTimeout);
+        => CommandTimeout is > 0 and var seconds ? TimeSpan.FromSeconds(seconds) : System.Threading.Timeout.InfiniteTimeSpan;
 
     private CommandType _commandType = CommandType.Text;
 
@@ -366,7 +368,7 @@ public sealed class TursoCommand : DbCommand
         var (client, args) = PrepareExecution();
         var execution = StartCursorExecution();
         var cursor = client.OpenCursor(new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution);
-        return cursor is null ? null : new TursoDataReader(cursor, cursor.Read(), ConnectionToClose(behavior));
+        return cursor is null ? null : new TursoDataReader(cursor, cursor.Read(), ConnectionToClose(behavior), Connection?.Formats);
     }
 
     private async Task<TursoDataReader?> OpenCursorAsync(CommandBehavior behavior, CancellationToken cancellationToken)
@@ -382,7 +384,8 @@ public sealed class TursoCommand : DbCommand
             new HranaBatchStatement(CommandText, null, args, WantRows: true), Timeout, execution, cancellationToken).ConfigureAwait(false);
         return cursor is null
             ? null
-            : new TursoDataReader(cursor, await cursor.ReadAsync(cancellationToken).ConfigureAwait(false), ConnectionToClose(behavior));
+            : new TursoDataReader(
+                cursor, await cursor.ReadAsync(cancellationToken).ConfigureAwait(false), ConnectionToClose(behavior), Connection?.Formats);
     }
 
     // Cancel() has to work while the rows are read too, so the source outlives this call. It has no timer: nothing to
@@ -395,7 +398,7 @@ public sealed class TursoCommand : DbCommand
     }
 
     private TursoDataReader ToReader(HranaExecuteResult result, CommandBehavior behavior)
-        => new(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior));
+        => new(result.Columns, result.DeclaredTypes, result.Rows, ConnectionToClose(behavior), Connection?.Formats);
 
     /// <inheritdoc cref="ExecuteNonQuery" />
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
@@ -516,9 +519,9 @@ public sealed class TursoCommand : DbCommand
     /// and so is a parameter without a name: a positional <c>?</c> has no name to bind, and sending it empty used to
     /// fail on the server with an unrelated error.
     /// </summary>
-    internal List<NamedArg> BuildNamedArgs() => BuildNamedArgs(_parameters);
+    internal List<NamedArg> BuildNamedArgs() => BuildNamedArgs(_parameters, Connection?.Formats);
 
-    internal static List<NamedArg> BuildNamedArgs(TursoParameterCollection source)
+    internal static List<NamedArg> BuildNamedArgs(TursoParameterCollection source, TursoFormats? formats)
     {
         var parameters = source.Items;
         var namedArgs = new List<NamedArg>(parameters.Count);
@@ -531,7 +534,7 @@ public sealed class TursoCommand : DbCommand
                     $"Parameter '{parameter.ParameterName}' has direction {parameter.Direction}; only Input parameters are supported.");
             }
 
-            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), TursoValueBinder.Bind(parameter.Value)));
+            namedArgs.Add(new NamedArg(NormalizeName(parameter.ParameterName, i), TursoValueBinder.Bind(parameter.Value, formats)));
         }
 
         return namedArgs;
