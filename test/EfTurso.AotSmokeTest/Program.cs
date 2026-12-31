@@ -147,7 +147,7 @@ static async Task CheckFileAsync(string engine, Func<string, DbDataSource> creat
         functions.CreateAggregate("total_length", 0m, (decimal total, string name) => total + name.Length);
         functions.CreateCollation("BY_LAST_LETTER", (x, y) => x[^1].CompareTo(y[^1]));
         command.CommandText = "SELECT next_level(NULL, zeroblob(16)) || total_length(name) FROM t";
-        Check($"{engine}: function and aggregate on a file", "211", await command.ExecuteScalarAsync());
+        Check($"{engine}: function and aggregate on a file", "211.0", await command.ExecuteScalarAsync());
         command.CommandText = "SELECT name FROM t ORDER BY name COLLATE BY_LAST_LETTER LIMIT 1";
         Check($"{engine}: collation on a file", "Banana", await command.ExecuteScalarAsync());
         functions.CreateFunction("broken", () => int.Parse("x", System.Globalization.CultureInfo.InvariantCulture));

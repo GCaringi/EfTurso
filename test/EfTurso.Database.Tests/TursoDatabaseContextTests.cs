@@ -1,6 +1,7 @@
 using System.Data.Common;
 using EfTurso.Client;
 using EfTurso.Database.Data;
+using EfTurso.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -348,6 +349,17 @@ public class TursoDatabaseContextTests
         Assert.Equal("SQLITE_CONSTRAINT", Assert.IsType<TursoException>(error.InnerException).SqliteCode);
         Assert.Same(orphan, Assert.Single(error.Entries).Entity);
         Assert.Equal(12, await context.Posts.CountAsync());
+    }
+
+    [Fact]
+    public async Task Decimals_can_be_exact()
+    {
+        using var database = new TemporaryDatabase();
+        await using var connection = new TursoDatabaseDataSource(database.ConnectionString).CreateConnection();
+        await DecimalChecks.RunAsync(
+            (builder, exact) => builder.UseTursoDatabase(database.ConnectionString, o => o.UseExactDecimals(exact)),
+            (builder, shared) => builder.UseTursoDatabase(shared, false, o => o.UseExactDecimals()),
+            (TursoConnection)connection);
     }
 
     // Both providers in one application: each keeps its own SQL.

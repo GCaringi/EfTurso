@@ -155,7 +155,7 @@ In production set the environment variable `ConnectionStrings__Turso`, or use th
 The limits come from SQLite (EfTurso inherits its query translation) and from talking to a remote server. The full list, by area and checked against the conformance suite, is on the [compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md). The ones that matter most:
 
 - **No `APPLY`.** A correlated collection or a `SelectMany` that needs `CROSS APPLY` / `OUTER APPLY` fails with `Translating this query requires the SQL APPLY operation, which is not supported on SQLite.` Rewrite it with a `Join`, or load in two queries.
-- **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. See [Decimal precision](#decimal-precision).
+- **`decimal` is stored exactly (as TEXT) but computed as a double** in queries: arithmetic, comparisons and `Sum` / `Average` / `Min` / `Max` keep about 15 significant digits. On a local file `UseExactDecimals()` keeps them all. See [Decimal precision](#decimal-precision).
 - **`float` compared with a constant can give wrong rows**, without an error: `s.Value == 0.1f` finds nothing. Compare with a variable instead. It comes from the Sqlite provider, see [`float` constants](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md#float-constants).
 - **No user-defined functions.** Turso Cloud cannot register them, so the `ef_*` functions of the Sqlite provider are rewritten to plain SQL, and anything that would need one fails clearly.
 - **Transactions are `Serializable`**, one at a time per connection, and a write from another connection waits for an open write transaction to finish. Turso Cloud rolls back a transaction that sends nothing for more than 10 seconds. Keep transactions short (see [Transactions and savepoints](#transactions-and-savepoints)).
@@ -560,9 +560,25 @@ await using var reader = await command.ExecuteReaderAsync();
 
 ### Decimal precision
 
-SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), but the server cannot do decimal arithmetic. Arithmetic, comparisons, `OrderBy`, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits; the result is read back as a `decimal` with 15 significant digits, on .NET 10 and on .NET 11 alike. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
+SQLite has no decimal type, so `decimal` values are stored as TEXT (exact), in one form for each number: `10m` and `10.00m` are both `10.0`. The first beta kept the zeros of C#, so `==` could miss rows: the [changelog](https://github.com/GCaringi/EfTurso/blob/stable-net11/CHANGELOG.md) has the SQL that converts existing values. A value read from the database has no zeros at the end: format it when you show it.
+
+The server cannot do decimal arithmetic. Arithmetic, comparisons, `OrderBy`, `%` and the aggregates `Sum`, `Average`, `Min` and `Max` over `decimal` are evaluated in the database as IEEE-754 doubles (`CAST(x AS REAL)`), which hold about 15 significant digits; the result is read back as a `decimal` with 15 significant digits, on .NET 10 and on .NET 11 alike. Values with more digits are stored and read back exactly, but a query that computes with them can lose the trailing digits. Keep `decimal` properties to 15 significant digits or fewer if you compute with them in queries.
 
 Equality (`==`, `!=`) between a decimal arithmetic result and a decimal value (constant, parameter or column) is evaluated on doubles too: the other side is cast to REAL. Because it compares doubles, an exact match can still fail on a result that is not exactly representable (for example `a / 3m == 0.3333333333333333m`); compare with a range (`>=` / `<=`) when you need tolerance.
+
+**Exact decimals on a local file.** With this option queries compute decimals in C#, with up to 28 digits, on a file of SQLite or of Turso Database:
+
+```csharp
+options.UseTurso("Data Source=app.db", o => o.UseExactDecimals());
+```
+
+It covers arithmetic, `%`, comparisons, `OrderBy`, `Sum`, `Average`, `Min` and `Max`. It is off by default, for these reasons:
+
+- **A server cannot do it.** Opening the connection throws a `NotSupportedException`. If you test on a file and run on a server, leave the option off, or the same query can give other digits.
+- A query is slower, because the engine calls C# for each row.
+- A result too large for a `decimal` is an error, as in C#, not an approximate number. On a Turso Database file it also rolls an open transaction back. A division by zero is NULL, with the option and without.
+
+The option is for the SQL of EF Core. The SQL that you write by hand stays as it is: `SUM("Price")` still adds doubles.
 
 ## Requirements
 

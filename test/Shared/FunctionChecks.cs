@@ -99,7 +99,7 @@ internal static class FunctionChecks
         connection.CreateAggregate("weighted", 0L, (long total, long? x, long y) => total + ((x ?? 0) * y));
 
         Assert.Equal("n10", Scalar(connection, "SELECT longest(Name) FROM People"));
-        Assert.Equal("a:1.5,b:5,c:", Scalar(connection,
+        Assert.Equal("a:1.5,b:5.0,c:", Scalar(connection,
             "SELECT group_concat(Team || ':' || ifnull(V, ''), ',') FROM (SELECT Team, average(Points) AS V FROM People GROUP BY Team ORDER BY Team)"));
         Assert.Equal(4L, Scalar(connection, "SELECT row_count() FROM People"));
         Assert.Equal(8L, Scalar(connection, "SELECT all_values(Name, Team) FROM People"));

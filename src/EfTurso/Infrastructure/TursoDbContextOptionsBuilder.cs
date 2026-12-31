@@ -51,6 +51,20 @@ public class TursoDbContextOptionsBuilder : RelationalDbContextOptionsBuilder<Tu
     }
 
     /// <summary>
+    /// Computes <see cref="decimal"/> values in queries exactly, as C# does, with up to 28 digits: arithmetic, comparisons,
+    /// <c>OrderBy</c>, <c>Sum</c>, <c>Average</c>, <c>Min</c> and <c>Max</c>. Without it they are computed as doubles, with
+    /// about 15 significant digits. Only for a local file: a server cannot call the functions in C# that it needs, and opening
+    /// the connection throws a <see cref="NotSupportedException"/>.
+    /// </summary>
+    /// <remarks>
+    /// It is off by default because the same query can then give other digits on a file and on a server. A result that is too
+    /// large for a <see cref="decimal"/> is an error, as in C#. A query is slower, because the engine calls C# for each row.
+    /// </remarks>
+    /// <param name="enabled">Whether to compute exactly.</param>
+    public virtual TursoDbContextOptionsBuilder UseExactDecimals(bool enabled = true)
+        => WithOption(e => e.WithExactDecimals(enabled));
+
+    /// <summary>
     /// Sets how long the migration lock may go without being renewed before another migrator treats it
     /// as abandoned (the migrator crashed) and takes it over. The default is 5 minutes.
     /// </summary>
