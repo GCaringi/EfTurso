@@ -1,4 +1,5 @@
 using EfTurso.Client;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -62,7 +63,7 @@ internal sealed unsafe class TursoDatabaseClient : LocalClient
 
     protected override HranaExecuteResult Run(
         string sql, IReadOnlyList<HranaValue>? args, IReadOnlyList<NamedArg>? namedArgs, bool wantRows, Limit limit)
-        => RunPrepared(PrepareSingle(sql), args, namedArgs, wantRows, SqlStatementSplitter.IsQuery(sql), limit);
+        => RunWithCallbacks(sql, () => RunPrepared(PrepareSingle(sql), args, namedArgs, wantRows, SqlStatementSplitter.IsQuery(sql), limit));
 
     // Takes over the statement.
     private HranaExecuteResult RunPrepared(
@@ -126,8 +127,9 @@ internal sealed unsafe class TursoDatabaseClient : LocalClient
             var position = 0;
             while (Prepare(text + position, out var tail) is var statement && statement != 0)
             {
+                var one = Encoding.UTF8.GetString(bytes, position, tail);
                 position += tail;
-                RunPrepared(statement, null, null, false, IsQuery(bytes, position - tail, tail), limit);
+                RunWithCallbacks(one, () => RunPrepared(statement, null, null, false, SqlStatementSplitter.IsQuery(one), limit));
             }
         }
     }
@@ -155,9 +157,6 @@ internal sealed unsafe class TursoDatabaseClient : LocalClient
 
         return Encoding.UTF8.GetBytes(sql + '\0');
     }
-
-    private static bool IsQuery(byte[] sql, int start, int length)
-        => SqlStatementSplitter.IsQuery(Encoding.UTF8.GetString(sql, start, length));
 
     // Returns 0 when the text has no statement, but only blanks and comments.
     private nint Prepare(byte* sql, out int tail)
@@ -301,6 +300,233 @@ internal sealed unsafe class TursoDatabaseClient : LocalClient
         => new(
             TursoDatabaseNativeMethods.turso_statement_row_value_bytes_ptr(statement, index),
             checked((int)Math.Max(0, TursoDatabaseNativeMethods.turso_statement_row_value_bytes_count(statement, index))));
+
+    // ---- functions and collations of the application
+
+    // The names that the engine keeps for itself. They do not change while the process runs.
+    private static HashSet<string>? _engineFunctions;
+
+    private static readonly HashSet<string> EngineCollations = new(["BINARY", "NOCASE", "RTRIM"], StringComparer.OrdinalIgnoreCase);
+
+    // The engine accepts these names, but then calls its own function: the wrong result would come without an error.
+    private static void CheckIsFree(HashSet<string> engineNames, string name)
+    {
+        if (engineNames.Contains(name))
+        {
+            throw new NotSupportedException($"Turso Database has '{name}' already, and does not let an application replace it. Use another name.");
+        }
+    }
+
+    private HashSet<string> ReadEngineFunctions()
+        => Run("SELECT name FROM pragma_function_list WHERE builtin = 1", null, null, true, new Limit(null, CancellationToken.None))
+            .Rows.Select(row => (string)row[0]!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    // The engine keeps one function for each name, whatever its number of arguments: the last one registered.
+    protected override void RegisterFunction(LocalFunction function, nint context)
+    {
+        CheckIsFree(_engineFunctions ??= ReadEngineFunctions(), function.Name);
+        byte* error = null;
+        fixed (byte* name = Encoding.UTF8.GetBytes(function.Name + '\0'))
+        {
+            Check(
+                function.Scalar is not null
+                    ? TursoDatabaseNativeMethods.turso_connection_register_scalar_function(
+                        Handle, name, function.ArgumentCount, function.IsDeterministic ? (byte)1 : (byte)0, context, &CallFunction, 0, &FreeResult, &error)
+                    : TursoDatabaseNativeMethods.turso_connection_register_aggregate_function(
+                        Handle, name, function.ArgumentCount, context, &BeginAggregate, &StepAggregate, &FinishAggregate, 0, 0, &FreeResult, &error),
+                error);
+        }
+    }
+
+    protected override void UnregisterFunction(string name, int argumentCount)
+    {
+        byte* error = null;
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(TursoDatabaseNativeMethods.turso_connection_unregister_function(Handle, text, &error), error);
+        }
+    }
+
+    protected override void RegisterCollation(string name, nint context)
+    {
+        CheckIsFree(EngineCollations, name);
+        byte* error = null;
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(TursoDatabaseNativeMethods.turso_connection_register_collation(Handle, text, context, &Compare, 0, &error), error);
+        }
+    }
+
+    protected override void UnregisterCollation(string name)
+    {
+        byte* error = null;
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + '\0'))
+        {
+            Check(TursoDatabaseNativeMethods.turso_connection_unregister_collation(Handle, text, &error), error);
+        }
+    }
+
+    private static void Check(TursoStatus status, byte* error)
+    {
+        var message = TursoDatabaseNativeMethods.TakeString(error);
+        if (status != TursoStatus.Ok)
+        {
+            throw Error(status, message);
+        }
+    }
+
+    private static object?[] ReadArguments(int count, TursoFunctionValue* arguments)
+    {
+        var values = new object?[count];
+        for (var i = 0; i < count; i++)
+        {
+            var data = arguments[i].Data;
+            values[i] = arguments[i].Kind switch
+            {
+                TursoFunctionValueKind.Integer => data,
+                TursoFunctionValueKind.Float => BitConverter.Int64BitsToDouble(data),
+                TursoFunctionValueKind.Text => Encoding.UTF8.GetString(
+                    new ReadOnlySpan<byte>(((TursoFunctionText*)data)->Text, checked((int)((TursoFunctionText*)data)->Length))),
+                TursoFunctionValueKind.Blob => new ReadOnlySpan<byte>(
+                    ((TursoFunctionBlob*)data)->Data, checked((int)((TursoFunctionBlob*)data)->Length)).ToArray(),
+                _ => null,
+            };
+        }
+
+        return values;
+    }
+
+    private static TursoFunctionValue ToNative(HranaValue value)
+        => value.Type switch
+        {
+            HranaValue.Kind.Integer => new() { Kind = TursoFunctionValueKind.Integer, Data = value.AsInteger },
+            HranaValue.Kind.Float => new() { Kind = TursoFunctionValueKind.Float, Data = BitConverter.DoubleToInt64Bits(value.AsFloat) },
+            HranaValue.Kind.Text => ToNative(TursoFunctionValueKind.Text, Encoding.UTF8.GetBytes(value.AsText)),
+            HranaValue.Kind.Blob => ToNative(TursoFunctionValueKind.Blob, value.AsBlob),
+            _ => default,
+        };
+
+    private static TursoFunctionValue ToError(string message) => ToNative(TursoFunctionValueKind.Error, Encoding.UTF8.GetBytes(message));
+
+    // One block of memory with the structures and the bytes after them, which FreeResult frees. An error has two structures.
+    private static TursoFunctionValue ToNative(TursoFunctionValueKind kind, byte[] bytes)
+    {
+        const int errorCode = 14; // TURSO_EXTENSION_RESULT_CUSTOM_ERROR: the one with a message
+        var size = kind switch
+        {
+            TursoFunctionValueKind.Blob => sizeof(TursoFunctionBlob),
+            TursoFunctionValueKind.Error => sizeof(TursoFunctionError) + sizeof(TursoFunctionText),
+            _ => sizeof(TursoFunctionText),
+        };
+        var block = (byte*)NativeMemory.Alloc((nuint)size + (nuint)bytes.Length);
+        var content = block + size;
+        bytes.CopyTo(new Span<byte>(content, bytes.Length));
+        switch (kind)
+        {
+            case TursoFunctionValueKind.Blob:
+                *(TursoFunctionBlob*)block = new TursoFunctionBlob { Data = content, Length = (ulong)bytes.Length };
+                break;
+
+            case TursoFunctionValueKind.Error:
+                var message = (TursoFunctionText*)(block + sizeof(TursoFunctionError));
+                *message = new TursoFunctionText { Text = content, Length = (uint)bytes.Length };
+                *(TursoFunctionError*)block = new TursoFunctionError { Code = errorCode, Message = message };
+                break;
+
+            default:
+                *(TursoFunctionText*)block = new TursoFunctionText { Text = content, Length = (uint)bytes.Length };
+                break;
+        }
+
+        return new TursoFunctionValue { Kind = kind, Data = (long)block };
+    }
+
+    // ---- called by the engine: an exception must not leave these methods
+
+    // LocalCallback catches what the application throws. The catch blocks here are for the rest, such as a value too long.
+#pragma warning disable CA1031
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static TursoFunctionValue CallFunction(
+        nint context, int count, TursoFunctionValue* arguments, nint contextDestructor, nint valueDestructor)
+    {
+        try
+        {
+            return LocalCallback.From(context).Call(ReadArguments(count, arguments), out var result) is { } error
+                ? ToError(error)
+                : ToNative(result);
+        }
+        catch (Exception ex)
+        {
+            return ToError(ex.Message);
+        }
+    }
+
+    // Zero, when it fails, makes the first step fail.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint BeginAggregate(nint context)
+    {
+        try
+        {
+            return LocalCallback.From(context).BeginAggregate();
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static TursoFunctionValue StepAggregate(nint context, nint aggregate, int count, TursoFunctionValue* arguments)
+    {
+        try
+        {
+            return LocalCallback.From(context).Step(aggregate, ReadArguments(count, arguments)) is { } error ? ToError(error) : default;
+        }
+        catch (Exception ex)
+        {
+            return ToError(ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static TursoFunctionValue FinishAggregate(nint context, nint aggregate)
+    {
+        try
+        {
+            return LocalCallback.From(context).Finish(aggregate, out var result) is { } error ? ToError(error) : ToNative(result);
+        }
+        catch (Exception ex)
+        {
+            return ToError(ex.Message);
+        }
+    }
+
+    // The engine has copied the result.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FreeResult(TursoFunctionValue* result)
+    {
+        if (result->Kind is TursoFunctionValueKind.Text or TursoFunctionValueKind.Blob or TursoFunctionValueKind.Error)
+        {
+            NativeMemory.Free((void*)result->Data);
+            *result = default;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Compare(nint context, byte* left, nuint leftLength, byte* right, nuint rightLength)
+    {
+        try
+        {
+            return LocalCallback.From(context).Compare(
+                Encoding.UTF8.GetString(left, checked((int)leftLength)), Encoding.UTF8.GetString(right, checked((int)rightLength)));
+        }
+        catch (Exception)
+        {
+            return new ReadOnlySpan<byte>(left, (int)leftLength).SequenceCompareTo(new ReadOnlySpan<byte>(right, (int)rightLength));
+        }
+    }
+#pragma warning restore CA1031
 
     // The codes are the names SQLite gives them, the same ones a server sends.
     internal static TursoException Error(TursoStatus status, string? message)

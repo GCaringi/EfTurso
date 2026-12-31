@@ -64,6 +64,159 @@ internal abstract class LocalClient : ITursoClient
         return args is not null && position <= args.Count ? args[position - 1] : HranaValue.Null;
     }
 
+    // ---- functions and collations of the application
+
+    // They live as long as they are registered: the native library has only their handle.
+    private readonly List<(string Name, int ArgumentCount, LocalCallback Callback)> _functions = [];
+    private readonly List<(string Name, LocalCallback Callback)> _collations = [];
+    private nint _lastAggregate;
+
+    /// <summary>What a function of the application threw while the current statement ran.</summary>
+    internal Exception? CallbackError { get; set; }
+
+    /// <summary>Whether a function of the application is running.</summary>
+    internal bool InCallback { get; set; }
+
+    /// <summary>The groups of the current statement that are being aggregated.</summary>
+    internal Dictionary<nint, object?> Aggregates { get; } = [];
+
+    internal nint AddAggregate(object? seed)
+    {
+        Aggregates.Add(++_lastAggregate, seed);
+        return _lastAggregate;
+    }
+
+    protected abstract void RegisterFunction(LocalFunction function, nint context);
+
+    protected abstract void UnregisterFunction(string name, int argumentCount);
+
+    protected abstract void RegisterCollation(string name, nint context);
+
+    protected abstract void UnregisterCollation(string name);
+
+    /// <summary>Registers a function, in place of one with the same name and number of arguments.</summary>
+    public void CreateFunction(LocalFunction function, TursoFormats formats)
+    {
+        lock (_lock)
+        {
+            ThrowIfInCallback();
+            var callback = new LocalCallback(this, function, formats);
+            RegisterFunction(function, callback.Context);
+            _functions.RemoveAll(f => IsSame(f.Name, function.Name) && f.ArgumentCount == function.ArgumentCount);
+            _functions.Add((function.Name, function.ArgumentCount, callback));
+        }
+    }
+
+    public void RemoveFunction(string name, int argumentCount)
+    {
+        lock (_lock)
+        {
+            ThrowIfInCallback();
+            UnregisterFunction(name, argumentCount);
+            _functions.RemoveAll(f => IsSame(f.Name, name) && f.ArgumentCount == argumentCount);
+        }
+    }
+
+    public void CreateCollation(string name, Comparison<string> comparison)
+    {
+        lock (_lock)
+        {
+            ThrowIfInCallback();
+            var callback = new LocalCallback(this, comparison);
+            RegisterCollation(name, callback.Context);
+            _collations.RemoveAll(c => IsSame(c.Name, name));
+            _collations.Add((name, callback));
+        }
+    }
+
+    public void RemoveCollation(string name)
+    {
+        lock (_lock)
+        {
+            ThrowIfInCallback();
+            UnregisterCollation(name);
+            _collations.RemoveAll(c => IsSame(c.Name, name));
+        }
+    }
+
+    // As SQLite compares them.
+    internal static bool IsSame(string name, string other) => name.Equals(other, StringComparison.OrdinalIgnoreCase);
+
+    // The native statement that called the function is still running: closing the connection would free it.
+    private void ThrowIfInCallback()
+    {
+        if (InCallback)
+        {
+            throw new InvalidOperationException("A function or a collation cannot use the connection that is calling it. Use another connection.");
+        }
+    }
+
+    /// <summary>
+    /// Runs one statement, and turns what a function of the application threw into its error. The engines stop at an error of
+    /// a function, but not at one of a collation: what such a statement wrote, with an order that is wrong, is undone.
+    /// </summary>
+    /// <param name="sql">The statement.</param>
+    /// <param name="run">What runs it. The native statement must be released when it returns.</param>
+    protected HranaExecuteResult RunWithCallbacks(string sql, Func<HranaExecuteResult> run)
+    {
+        if (_functions.Count == 0 && _collations.Count == 0)
+        {
+            return run();
+        }
+
+        CallbackError = null;
+        var ownTransaction = false;
+        try
+        {
+            if (_collations.Count > 0 && Autocommit && SqlStatementSplitter.IsWrite(sql))
+            {
+                Execute("BEGIN");
+                ownTransaction = true;
+            }
+
+            var result = run();
+            if (CallbackError is { } error)
+            {
+                CallbackError = null;
+                if (!Autocommit)
+                {
+                    Execute("ROLLBACK");
+                }
+
+                throw Failed(error);
+            }
+
+            if (ownTransaction)
+            {
+                Execute("COMMIT");
+            }
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            var error = CallbackError;
+            CallbackError = null;
+            if (ownTransaction && !Autocommit)
+            {
+                Execute("ROLLBACK");
+            }
+
+            if (error is not null && ex is TursoException)
+            {
+                throw Failed(error);
+            }
+
+            throw;
+        }
+        finally
+        {
+            Aggregates.Clear();
+        }
+
+        TursoException Failed(Exception error) => new($"{EngineName} error: {error.Message}", "SQLITE_ERROR", error);
+    }
+
     // ---- transactions
 
     public bool BeginPending { get; private set; }
@@ -84,6 +237,7 @@ internal abstract class LocalClient : ITursoClient
     {
         lock (_lock)
         {
+            ThrowIfInCallback();
             Run("BEGIN IMMEDIATE", null, null, false, new Limit(null, cancellationToken));
             _inTransaction = true;
         }
@@ -102,6 +256,7 @@ internal abstract class LocalClient : ITursoClient
     {
         lock (_lock)
         {
+            ThrowIfInCallback();
             EndTransactionStream();
             if (!IsClosed && !Autocommit)
             {
@@ -117,6 +272,7 @@ internal abstract class LocalClient : ITursoClient
     // The engine can end it by itself, for example with ON CONFLICT ROLLBACK.
     private void EnterTransaction(Limit limit)
     {
+        ThrowIfInCallback();
         if (BeginPending)
         {
             Run("BEGIN", null, null, false, limit);
@@ -219,7 +375,7 @@ internal abstract class LocalClient : ITursoClient
                 }
                 catch (TursoException ex)
                 {
-                    throw new TursoException($"{EngineName} error in statement {i}: {ex.Message.Replace($"{EngineName} error: ", string.Empty, StringComparison.Ordinal)}", ex.SqliteCode)
+                    throw new TursoException($"{EngineName} error in statement {i}: {ex.Message.Replace($"{EngineName} error: ", string.Empty, StringComparison.Ordinal)}", ex.SqliteCode, ex.InnerException)
                     {
                         FailedStatement = (i, statements.Count),
 
@@ -359,6 +515,8 @@ internal abstract class LocalClient : ITursoClient
             {
                 return;
             }
+
+            ThrowIfInCallback();
 
             // A transaction nobody committed. Closing the connection ends it in any case.
             try

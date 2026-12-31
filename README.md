@@ -220,6 +220,48 @@ await using var connection = await source.OpenConnectionAsync();
 - The engine is plain SQLite. What libSQL adds, such as its vector functions, needs a server. A file has no connection pool: every `Open` opens it again.
 - `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
 
+### Functions written in C#
+
+On a local file the engine runs inside the application, so SQL and LINQ can call C# code. A server cannot: there these methods throw a `NotSupportedException`.
+
+```csharp
+connection.CreateFunction("initials", (string name) => string.Concat(name.Split(' ').Select(word => word[0])));
+connection.CreateAggregate("longest", "", (string longest, string name) => name.Length > longest.Length ? name : longest);
+connection.CreateCollation("BY_LENGTH", (x, y) => x.Length.CompareTo(y.Length)); // ORDER BY Name COLLATE BY_LENGTH
+```
+
+With EF Core add them to each connection it creates, and declare the function in the model:
+
+```csharp
+public class AddFunctions : DbConnectionInterceptor
+{
+    public override DbConnection ConnectionCreated(ConnectionCreatedEventData eventData, DbConnection result)
+    {
+        ((TursoConnection)result).CreateFunction("initials", (string name) => string.Concat(name.Split(' ').Select(word => word[0])));
+        return result;
+    }
+}
+
+options.UseTurso("Data Source=app.db").AddInterceptors(new AddFunctions());
+
+// In the context
+public static string Initials(string name) => throw new NotSupportedException("Only for LINQ.");
+
+protected override void OnModelCreating(ModelBuilder modelBuilder)
+    => modelBuilder.HasDbFunction(() => Initials(default!)).HasName("initials");
+
+// In a query
+context.People.Where(p => PeopleContext.Initials(p.Name) == "AL");
+```
+
+- A function belongs to its connection, open or closed, and is there again after a close and a reopen. Creating one with the same name replaces it; `null` instead of the function removes it.
+- A function takes up to 8 arguments and an aggregate up to 4, or any number as `object?[]`. Values are converted as `GetFieldValue<T>` does. A NULL needs a type that accepts it, such as `long?`; a `string` gets `null`.
+- What the code throws becomes a `TursoException`, with the original in `InnerException`, and nothing of that statement is saved. If it was a collation, an open transaction is rolled back too.
+- The code runs on the thread of the query, and cannot use the connection that is calling it. A timeout does not interrupt it: it is checked when the code returns.
+- The seed of an aggregate is shared by all the groups: use a value, not a list that the code changes.
+- `isDeterministic: true` says that the same arguments always give the same result. SQLite needs it for an index on an expression. **An index or a table that uses a function or a collation of the application can only be written by a connection that has it**, so other tools will fail on it.
+- On a Turso Database file, engine 0.8.3: a name has one function, not one for each number of arguments; the names of its own functions and collations are refused, because it would go on using its own; a collation works in queries, not in a table or an index; and the error of a function rolls an open transaction back.
+
 ### Turso Database
 
 [Turso Database](https://docs.turso.tech) is the engine that Turso is writing in Rust. It reads and writes SQLite files, but it is neither SQLite nor libSQL, so it has a package of its own, `EfTurso.Database`. **Experimental:** the engine is young, and so is this package.
