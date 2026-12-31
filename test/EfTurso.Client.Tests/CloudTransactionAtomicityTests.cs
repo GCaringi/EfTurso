@@ -24,7 +24,7 @@ public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper
 
     private static string UniqueTableName => "cloud_atomicity_" + Guid.NewGuid().ToString("N")[..8];
 
-    private static async Task<object?> ScalarAsync(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
+    private static async Task<object?> ScalarAsync(TursoConnection connection, string sql, TursoTransaction? transaction = null)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -33,7 +33,7 @@ public class CloudTransactionAtomicityTests(Xunit.Abstractions.ITestOutputHelper
     }
 
     // Every row of the table as "id:value", so one comparison shows inserts and updates that leaked.
-    private static async Task<string> SnapshotAsync(TursoConnection connection, string table, System.Data.Common.DbTransaction? transaction = null)
+    private static async Task<string> SnapshotAsync(TursoConnection connection, string table, TursoTransaction? transaction = null)
         => Convert.ToString(
             await ScalarAsync(connection, $"SELECT group_concat(id || ':' || v, ',') FROM (SELECT id, v FROM {table} ORDER BY id)", transaction),
             CultureInfo.InvariantCulture)!;

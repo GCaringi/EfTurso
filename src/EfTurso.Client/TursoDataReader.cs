@@ -701,9 +701,13 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
         return (T)this[ordinal];
     }
 
-    private DateTimeOffset GetDateTimeOffset(int ordinal)
+    /// <summary>
+    /// Reads a date with its offset. A text without an offset, and a number (a Julian day), are taken as UTC.
+    /// </summary>
+    /// <exception cref="InvalidCastException">The value is NULL.</exception>
+    public DateTimeOffset GetDateTimeOffset(int ordinal)
     {
-        var value = this[ordinal];
+        var value = NotNull(ordinal);
         return value is long or double
             ? new DateTimeOffset(ToDateTime(value, _ => default), TimeSpan.Zero)
             : DateTimeOffset.Parse(
@@ -722,10 +726,16 @@ public sealed class TursoDataReader : DbDataReader, IDbColumnSchemaGenerator
     private TimeOnly GetTimeOnly(int ordinal)
         => TimeOnly.Parse(Convert.ToString(this[ordinal], CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
 
-    // A number is a count of days, not ticks.
-    private TimeSpan GetTimeSpan(int ordinal)
+    private object NotNull(int ordinal)
+        => this[ordinal] is var value and not DBNull
+            ? value
+            : throw new InvalidCastException($"Column '{GetName(ordinal)}' is NULL.");
+
+    /// <summary>Reads an interval. A number is a count of days, not of ticks.</summary>
+    /// <exception cref="InvalidCastException">The value is NULL.</exception>
+    public TimeSpan GetTimeSpan(int ordinal)
     {
-        var value = this[ordinal];
+        var value = NotNull(ordinal);
         return value switch
         {
             long wholeDays => TimeSpan.FromDays(wholeDays),

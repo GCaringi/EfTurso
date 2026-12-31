@@ -151,6 +151,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11 (`Half
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
 | `ChangeDatabase` | Not available | One database per connection string. |
 | Positional `?` parameters | Not available | Use `@name`, `:name` or `$name`. |
+| `DbType` and `Size` of a parameter | No effect | The value is stored according to its .NET type and never cut. |
 
 ## Tests that are not run
 

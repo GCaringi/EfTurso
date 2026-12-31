@@ -335,7 +335,15 @@ public sealed class TursoConnection : DbConnection
         }
     }
 
-    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
+    /// <summary>
+    /// Begins a transaction. Nothing is sent to a server: the <c>BEGIN</c> travels with the first statement.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The connection is closed, or a transaction is already pending.</exception>
+    public new TursoTransaction BeginTransaction() => BeginTransaction(IsolationLevel.Unspecified);
+
+    /// <inheritdoc cref="BeginTransaction()"/>
+    /// <param name="isolationLevel">Any defined level but <see cref="IsolationLevel.Chaos"/>. The transaction is always serializable.</param>
+    public new TursoTransaction BeginTransaction(IsolationLevel isolationLevel)
     {
         EnsureOpen();
         ValidateIsolationLevel(isolationLevel);
@@ -343,16 +351,28 @@ public sealed class TursoConnection : DbConnection
         return TursoTransaction.Begin(this);
     }
 
+    /// <inheritdoc cref="BeginTransaction()"/>
+    public new ValueTask<TursoTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
+        => BeginTransactionAsync(IsolationLevel.Unspecified, cancellationToken);
+
+    /// <inheritdoc cref="BeginTransaction(IsolationLevel)"/>
+    public new ValueTask<TursoTransaction> BeginTransactionAsync(
+        IsolationLevel isolationLevel, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Beginning a transaction sends nothing (see TursoTransaction.Begin), so there is nothing to await.
+        return ValueTask.FromResult(BeginTransaction(isolationLevel));
+    }
+
+    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
+        => BeginTransaction(isolationLevel);
+
     protected override ValueTask<DbTransaction> BeginDbTransactionAsync(
         IsolationLevel isolationLevel, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureOpen();
-        ValidateIsolationLevel(isolationLevel);
-        ThrowIfTransactionPending();
-
-        // Beginning a transaction sends nothing (see TursoTransaction.Begin), so there is nothing to await.
-        return ValueTask.FromResult<DbTransaction>(TursoTransaction.Begin(this));
+        return ValueTask.FromResult<DbTransaction>(BeginTransaction(isolationLevel));
     }
 
     /// <summary>
@@ -381,8 +401,10 @@ public sealed class TursoConnection : DbConnection
         return await TursoTransaction.BeginImmediateAsync(this, cancellationToken).ConfigureAwait(false);
     }
 
-    protected override DbCommand CreateDbCommand()
-        => new TursoCommand { Connection = this };
+    /// <summary>Creates a command bound to this connection. Its transaction has to be assigned.</summary>
+    public new TursoCommand CreateCommand() => new() { Connection = this };
+
+    protected override DbCommand CreateDbCommand() => CreateCommand();
 
     /// <summary>Batches are supported: see <see cref="TursoBatch" />.</summary>
     public override bool CanCreateBatch => true;

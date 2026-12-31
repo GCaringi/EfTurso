@@ -17,7 +17,7 @@ public class TursoTransactionRoundTripBenchmark(ITestOutputHelper output)
     private const int StatementsPerTransaction = 3;
     private const int SingleStatementTransactions = 30;
 
-    private static void Run(TursoConnection connection, string sql, System.Data.Common.DbTransaction? transaction = null)
+    private static void Run(TursoConnection connection, string sql, TursoTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
