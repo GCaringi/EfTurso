@@ -17,7 +17,8 @@ namespace EfTurso.Database.Query.Internal;
 /// nowhere else in the query (seen in 0.8.3, gone in 0.9.0-pre.10). A condition on the key that is always true keeps them.
 /// </para>
 /// </remarks>
-internal sealed class TursoDatabaseQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies) : TursoQuerySqlGenerator(dependencies)
+internal sealed class TursoDatabaseQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies, bool exactDecimals)
+    : TursoQuerySqlGenerator(dependencies, exactDecimals)
 {
     private SelectExpression? _groupedSelect;
 
@@ -118,8 +119,9 @@ internal sealed class TursoDatabaseQuerySqlGenerator(QuerySqlGeneratorDependenci
 }
 
 /// <summary>Creates <see cref="TursoDatabaseQuerySqlGenerator"/> instances.</summary>
-internal sealed class TursoDatabaseQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies) : IQuerySqlGeneratorFactory
+internal sealed class TursoDatabaseQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies, TursoSingletonOptions options)
+    : IQuerySqlGeneratorFactory
 {
     /// <inheritdoc />
-    public QuerySqlGenerator Create() => new TursoDatabaseQuerySqlGenerator(dependencies);
+    public QuerySqlGenerator Create() => new TursoDatabaseQuerySqlGenerator(dependencies, options.ExactDecimals);
 }

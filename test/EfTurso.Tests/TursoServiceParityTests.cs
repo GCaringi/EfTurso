@@ -35,6 +35,10 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         "Microsoft.EntityFrameworkCore.Migrations.IHistoryRepository",
         "Microsoft.EntityFrameworkCore.Query.IQueryTranslationPostprocessorFactory",
         "Microsoft.EntityFrameworkCore.Query.IQuerySqlGeneratorFactory",
+        // The option for exact decimals (#280).
+        typeof(TursoSingletonOptions).FullName!,
+        "Microsoft.EntityFrameworkCore.Infrastructure.ISingletonOptions",
+        "Microsoft.EntityFrameworkCore.Query.ICompiledQueryCacheKeyGenerator",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];

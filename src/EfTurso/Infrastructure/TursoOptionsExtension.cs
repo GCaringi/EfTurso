@@ -28,6 +28,7 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     private TimeSpan _migrationsLockTimeout = DefaultMigrationsLockTimeout;
     private TimeSpan _migrationsLockWaitTimeout = DefaultMigrationsLockWaitTimeout;
     private Func<HttpClient>? _httpClientFactory;
+    private bool _exactDecimals;
 
     /// <summary>
     /// Creates a new set of Turso options with default values.
@@ -45,6 +46,7 @@ public class TursoOptionsExtension : RelationalOptionsExtension
         _migrationsLockTimeout = copyFrom._migrationsLockTimeout;
         _migrationsLockWaitTimeout = copyFrom._migrationsLockWaitTimeout;
         _httpClientFactory = copyFrom._httpClientFactory;
+        _exactDecimals = copyFrom._exactDecimals;
     }
 
     /// <summary>
@@ -69,6 +71,22 @@ public class TursoOptionsExtension : RelationalOptionsExtension
     /// </summary>
     public virtual Func<HttpClient>? HttpClientFactory
         => _httpClientFactory;
+
+    /// <summary>
+    /// Whether queries compute <see cref="decimal"/> values exactly, with functions in C#, instead of as doubles. Only for a
+    /// local file. Off by default.
+    /// </summary>
+    public virtual bool ExactDecimals
+        => _exactDecimals;
+
+    /// <summary>Returns a copy of these options with <see cref="ExactDecimals"/> on or off.</summary>
+    /// <param name="enabled">Whether queries compute decimals exactly.</param>
+    public virtual TursoOptionsExtension WithExactDecimals(bool enabled)
+    {
+        var clone = (TursoOptionsExtension)Clone();
+        clone._exactDecimals = enabled;
+        return clone;
+    }
 
     /// <summary>Returns a copy of these options that creates the HTTP client with <paramref name="factory"/>.</summary>
     /// <param name="factory">The factory, or <see langword="null"/> to use the shared client again.</param>
@@ -156,23 +174,31 @@ public class TursoOptionsExtension : RelationalOptionsExtension
                     fragment += "HttpClient=provided ";
                 }
 
+                if (Extension.ExactDecimals)
+                {
+                    fragment += "ExactDecimals ";
+                }
+
                 return fragment;
             }
         }
 
         // The lock timeouts are read by services (TursoHistoryRepository) that live in the cached EF
-        // service provider, so two option sets that differ in either of them must not share one.
+        // service provider, so two option sets that differ in either of them must not share one. The same
+        // for the exact decimals, which decide the SQL (TursoSingletonOptions).
         public override int GetServiceProviderHashCode()
             => HashCode.Combine(
                 base.GetServiceProviderHashCode(),
                 Extension.MigrationsLockTimeout,
-                Extension.MigrationsLockWaitTimeout);
+                Extension.MigrationsLockWaitTimeout,
+                Extension.ExactDecimals);
 
         public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other)
             => other is ExtensionInfo otherInfo
                 && base.ShouldUseSameServiceProvider(other)
                 && Extension.MigrationsLockTimeout == otherInfo.Extension.MigrationsLockTimeout
-                && Extension.MigrationsLockWaitTimeout == otherInfo.Extension.MigrationsLockWaitTimeout;
+                && Extension.MigrationsLockWaitTimeout == otherInfo.Extension.MigrationsLockWaitTimeout
+                && Extension.ExactDecimals == otherInfo.Extension.ExactDecimals;
 
         public override void PopulateDebugInfo(IDictionary<string, string> debugInfo)
             => debugInfo["Turso"] = "1";
