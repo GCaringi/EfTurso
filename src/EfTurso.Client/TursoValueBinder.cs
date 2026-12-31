@@ -14,6 +14,10 @@ internal static class TursoValueBinder
     private const string DateOnlyFormat = "yyyy-MM-dd";
     private const string TimeOnlyFormat = "HH:mm:ss.fffffff";
 
+    // One text for each number, because SQL compares the texts: 10m and 10.00m are both "10.0", as in the constants of EF
+    // Core. It has all the 28 digits that a decimal can have after the point.
+    private const string DecimalFormat = "0.0###########################";
+
     /// <exception cref="NotSupportedException">The CLR type has no storage format.</exception>
     public static HranaValue Bind(object? value, TursoFormats? formats = null)
         => value switch
@@ -32,7 +36,7 @@ internal static class TursoValueBinder
             double v => HranaValue.Float(v),
             float v => HranaValue.Float(v),
             Half v => HranaValue.Float((double)v),
-            decimal v => HranaValue.Text(v.ToString(CultureInfo.InvariantCulture)),
+            decimal v => HranaValue.Text(v.ToString(DecimalFormat, CultureInfo.InvariantCulture)),
             string v => HranaValue.Text(v),
             char v => HranaValue.Text(v.ToString()),
             Guid v => (formats ?? TursoFormats.Default).Write(v),

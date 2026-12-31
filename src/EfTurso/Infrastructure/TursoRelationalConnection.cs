@@ -24,6 +24,8 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     // keeps what EF Core does around it: logging, interceptors and the check for a transaction already open.
     private bool _immediate;
 
+    private readonly bool _exactDecimals;
+
     /// <summary>
     /// Creates a new Turso relational connection.
     /// </summary>
@@ -31,7 +33,9 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     public TursoRelationalConnection(RelationalConnectionDependencies dependencies)
         : base(dependencies)
     {
-        if (RelationalOptionsExtension.Extract(dependencies.ContextOptions)?.Connection is { } connection)
+        var options = RelationalOptionsExtension.Extract(dependencies.ContextOptions);
+        _exactDecimals = options is TursoOptionsExtension { ExactDecimals: true };
+        if (options?.Connection is { } connection)
         {
             TursoConnectionGuard.Require(connection);
         }
@@ -41,15 +45,24 @@ public class TursoRelationalConnection : RelationalConnection, ITursoRelationalC
     /// <inheritdoc />
     public override bool Open(bool errorsExpected = false)
     {
-        TursoConnectionGuard.RequireDefaultFormats(DbConnection);
+        Prepare();
         return base.Open(errorsExpected);
     }
 
     /// <inheritdoc />
     public override Task<bool> OpenAsync(CancellationToken cancellationToken, bool errorsExpected = false)
     {
-        TursoConnectionGuard.RequireDefaultFormats(DbConnection);
+        Prepare();
         return base.OpenAsync(cancellationToken, errorsExpected);
+    }
+
+    private void Prepare()
+    {
+        TursoConnectionGuard.RequireDefaultFormats(DbConnection);
+        if (_exactDecimals)
+        {
+            DecimalFunctions.Register(DbConnection);
+        }
     }
 
     /// <inheritdoc />

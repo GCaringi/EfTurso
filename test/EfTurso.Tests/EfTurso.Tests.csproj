@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\NewStreamHandler.cs" Link="Shared\NewStreamHandler.cs" />
+    <Compile Include="..\Shared\DecimalChecks.cs" Link="Shared\DecimalChecks.cs" />
   </ItemGroup>
 
   <ItemGroup>

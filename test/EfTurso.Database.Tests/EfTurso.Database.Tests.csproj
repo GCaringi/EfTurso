@@ -27,6 +27,7 @@
     <Compile Include="..\Shared\SchemaChecks.cs" Link="Shared\SchemaChecks.cs" />
     <Compile Include="..\Shared\OptionChecks.cs" Link="Shared\OptionChecks.cs" />
     <Compile Include="..\Shared\FunctionChecks.cs" Link="Shared\FunctionChecks.cs" />
+    <Compile Include="..\Shared\DecimalChecks.cs" Link="Shared\DecimalChecks.cs" />
   </ItemGroup>
 
 </Project>

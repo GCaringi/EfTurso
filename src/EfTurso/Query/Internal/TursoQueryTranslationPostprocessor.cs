@@ -18,7 +18,7 @@ namespace EfTurso.Query.Internal;
 /// <summary>
 /// Query translation postprocessor for Turso Cloud: after translation, and before the Sqlite
 /// postprocessing, rewrites the <c>ef_*</c> decimal helper functions once over the whole query
-/// (see <see cref="TursoDecimalFunctionRewriter" />).
+/// (see <see cref="TursoDecimalFunctionRewriter" />). With exact decimals the functions exist, and stay.
 /// </summary>
 public class TursoQueryTranslationPostprocessor : SqliteQueryTranslationPostprocessor
 {
@@ -37,7 +37,10 @@ public class TursoQueryTranslationPostprocessor : SqliteQueryTranslationPostproc
 
     /// <inheritdoc />
     public override Expression Process(Expression query)
-        => base.Process(new TursoDecimalFunctionRewriter(
-                _relationalDependencies.SqlExpressionFactory,
-                _relationalDependencies.TypeMappingSource).Visit(query));
+        => base.Process(
+            QueryCompilationContext.ContextOptions.FindExtension<TursoOptionsExtension>() is { ExactDecimals: true }
+                ? query
+                : new TursoDecimalFunctionRewriter(
+                    _relationalDependencies.SqlExpressionFactory,
+                    _relationalDependencies.TypeMappingSource).Visit(query));
 }

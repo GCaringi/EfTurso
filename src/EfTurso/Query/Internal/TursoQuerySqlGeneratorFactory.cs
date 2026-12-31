@@ -15,8 +15,14 @@ public class TursoQuerySqlGeneratorFactory : IQuerySqlGeneratorFactory
     /// This is an internal API that supports the EfTurso infrastructure and not
     /// subject to the same compatibility standards as public APIs.
     /// </summary>
-    public TursoQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies)
-        => Dependencies = dependencies;
+    public TursoQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies, TursoSingletonOptions options)
+    {
+        Dependencies = dependencies;
+        Options = options;
+    }
+
+    /// <summary>The options of the provider.</summary>
+    protected virtual TursoSingletonOptions Options { get; }
 
     /// <summary>
     /// Relational provider-specific dependencies for this service.
@@ -25,5 +31,5 @@ public class TursoQuerySqlGeneratorFactory : IQuerySqlGeneratorFactory
 
     /// <inheritdoc />
     public virtual QuerySqlGenerator Create()
-        => new TursoQuerySqlGenerator(Dependencies);
+        => new TursoQuerySqlGenerator(Dependencies, Options.ExactDecimals);
 }

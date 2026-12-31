@@ -52,7 +52,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | Area | Status | Notes |
 | --- | --- | --- |
 | `GroupBy` with `Count`, `Sum`, `Average`, `Min`, `Max` over `int`, `long`, `double` | Supported | 560 conformance tests. |
-| The same aggregates over `decimal` | **Partial** | Evaluated as doubles (`CAST(x AS REAL)`), about 15 significant digits. See [Types](#types). |
+| The same aggregates over `decimal` | **Partial** | Evaluated as doubles (`CAST(x AS REAL)`), about 15 significant digits. Exact on a local file with `UseExactDecimals()`. See [Types](#types). |
 | `string.Join` and `string.Concat` over a group | Supported | With an `OrderBy` inside the group the values are read and joined on the client, because the SQL parser of `sqld` refuses `group_concat(... ORDER BY ...)`. So it works in the final `Select`, and in a `Where` it fails with `could not be translated`. |
 | `GroupBy` with the first row of each group, then other operators | Supported | |
 | `GroupBy` followed by a correlated subquery or a collection (11 shapes) | **Unsupported** | APPLY. |
@@ -101,7 +101,7 @@ Unsupported items are limits of the SQLite query pipeline (EF Core's own Sqlite 
 | `double` | REAL | `NaN` and the infinities are stored as NULL, as SQLite does. |
 | `float` | REAL | As `double`. **Partial** for queries: a comparison with a constant can give wrong rows, see [`float` and `Half` constants](#float-and-half-constants). |
 | `Half` | REAL | Entity properties, ADO.NET parameters and `GetFieldValue<Half>`. `NaN` and the infinities are stored as NULL. **Partial** for queries, with the same limit as `float`. |
-| `decimal` | TEXT | Stored and read exactly. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). See the README, "Decimal precision". |
+| `decimal` | TEXT | Stored and read exactly, without the zeros at the end (`10.0` for `10m` and `10.00m`). `==`, `Distinct` and `GroupBy` over stored values are exact. **Partial** for queries: arithmetic, comparisons, ordering, `%` and aggregates are done as doubles (about 15 significant digits). On a local file of either engine `UseExactDecimals()` makes them exact, with 28 digits; a server refuses it. See the README, "Decimal precision". |
 | `string`, `char` | TEXT | |
 | `Guid` | TEXT | Upper case. `Guid Format=Blob` in the connection string is for ADO.NET only; with EF Core use `HasConversion<byte[]>()`. |
 | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | TEXT | ISO formats of the Sqlite provider. `DateTime Format` and `DateTime Kind` in the connection string are for ADO.NET only. |

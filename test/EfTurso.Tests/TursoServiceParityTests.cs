@@ -37,6 +37,10 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         "Microsoft.EntityFrameworkCore.Query.IQuerySqlGeneratorFactory",
         // No ORDER BY inside group_concat, which the parser of the server refuses (#165).
         "Microsoft.EntityFrameworkCore.Query.IAggregateMethodCallTranslatorProvider",
+        // The option for exact decimals (#280).
+        typeof(TursoSingletonOptions).FullName!,
+        "Microsoft.EntityFrameworkCore.Infrastructure.ISingletonOptions",
+        "Microsoft.EntityFrameworkCore.Query.ICompiledQueryCacheKeyGenerator",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];
