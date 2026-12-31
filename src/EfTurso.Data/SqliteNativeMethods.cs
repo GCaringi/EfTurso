@@ -48,7 +48,21 @@ internal static unsafe partial class SqliteNativeMethods
     [LibraryImport(Library)]
     public static partial int sqlite3_create_function_v2(
         nint connection, byte* name, int arguments, int flags, nint state,
-        delegate* unmanaged[Cdecl]<nint, int, nint*, void> function, nint step, nint final, nint destroy);
+        delegate* unmanaged[Cdecl]<nint, int, nint*, void> function,
+        delegate* unmanaged[Cdecl]<nint, int, nint*, void> step,
+        delegate* unmanaged[Cdecl]<nint, void> final,
+        nint destroy);
+
+    [LibraryImport(Library)]
+    public static partial int sqlite3_create_collation_v2(
+        nint connection, byte* name, int encoding, nint state,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, int, byte*, int> compare, nint destroy);
+
+    [LibraryImport(Library)]
+    public static partial nint sqlite3_user_data(nint context);
+
+    [LibraryImport(Library)]
+    public static partial nint* sqlite3_aggregate_context(nint context, int bytes);
 
     [LibraryImport(Library)]
     public static partial int sqlite3_get_autocommit(nint connection);
@@ -120,6 +134,18 @@ internal static unsafe partial class SqliteNativeMethods
     public static partial int sqlite3_column_bytes(nint statement, int column);
 
     [LibraryImport(Library)]
+    public static partial int sqlite3_value_type(nint value);
+
+    [LibraryImport(Library)]
+    public static partial long sqlite3_value_int64(nint value);
+
+    [LibraryImport(Library)]
+    public static partial double sqlite3_value_double(nint value);
+
+    [LibraryImport(Library)]
+    public static partial byte* sqlite3_value_blob(nint value);
+
+    [LibraryImport(Library)]
     public static partial byte* sqlite3_value_text(nint value);
 
     [LibraryImport(Library)]
@@ -127,6 +153,21 @@ internal static unsafe partial class SqliteNativeMethods
 
     [LibraryImport(Library)]
     public static partial void sqlite3_result_int(nint context, int value);
+
+    [LibraryImport(Library)]
+    public static partial void sqlite3_result_null(nint context);
+
+    [LibraryImport(Library)]
+    public static partial void sqlite3_result_int64(nint context, long value);
+
+    [LibraryImport(Library)]
+    public static partial void sqlite3_result_double(nint context, double value);
+
+    [LibraryImport(Library)]
+    public static partial void sqlite3_result_text(nint context, byte* value, int length, nint destroy);
+
+    [LibraryImport(Library)]
+    public static partial void sqlite3_result_blob(nint context, byte* value, int length, nint destroy);
 
     [LibraryImport(Library)]
     public static partial void sqlite3_result_error(nint context, byte* message, int length);

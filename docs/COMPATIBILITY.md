@@ -131,6 +131,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | Foreign keys | Supported | The engine leaves them off: the provider turns them on for every local connection and for every stream to a server, unless the connection string has `Foreign Keys=False`. |
 | `Mode=ReadOnly` | Supported | It is `PRAGMA query_only`: a write fails with `SQLITE_ERROR`, and SQL can turn it off again. |
 | `Regex.IsMatch` | Supported | With the regular expressions of the engine. |
+| Functions, aggregates and collations in C# | **Partial** | One function for each name. The names of the engine are refused. A collation works in queries, not in a table or an index. The error of a function rolls the open transaction back. |
 | On a server | **Partial** | An opt-in beta on Turso Cloud. There the client tests and a reduced EF Core suite passed on 29 December 2026 (756 and 69 tests). The full conformance suite passes on engine 0.9.0-pre.10 behind a test server of this repository, not on Turso Cloud, where it has not been run. |
 
 ## ADO.NET (`EfTurso.Client`, `EfTurso.Data` and `EfTurso.Database.Data`)
@@ -138,6 +139,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | Area | Status | Notes |
 | --- | --- | --- |
 | Text commands, parameters by name, readers, batches (`DbBatch`) | Supported | |
+| `CreateFunction`, `CreateAggregate`, `CreateCollation` | **Local files only** | A server cannot call the code of the application: `NotSupportedException`. Differences on a Turso Database file above. |
 | Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. No effect on a local file. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
 | `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
 | `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |

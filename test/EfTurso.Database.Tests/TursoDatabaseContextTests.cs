@@ -1,6 +1,8 @@
+using System.Data.Common;
 using EfTurso.Client;
 using EfTurso.Database.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -86,6 +88,55 @@ public class TursoDatabaseContextTests
         await using var third = new Items(new DbContextOptionsBuilder().UseTursoDatabase("Data Source=:memory:").Options);
         third.Database.SetConnectionString($"Data Source=:memory:;{option}");
         await Assert.ThrowsAsync<NotSupportedException>(() => third.Set<Item>().ToListAsync());
+    }
+
+    private sealed class Functions(DbContextOptions options) : DbContext(options)
+    {
+        public static string Initials(string name) => throw new InvalidOperationException("Only for LINQ.");
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Person>();
+            modelBuilder.HasDbFunction(() => Initials(default!)).HasName("initials");
+        }
+    }
+
+    private sealed class Person
+    {
+        public int Id { get; set; }
+        public required string Name { get; set; }
+    }
+
+    // As in the README: EF Core creates the connection, and opens and closes it for each operation.
+    private sealed class AddFunctions : DbConnectionInterceptor
+    {
+        public override DbConnection ConnectionCreated(ConnectionCreatedEventData eventData, DbConnection result)
+        {
+            var connection = (TursoConnection)result;
+            connection.CreateFunction("initials", (string name) => string.Concat(name.Split(' ').Select(word => word[0])), isDeterministic: true);
+            connection.CreateCollation("BY_LENGTH", (x, y) => x.Length.CompareTo(y.Length));
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task LINQ_calls_a_function_of_the_application()
+    {
+        using var database = new TemporaryDatabase();
+        var options = new DbContextOptionsBuilder().UseTursoDatabase(database.ConnectionString).AddInterceptors(new AddFunctions()).Options;
+        await using (var context = new Functions(options))
+        {
+            await context.Database.EnsureCreatedAsync();
+            context.AddRange(new Person { Name = "Ada Lovelace" }, new Person { Name = "Alan Turing" }, new Person { Name = "Al" });
+            await context.SaveChangesAsync();
+        }
+
+        await using var read = new Functions(options);
+        Assert.Equal("Ada Lovelace", (await read.Set<Person>().SingleAsync(p => Functions.Initials(p.Name) == "AL")).Name);
+        Assert.Equal(["AL", "AT", "A"], await read.Set<Person>().OrderBy(p => p.Id).Select(p => Functions.Initials(p.Name)).ToListAsync());
+        Assert.Equal(
+            ["Al", "Alan Turing", "Ada Lovelace"],
+            await read.Set<Person>().OrderBy(p => EF.Functions.Collate(p.Name, "BY_LENGTH")).Select(p => p.Name).ToListAsync());
     }
 
     // What the message of the error suggests has to give the same bytes as the option.

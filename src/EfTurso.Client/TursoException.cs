@@ -23,6 +23,9 @@ public class TursoException : DbException
     internal TursoException(string message, string? sqliteCode) : base(message)
         => SqliteCode = sqliteCode;
 
+    internal TursoException(string message, string? sqliteCode, Exception? innerException) : base(message, innerException)
+        => SqliteCode = sqliteCode;
+
     /// <summary>
     /// The SQLite code of the error of a statement, for example <c>SQLITE_CONSTRAINT</c>. It is what tells a constraint
     /// violation from a syntax error. <see langword="null"/> when the error does not come from a statement, or when the
