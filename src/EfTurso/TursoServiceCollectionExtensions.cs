@@ -44,6 +44,7 @@ public static class TursoServiceCollectionExtensions
     /// <item><see cref="ITursoRelationalConnection"/> / <see cref="TursoRelationalConnection"/> instead of the Sqlite connection,</item>
     /// <item><see cref="TursoDatabaseCreator"/> instead of the Sqlite database creator,</item>
     /// <item><see cref="TursoModificationCommandBatchFactory"/>, which sends several rows of <c>SaveChanges</c> per request,</item>
+    /// <item><see cref="TursoTypeMappingSource"/> and <see cref="TursoMethodCallTranslatorProvider"/>, which add vectors,</item>
     /// <item><see cref="TursoCompiledQueryCacheKeyGenerator"/>, for the queries with exact decimals,</item>
     /// <item><see cref="TursoOptionsExtension"/> as the provider identifier.</item>
     /// </list>
@@ -59,7 +60,7 @@ public static class TursoServiceCollectionExtensions
         var builder = new EntityFrameworkRelationalServicesBuilder(services)
             .TryAdd<LoggingDefinitions, SqliteLoggingDefinitions>()
             .TryAdd<IDatabaseProvider, DatabaseProvider<TursoOptionsExtension>>()
-            .TryAdd<IRelationalTypeMappingSource, SqliteTypeMappingSource>()
+            .TryAdd<IRelationalTypeMappingSource, TursoTypeMappingSource>()
             .TryAdd<ISqlGenerationHelper, SqliteSqlGenerationHelper>()
             .TryAdd<IRelationalAnnotationProvider, SqliteAnnotationProvider>()
             .TryAdd<IModelValidator, SqliteModelValidator>()
@@ -72,7 +73,7 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IHistoryRepository, TursoHistoryRepository>()
             .TryAdd<IRelationalQueryStringFactory, SqliteQueryStringFactory>()
             .TryAdd<IQueryCompilationContextFactory, SqliteQueryCompilationContextFactory>()
-            .TryAdd<IMethodCallTranslatorProvider, SqliteMethodCallTranslatorProvider>()
+            .TryAdd<IMethodCallTranslatorProvider, TursoMethodCallTranslatorProvider>()
             .TryAdd<IAggregateMethodCallTranslatorProvider, TursoAggregateMethodCallTranslatorProvider>()
             .TryAdd<IMemberTranslatorProvider, SqliteMemberTranslatorProvider>()
 #if TURSO_DATABASE

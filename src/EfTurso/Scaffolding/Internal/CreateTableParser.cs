@@ -5,9 +5,9 @@ namespace EfTurso.Scaffolding.Internal;
 #endif
 
 /// <summary>
-/// Reads from the text of a <c>CREATE TABLE</c> the two facts about its columns that no <c>PRAGMA</c> gives:
-/// <c>AUTOINCREMENT</c> and the collation. The Sqlite provider asks the native library for them, which a remote
-/// database does not have.
+/// Reads from the text of a <c>CREATE TABLE</c> the facts about its columns that no <c>PRAGMA</c> gives:
+/// <c>AUTOINCREMENT</c> and the collation, which the Sqlite provider asks the native library for and a remote database does
+/// not have, and the number of values of a vector, which Turso Database leaves out of the type.
 /// </summary>
 /// <remarks>
 /// The text comes from <c>sqlite_master</c>, so SQLite has already accepted it: the parser relies on that and does not
@@ -15,7 +15,7 @@ namespace EfTurso.Scaffolding.Internal;
 /// </remarks>
 internal static class CreateTableParser
 {
-    internal readonly record struct ColumnFacts(string? Collation, bool AutoIncrement);
+    internal readonly record struct ColumnFacts(string? Collation, bool AutoIncrement, string? VectorType = null);
 
     private enum TokenKind
     {
@@ -34,7 +34,7 @@ internal static class CreateTableParser
         public bool Is(string keyword) => Kind == TokenKind.Word && Text.Equals(keyword, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The columns that have a <c>COLLATE</c> or an <c>AUTOINCREMENT</c>, by name.</summary>
+    /// <summary>The columns that have a <c>COLLATE</c>, an <c>AUTOINCREMENT</c> or the type <c>F32_BLOB(n)</c>, by name.</summary>
     public static Dictionary<string, ColumnFacts> Parse(string sql)
     {
         var facts = new Dictionary<string, ColumnFacts>(StringComparer.OrdinalIgnoreCase);
@@ -85,9 +85,13 @@ internal static class CreateTableParser
         var collate = tokens.FindLastIndex(t => t.Depth == 1 && t.Is("COLLATE"));
         var collation = collate >= 0 && collate + 1 < tokens.Count ? tokens[collate + 1].Text : null;
         var autoIncrement = tokens.Exists(t => t.Depth == 1 && t.Is("AUTOINCREMENT"));
-        if (collation is not null || autoIncrement)
+        var vectorType = tokens is [_, { Text: var type }, { Text: "(" }, { Text: var count }, { Text: ")" }, ..]
+            && TursoVectorTypeMapping.TryParse($"{type}({count})", out _)
+                ? $"{type}({count})"
+                : null;
+        if (collation is not null || autoIncrement || vectorType is not null)
         {
-            facts[first.Text] = new ColumnFacts(collation, autoIncrement);
+            facts[first.Text] = new ColumnFacts(collation, autoIncrement, vectorType);
         }
     }
 

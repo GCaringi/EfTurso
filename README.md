@@ -217,7 +217,7 @@ await using var connection = await source.OpenConnectionAsync();
 - Errors are a `TursoException`, with the same codes in `SqliteCode`. `HranaException` is only for a server: catch `TursoException` in code that uses both.
 - SQLite works on the thread that calls it, so the asynchronous methods complete before they return, also when they wait for another writer.
 - `Regex.IsMatch` runs with the regular expressions of .NET. Turso Cloud uses PCRE2, which differs in a few details ([compatibility page](https://github.com/GCaringi/EfTurso/blob/stable-net11/docs/COMPATIBILITY.md#querying)).
-- The engine is plain SQLite. What libSQL adds, such as its vector functions, needs a server. A file has no connection pool: every `Open` opens it again.
+- The engine is plain SQLite. What libSQL adds, such as its [vector functions](#vectors), needs a server. A file has no connection pool: every `Open` opens it again.
 - `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
 
 ### Functions written in C#
@@ -557,6 +557,35 @@ await using var reader = await command.ExecuteReaderAsync();
 ### Checking the database
 
 `Database.CanConnect()` (and `CanConnectAsync()`) runs `SELECT 1`, so it is `true` only when the server is reachable and accepts the token. `EnsureCreated()` first checks the same way: a wrong token or an unreachable server fails right there with the real cause. A Turso database is created in the dashboard or CLI, so the provider never creates or deletes one (`Delete` throws `NotSupportedException`); `EnsureCreated` only creates the tables, and only when the database has none yet. With a [local file](#local-sqlite-files) `CanConnect()` is `false` until the file exists, `EnsureCreated` creates it and `EnsureDeleted` deletes it.
+
+### Vectors
+
+A `float[]` property with the column type `F32_BLOB(n)`, where `n` is the number of values, is stored as a vector. LINQ can order and filter by the distance between two of them, for example to find the texts closest to a question:
+
+```csharp
+modelBuilder.Entity<Document>().Property(d => d.Embedding).HasColumnType("F32_BLOB(1536)");
+
+float[] question = await GetEmbeddingAsync("How do I reset my password?"); // from your embedding model
+var nearest = await context.Documents
+    .OrderBy(d => EF.Functions.VectorDistanceCosine(d.Embedding, question))
+    .Take(5)
+    .ToListAsync();
+```
+
+| Method | SQL | libSQL | Turso Database | SQLite file |
+| --- | --- | --- | --- | --- |
+| `VectorDistanceCosine` | `vector_distance_cos` | Yes | Yes | No |
+| `VectorDistanceL2` | `vector_distance_l2` | Yes | Yes | No |
+| `VectorDistanceDot` | `vector_distance_dot` | No | Yes, only in the package `EfTurso.Database` | No |
+
+- With `UseTursoDatabase` the methods need `using EfTurso.Database;`.
+- A vector with the wrong number of values is refused before it is sent. The engines do not check it when a row is written, and a search would then fail for every row.
+- The distance to a `null` vector is NULL, which comes first in the order: add `Where(d => d.Embedding != null)`.
+- The query reads every row. Vector indexes have no LINQ method yet.
+- A subquery cannot order by a distance from a column of the outer query (`no such column`): SQLite has this limit for every expression. Use a join.
+- A SQLite file stores and reads vectors, but a query with a distance fails, with a message that says so.
+- Adding a required vector column to a table that exists: `dotnet ef migrations add` writes an empty vector as the default value, which is refused when the migration runs. Put a vector of the right length there, or make the property nullable.
+- Without the column type a `float[]` is a JSON text, as in the Sqlite provider. The methods work on it too, but it is larger and nothing checks its length.
 
 ### Decimal precision
 
