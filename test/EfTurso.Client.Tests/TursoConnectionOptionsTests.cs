@@ -136,13 +136,13 @@ public class TursoConnectionOptionsTests
     [InlineData("", "PRAGMA foreign_keys=ON")]
     [InlineData(";Foreign Keys=False", "PRAGMA foreign_keys=OFF")]
     [InlineData(";Foreign Keys=False;Streaming=true", "PRAGMA foreign_keys=OFF")]
-    public async Task The_request_that_opens_a_stream_sets_the_foreign_keys(string options, string pragma)
+    public async Task A_request_that_can_write_sets_the_foreign_keys(string options, string pragma)
     {
         using var handler = new Handler(silent: false);
         using var client = new HttpClient(handler);
         await using var connection = new TursoConnection(Server + options, client);
         await connection.OpenAsync();
-        await using var command = new TursoCommand("SELECT 1", connection);
+        await using var command = new TursoCommand("DELETE FROM t RETURNING id", connection);
         await Assert.ThrowsAnyAsync<TursoException>(() => command.ExecuteReaderAsync());
         Assert.Contains(pragma, handler.Body, StringComparison.Ordinal);
     }

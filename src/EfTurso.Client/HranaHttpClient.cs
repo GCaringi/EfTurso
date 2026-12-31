@@ -763,8 +763,8 @@ internal sealed class HranaHttpClient : ITursoClient
 
     /// <summary>
     /// The requests the client added to the ones of the caller, whose results are not the caller's: at the head the
-    /// foreign keys of a new stream and the deferred <c>BEGIN</c>, in this order, and <c>get_autocommit</c> at the end of
-    /// a request that must leave the transaction open.
+    /// foreign keys of a new stream that can write and the deferred <c>BEGIN</c>, in this order, and
+    /// <c>get_autocommit</c> at the end of a request that must leave the transaction open.
     /// </summary>
     private readonly record struct AddedRequests(bool ForeignKeys, bool Begin, bool AutocommitCheck)
     {
@@ -796,17 +796,49 @@ internal sealed class HranaHttpClient : ITursoClient
         public void Dispose() => Body.Dispose();
     }
 
-    // The request JSON: at the head the foreign keys, when the request opens a new stream, and the BEGIN of a transaction
-    // that has not started on the server yet; the close request when no transaction needs the stream, and the current
+    // The request JSON: at the head the foreign keys, when the request opens a new stream and can write, and the BEGIN of
+    // a transaction that has not started on the server yet; the close request when no transaction needs the stream, and the current
     // baton. Inside a transaction the last request asks whether it is still open (#149): it travels in the same HTTP
     // call, so it costs no round trip. A COMMIT or a ROLLBACK ends the transaction, so it carries the close (#274). The
     // server closes the stream even if the COMMIT failed, and rolls the transaction back.
     private byte[] BuildRequestBody(HranaRequest request, out AddedRequests added)
     {
         ThrowIfBroken();
-        added = new AddedRequests(ForeignKeys: _baton is null, Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
+        added = new AddedRequests(
+            ForeignKeys: _baton is null && NeedsForeignKeys(request),
+            Begin: _beginPending,
+            AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
         return HranaRequestWriter.Write(
             _baton, request, added.ForeignKeys ? ForeignKeys : null, added.Begin, added.AutocommitCheck ? HranaTrailer.AutocommitCheck : HranaTrailer.Close);
+    }
+
+    // On Turso Cloud, a database of the new engine at times takes about 600 ms instead of 40 for the request that comes
+    // after one with the PRAGMA (#327), so a request that only reads goes without it. A transaction may write later, and a script is
+    // not looked into: both always have it. The server refuses a second statement hidden after a query.
+    private bool NeedsForeignKeys(HranaRequest request)
+    {
+        if (_keepStreamOpen)
+        {
+            return true;
+        }
+
+        switch (request.Kind)
+        {
+            case HranaRequestKind.Describe:
+                return false; // the statement is not run
+            case HranaRequestKind.Execute or HranaRequestKind.Chain:
+                foreach (var statement in request.Statements)
+                {
+                    if (SqlStatementSplitter.NeedsForeignKeys(statement.Sql))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            default:
+                return true;
+        }
     }
 
     private void ThrowIfBroken()
@@ -1869,7 +1901,7 @@ internal sealed class HranaHttpClient : ITursoClient
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(query.Sql);
         ThrowIfBroken();
-        return CreateMessage(HranaRequestWriter.WriteCursor(query, ForeignKeys), CursorUri);
+        return CreateMessage(HranaRequestWriter.WriteCursor(query), CursorUri);
     }
 
     private async Task<HranaCursor?> StartCursorAsync(

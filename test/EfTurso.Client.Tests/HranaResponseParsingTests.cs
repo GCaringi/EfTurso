@@ -42,9 +42,8 @@ public class HranaResponseParsingTests
         var ex = await Assert.ThrowsAsync<HranaException>(() => client.ExecuteBatchAsync(
             [new HranaBatchStatement("SELECT 1"), new HranaBatchStatement("SELECT 2"), new HranaBatchStatement("SELECT 3")]));
 
-        // One more than the statements: the answer to the foreign keys of the new stream.
-        Assert.Contains("expected 4", ex.Message);
-        Assert.Contains("received 3", ex.Message);
+        Assert.Contains("expected 3", ex.Message);
+        Assert.Contains("received 2", ex.Message);
     }
 
     [Fact]

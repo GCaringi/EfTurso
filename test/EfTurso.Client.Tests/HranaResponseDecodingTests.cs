@@ -125,7 +125,7 @@ public class HranaResponseDecodingTests
     public async Task The_size_limit_is_exact()
     {
         var body = Rows("[]");
-        var size = Encoding.UTF8.GetByteCount(NewStreamHandler.WithResult(Encoding.UTF8.GetString(body)));
+        var size = body.Length;
 
         using var enough = Client(() => body, step: 7, maxResponseSize: size);
         Assert.Empty((await enough.ExecuteStmtAsync("SELECT 1")).Rows);
