@@ -13,8 +13,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Sqlite.Diagnostics.Internal;
-using Microsoft.EntityFrameworkCore.Sqlite.Infrastructure.Internal;
+#if TURSO_DATABASE
 using Microsoft.EntityFrameworkCore.Sqlite.Metadata.Internal;
+#else
+using EfTurso.Metadata.Internal;
+#endif
 using Microsoft.EntityFrameworkCore.Sqlite.Query.Internal;
 using Microsoft.EntityFrameworkCore.Sqlite.Storage.Internal;
 using Microsoft.EntityFrameworkCore.Sqlite.Update.Internal;
@@ -45,6 +48,7 @@ public static class TursoServiceCollectionExtensions
     /// <item><see cref="TursoDatabaseCreator"/> instead of the Sqlite database creator,</item>
     /// <item><see cref="TursoModificationCommandBatchFactory"/>, which sends several rows of <c>SaveChanges</c> per request,</item>
     /// <item><see cref="TursoTypeMappingSource"/> and <see cref="TursoMethodCallTranslatorProvider"/>, which add vectors,</item>
+    /// <item><see cref="TursoModelValidator"/>, and in <c>EfTurso</c> the migrations services, for vector indexes,</item>
     /// <item><see cref="TursoCompiledQueryCacheKeyGenerator"/>, for the queries with exact decimals,</item>
     /// <item><see cref="TursoOptionsExtension"/> as the provider identifier.</item>
     /// </list>
@@ -62,13 +66,19 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IDatabaseProvider, DatabaseProvider<TursoOptionsExtension>>()
             .TryAdd<IRelationalTypeMappingSource, TursoTypeMappingSource>()
             .TryAdd<ISqlGenerationHelper, SqliteSqlGenerationHelper>()
+#if TURSO_DATABASE
             .TryAdd<IRelationalAnnotationProvider, SqliteAnnotationProvider>()
-            .TryAdd<IModelValidator, SqliteModelValidator>()
+            .TryAdd<IMigrationsSqlGenerator, SqliteMigrationsSqlGenerator>()
+#else
+            .TryAdd<IRelationalAnnotationProvider, TursoAnnotationProvider>()
+            .TryAdd<IMigrationsAnnotationProvider, TursoMigrationsAnnotationProvider>()
+            .TryAdd<IMigrationsSqlGenerator, TursoMigrationsSqlGenerator>()
+#endif
+            .TryAdd<IModelValidator, TursoModelValidator>()
             .TryAdd<IProviderConventionSetBuilder, SqliteConventionSetBuilder>()
             .TryAdd<IModificationCommandBatchFactory, TursoModificationCommandBatchFactory>()
             .TryAdd<IModificationCommandFactory, SqliteModificationCommandFactory>()
             .TryAdd<IRelationalConnection>(p => p.GetRequiredService<ITursoRelationalConnection>())
-            .TryAdd<IMigrationsSqlGenerator, SqliteMigrationsSqlGenerator>()
             .TryAdd<IRelationalDatabaseCreator, TursoDatabaseCreator>()
             .TryAdd<IHistoryRepository, TursoHistoryRepository>()
             .TryAdd<IRelationalQueryStringFactory, SqliteQueryStringFactory>()

@@ -42,6 +42,11 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         // Vectors (#281).
         "Microsoft.EntityFrameworkCore.Storage.IRelationalTypeMappingSource",
         "Microsoft.EntityFrameworkCore.Query.IMethodCallTranslatorProvider",
+        // Vector indexes (#282).
+        "Microsoft.EntityFrameworkCore.Infrastructure.IModelValidator",
+        "Microsoft.EntityFrameworkCore.Metadata.IRelationalAnnotationProvider",
+        "Microsoft.EntityFrameworkCore.Migrations.IMigrationsAnnotationProvider",
+        "Microsoft.EntityFrameworkCore.Migrations.IMigrationsSqlGenerator",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];

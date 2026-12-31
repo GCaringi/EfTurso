@@ -1,6 +1,8 @@
 #if TURSO_DATABASE
 namespace EfTurso.Database.Scaffolding.Internal;
 #else
+using EfTurso.Metadata.Internal;
+
 namespace EfTurso.Scaffolding.Internal;
 #endif
 
@@ -59,6 +61,35 @@ internal static class CreateTableParser
         return facts;
     }
 
+#if !TURSO_DATABASE
+    /// <summary>
+    /// The column and the options of <c>CREATE INDEX ... (libsql_vector_idx(column, 'option=value', ...))</c>. <see langword="null"/>
+    /// if the index has something else too, such as a <c>WHERE</c>.
+    /// </summary>
+    public static (string Column, VectorIndexOptions Options)? ParseVectorIndex(string sql)
+    {
+        var tokens = Tokenize(sql).ToList();
+        var function = tokens.FindIndex(t => t is { Kind: not TokenKind.Symbol, Depth: 1 } && t.Text.Equals("libsql_vector_idx", StringComparison.OrdinalIgnoreCase));
+        if (function < 0 || tokens[(function + 1)..] is not [{ Text: "(" }, { Kind: not TokenKind.Symbol } column, .. var rest, { Text: ")" }, { Text: ")" }])
+        {
+            return null;
+        }
+
+        var options = new List<string>();
+        for (var i = 0; i < rest.Count; i += 2)
+        {
+            if (rest[i] is not { Kind: TokenKind.Symbol, Text: "," } || i + 1 == rest.Count || rest[i + 1].Kind != TokenKind.Quoted)
+            {
+                return null;
+            }
+
+            options.Add(rest[i + 1].Text);
+        }
+
+        return VectorIndexOptions.Parse(options) is { } parsed ? (column.Text, parsed) : null;
+    }
+
+#endif
     // One column, or one or more constraints of the table.
     private static void AddDefinition(List<Token> tokens, Dictionary<string, ColumnFacts> facts)
     {

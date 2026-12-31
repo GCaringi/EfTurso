@@ -7,6 +7,9 @@
 
 using System.Data;
 using System.Data.Common;
+#if !TURSO_DATABASE
+using EfTurso.Metadata.Internal;
+#endif
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -65,10 +68,22 @@ public class TursoDatabaseModelFactory(
 
         try
         {
-            ThrowForExpressionIndexes(connection, options);
+#if TURSO_DATABASE
+            ThrowForExpressionIndexes(connection, options, []);
             var model = base.Create(connection, options);
+            var internalTables = new HashSet<string>();
+#else
+            var vectorIndexes = ReadVectorIndexes(connection);
+            ThrowForExpressionIndexes(connection, options, [.. vectorIndexes.Where(i => i.Parsed is not null).Select(i => i.Name)]);
+            var model = base.Create(
+                vectorIndexes.Count == 0 ? connection : new HiddenIndexesConnection(connection, vectorIndexes.Select(i => i.Name)), options);
+            AddVectorIndexes(model, vectorIndexes);
+
+            // Each vector index has a table of its own.
+            var internalTables = vectorIndexes.Select(i => i.Name + "_shadow").ToHashSet(StringComparer.OrdinalIgnoreCase);
+#endif
             model.DatabaseName = GetDatabaseName(connection);
-            foreach (var table in model.Tables.Where(t => IsInternal(t.Name)).ToList())
+            foreach (var table in model.Tables.Where(t => IsInternal(t.Name) || internalTables.Contains(t.Name)).ToList())
             {
                 model.Tables.Remove(table);
             }
@@ -85,9 +100,51 @@ public class TursoDatabaseModelFactory(
         }
     }
 
-    // EF Core has no model for an index on an expression, such as a vector index of libSQL. The base class does not expect
-    // it and fails on the missing column name, with an error that says neither which index nor what to do.
-    private static void ThrowForExpressionIndexes(DbConnection connection, DatabaseModelFactoryOptions options)
+#if !TURSO_DATABASE
+    private readonly record struct VectorIndex(string Table, string Name, (string Column, VectorIndexOptions Options)? Parsed);
+
+    // Parsed is null for one that the model cannot have, such as one with a filter.
+    private static List<VectorIndex> ReadVectorIndexes(DbConnection connection)
+    {
+        var indexes = new List<VectorIndex>();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT "tbl_name", "name", "sql" FROM "sqlite_master"
+            WHERE "type" = 'index' AND "sql" LIKE '%libsql\_vector\_idx%' ESCAPE '\'
+            ORDER BY "name"
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            indexes.Add(new VectorIndex(reader.GetString(0), reader.GetString(1), CreateTableParser.ParseVectorIndex(reader.GetString(2))));
+        }
+
+        return indexes;
+    }
+
+    private static void AddVectorIndexes(DatabaseModel model, List<VectorIndex> indexes)
+    {
+        foreach (var (tableName, name, parsed) in indexes)
+        {
+            if (parsed is not var (columnName, options)
+                || model.Tables.FirstOrDefault(t => t.Name.Equals(tableName, StringComparison.OrdinalIgnoreCase)) is not { } table
+                || table.Columns.FirstOrDefault(c => c.Name.Equals(columnName, StringComparison.OrdinalIgnoreCase)) is not { } column)
+            {
+                continue;
+            }
+
+            var index = new DatabaseIndex { Table = table, Name = name };
+            index.Columns.Add(column);
+            options.WriteTo(index);
+            table.Indexes.Add(index);
+        }
+    }
+
+#endif
+    // EF Core has no model for an index on an expression. The base class does not expect it and fails on the missing column
+    // name, with an error that says neither which index nor what to do.
+    private static void ThrowForExpressionIndexes(DbConnection connection, DatabaseModelFactoryOptions options, HashSet<string> known)
     {
         var selected = options.Tables.ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var command = connection.CreateCommand();
@@ -103,11 +160,11 @@ public class TursoDatabaseModelFactory(
         while (reader.Read())
         {
             var (table, index) = (reader.GetString(0), reader.GetString(1));
-            if (selected.Count == 0 || selected.Contains(table))
+            if (!known.Contains(index) && (selected.Count == 0 || selected.Contains(table)))
             {
                 throw new NotSupportedException(
-                    $"The index '{index}' of the table '{table}' is on an expression (a vector index is one too), which EF Core "
-                    + "cannot scaffold. Name the other tables with --table, or scaffold a copy of the database without the index.");
+                    $"The index '{index}' of the table '{table}' is on an expression, or is a vector index with a filter or an option that "
+                    + "IsVectorIndex does not have: EF Core cannot scaffold it. Name the other tables with --table, or scaffold a copy of the database without the index.");
             }
         }
     }
