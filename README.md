@@ -182,7 +182,7 @@ These options change how the database is opened and how values are stored. Witho
 | --- | --- | --- | --- | --- |
 | `Mode` | `ReadWriteCreate`, `ReadWrite` and `ReadOnly` (the file has to exist), `Memory` (without `Data Source`) | Yes | Refused: use a read-only token | Yes |
 | `Default Timeout` | `100`; seconds for the commands that do not set their own, `0` = no limit | Yes | Yes | Yes |
-| `Foreign Keys` | `True`, `False` | Yes | Yes | Yes |
+| `Foreign Keys` | `True`, `False` | Yes | Yes, see below | Yes |
 | `Guid Format` | `Text`, `Blob` (the 16 bytes of `Guid.ToByteArray()`) | Yes | Yes | Refused |
 | `DateTime Format` | `Text`, `JulianDay`, `UnixSeconds`, `UnixMilliseconds` | Yes | Yes | Refused |
 | `DateTime Kind` | `Unspecified`, `Utc`, `Local` | Yes | Yes | Refused |
@@ -193,6 +193,7 @@ These options change how the database is opened and how values are stored. Witho
 - `DateTime Format` is for `DateTime` and `DateTimeOffset`. The numbers count from an instant in UTC: the offset is not kept, `JulianDay` and `UnixMilliseconds` keep the milliseconds and `UnixSeconds` the seconds. The column needs a numeric type, because one declared `TEXT` turns the number into text.
 - `DateTime Kind` says what the dates in the database are. A `DateTime` of the other kind is converted when it is written, one without a kind is taken as it is, and what is read has that kind.
 - With `Mode=ReadOnly` the engines may still create their own files next to the database. On a Turso Database file it is `PRAGMA query_only`, which SQL can turn off again. `EnsureDeleted` refuses to delete the file.
+- On a server, libSQL enforces the foreign keys by itself, and gets no extra statement. Turso Database leaves them off, so `UseTursoDatabase` and `TursoDatabaseDataSource` turn them on, and so does any connection with a `turso://` address. **`UseTurso`, or a `TursoConnection` alone, with an `https://` address of a server that runs Turso Database does not turn them on, without an error**: use `EfTurso.Database`, or write `Foreign Keys=True`. A value written in the connection string is always sent.
 - With `Foreign Keys=False` on a local file, a migration that rebuilds a table turns them on until the connection is closed, because EF Core ends it with `PRAGMA foreign_keys = 1`.
 
 ### Local SQLite files

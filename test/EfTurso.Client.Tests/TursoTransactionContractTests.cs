@@ -45,7 +45,7 @@ public class TursoTransactionContractTests
                         if (!answered && RequestIsComplete(received.ToString()))
                         {
                             answered = true;
-                            var body = Encoding.UTF8.GetBytes(NewStreamHandler.WithResult(Ok));
+                            var body = Encoding.UTF8.GetBytes(NewStreamHandler.Answer(received.ToString(), Ok));
                             var head = Encoding.ASCII.GetBytes(
                                 $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n");
                             await stream.WriteAsync(head);

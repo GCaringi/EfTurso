@@ -54,9 +54,10 @@ internal static class HranaRequestWriter
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
-    /// What every new stream that can write starts with. libSQL enforces the foreign keys by itself, but the new engine
-    /// of Turso leaves them off, and would accept a row that refers to nothing without an error. Inside a transaction the
-    /// PRAGMA has no effect, so it goes before the <c>BEGIN</c>. With <c>Foreign Keys=False</c> the statement turns them off instead.
+    /// What every new stream that can write starts with on the new engine of Turso, which leaves the foreign keys off and
+    /// would accept a row that refers to nothing without an error. libSQL enforces them by itself and does not get it.
+    /// Inside a transaction the PRAGMA has no effect, so it goes before the <c>BEGIN</c>. With <c>Foreign Keys=False</c>
+    /// the statement turns them off instead, on both.
     /// </summary>
     public const string ForeignKeysSql = "PRAGMA foreign_keys=ON";
 

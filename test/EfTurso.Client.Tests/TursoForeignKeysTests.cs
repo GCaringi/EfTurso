@@ -4,8 +4,9 @@ using System.Text.Json;
 namespace EfTurso.Client.Tests;
 
 /// <summary>
-/// The foreign keys are enforced on every server. libSQL does it by itself; the new engine of Turso leaves them off on
-/// each new stream, so the client turns them on in the same request that opens the stream, unless it only reads (#327).
+/// The foreign keys are enforced on every server. libSQL does it by itself, and gets nothing about them (#330). The new
+/// engine of Turso leaves them off on each new stream, so the client turns them on in the same request that opens the
+/// stream, unless it only reads (#327).
 /// </summary>
 public class TursoForeignKeysTests
 {
@@ -44,9 +45,10 @@ public class TursoForeignKeysTests
         }
     }
 
-    private static TursoConnection Open(Server server)
+    // turso:// is an address of the new engine.
+    private static TursoConnection Open(Server server, string connectionString = "Server=turso://db.example")
     {
-        var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        var connection = new TursoConnection(connectionString, new HttpClient(server));
         connection.Open();
         return connection;
     }
@@ -57,6 +59,65 @@ public class TursoForeignKeysTests
         command.CommandText = sql;
         command.Transaction = transaction;
         return command.ExecuteNonQuery();
+    }
+
+    [Theory]
+    [InlineData("Server=https://db.example", null)]
+    [InlineData("Server=libsql://db.example", null)]
+    [InlineData("Data Source=https://db.example", null)]
+    [InlineData("Server=turso://db.example", Pragma)]
+    [InlineData("Data Source=TURSO://db.example", Pragma)]
+    [InlineData("Server=https://db.example;Foreign Keys=True", Pragma)]
+    [InlineData("Server=https://db.example;Foreign Keys=False", "PRAGMA foreign_keys=OFF")]
+    [InlineData("Server=turso://db.example;Foreign Keys=False", "PRAGMA foreign_keys=OFF")]
+    public void Only_the_new_engine_or_the_connection_string_brings_the_statement(string connectionString, string? pragma)
+    {
+        var server = new Server();
+        using var connection = Open(server, connectionString);
+        string[] first = pragma is null ? [] : [pragma];
+
+        Assert.Equal(first.Length, Run(connection, "DELETE FROM t")); // the result is the one of the statement
+        using (var transaction = (TursoTransaction)connection.BeginTransaction())
+        {
+            Assert.Equal(first.Length + 1, Run(connection, "DELETE FROM u", transaction));
+            transaction.Commit();
+        }
+
+        Assert.Equal([.. first, "DELETE FROM t", "close"], server.Requests[0]);
+        Assert.Equal([.. first, "BEGIN", "DELETE FROM u", "get_autocommit"], server.Requests[1]);
+        Assert.Equal(["COMMIT", "close"], server.Requests[2]);
+    }
+
+    private sealed class Engine(bool off) : LocalEngine
+    {
+        public override bool ServerLeavesForeignKeysOff => off;
+
+        public override ITursoClient Open(string path, TursoOpenMode mode, bool foreignKeys) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void The_engine_of_the_connection_decides_also_when_it_is_already_open(bool off, bool open)
+    {
+        var server = new Server();
+        using var connection = new TursoConnection("Server=https://db.example", new HttpClient(server));
+        if (open)
+        {
+            connection.Open();
+        }
+
+        connection.Engine = new Engine(off); // what UseTurso and UseTursoDatabase do with a connection of the application
+        if (!open)
+        {
+            connection.Open();
+        }
+
+        Run(connection, "DELETE FROM t");
+
+        Assert.Equal(off ? [Pragma, "DELETE FROM t", "close"] : ["DELETE FROM t", "close"], server.Requests[0]);
     }
 
     [Fact]
@@ -167,7 +228,7 @@ public class TursoForeignKeysTests
     {
         var id = Guid.NewGuid().ToString("N");
         var (parent, child) = ("fkp_" + id, "fkc_" + id);
-        await using var connection = new TursoConnection(TursoTestTarget.ConnectionString + (how == "streaming" ? ";Streaming=true" : ""));
+        await using var connection = new TursoConnection(TursoTestTarget.ClientConnectionString + (how == "streaming" ? ";Streaming=true" : ""));
         await connection.OpenAsync();
         Run(connection, $"CREATE TABLE {parent} (id INTEGER PRIMARY KEY)");
         Run(connection, $"CREATE TABLE {child} (id INTEGER PRIMARY KEY, p INTEGER REFERENCES {parent}(id) ON DELETE CASCADE)");
