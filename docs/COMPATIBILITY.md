@@ -140,6 +140,7 @@ This is how the Sqlite provider of EF Core behaves, in versions 10 and 11. [dotn
 | Reading rows while they arrive (`Streaming=true`) | Supported | Off by default. No effect on a local file. Only for a `SELECT` outside a transaction; Turso Cloud interrupts a result nobody reads for about 10 seconds or more (README, "Reading large results"). The columns are described as `object`. |
 | `CommandBehavior.SchemaOnly` | Supported | The statement is described and not run. Not for a `DbBatch`, which throws a `NotSupportedException`. |
 | `GetColumnSchema`, `GetSchemaTable`, `DataTable.Load` | Supported | Name, position, CLR type and declared type. Keys, nullability and base table are unknown: the server does not report them, so `CommandBehavior.KeyInfo` has no effect. |
+| `GetSchema`, `GetSchemaAsync` | Supported | `Tables`, `Columns`, `Indexes`, `IndexColumns`, `ForeignKeys`, `MetaDataCollections` and `ReservedWords`. Limits in the README, "Using the ADO.NET provider directly". |
 | Other `CommandType` values (`StoredProcedure`, `TableDirect`) | Not available | Only `CommandType.Text`. |
 | `ChangeDatabase` | Not available | One database per connection string. |
 | Positional `?` parameters | Not available | Use `@name`, `:name` or `$name`. |

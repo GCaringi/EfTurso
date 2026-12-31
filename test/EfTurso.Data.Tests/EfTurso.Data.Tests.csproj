@@ -22,4 +22,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\SchemaChecks.cs" Link="Shared\SchemaChecks.cs" />
+  </ItemGroup>
+
 </Project>
