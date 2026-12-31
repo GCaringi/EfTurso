@@ -57,6 +57,7 @@ public class TursoDecimalEqualityTests
                 $"INSERT INTO {Table} VALUES (1, '10', '0'), (2, '10.00', '0.00'), (3, '1.50', NULL), (4, '79228162514264337593543950335', '-0.500'), (5, '100.0', '1.5')");
             foreach (var column in new[] { "Price", "Discount" })
             {
+#pragma warning disable EF1002 // The names are constants of this test.
                 await context.Database.ExecuteSqlRawAsync(
                     $"""
                     UPDATE "{Table}" SET "{column}" = CASE
@@ -65,6 +66,7 @@ public class TursoDecimalEqualityTests
                         ELSE rtrim("{column}", '0') END
                     WHERE typeof("{column}") = 'text'
                     """);
+#pragma warning restore EF1002
             }
 
             await CheckAsync(context);
