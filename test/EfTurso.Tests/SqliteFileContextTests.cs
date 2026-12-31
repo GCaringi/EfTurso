@@ -176,6 +176,16 @@ public sealed class SqliteFileContextTests : IDisposable
     }
 
     [Fact]
+    public async Task Decimals_can_be_exact()
+    {
+        await using var connection = new EfTurso.Data.TursoSqliteDataSource($"Data Source={FilePath}").CreateConnection();
+        await DecimalChecks.RunAsync(
+            (builder, exact) => builder.UseTurso($"Data Source={FilePath}", o => o.UseExactDecimals(exact)),
+            (builder, shared) => builder.UseTurso(shared, o => o.UseExactDecimals()),
+            (TursoConnection)connection);
+    }
+
+    [Fact]
     public async Task A_transaction_that_is_not_committed_leaves_nothing()
     {
         await using var context = Create();

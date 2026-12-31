@@ -22,7 +22,7 @@ namespace EfTurso.Query.Internal;
 /// local connection. A Turso Cloud database has no user-defined functions, so they are written as the
 /// built-in aggregate over <c>CAST(operand AS REAL)</c> (decimals are stored as TEXT, the cast restores
 /// numeric semantics), the same approach the scalar <c>ef_*</c> helpers use in
-/// <see cref="TursoDecimalFunctionRewriter" />.
+/// <see cref="TursoDecimalFunctionRewriter" />. With exact decimals the functions exist, and stay.
 /// </remarks>
 public class TursoQuerySqlGenerator : SqliteQuerySqlGenerator
 {
@@ -34,6 +34,8 @@ public class TursoQuerySqlGenerator : SqliteQuerySqlGenerator
         ["ef_max"] = "MAX"
     };
 
+    private readonly bool _exactDecimals;
+
     /// <summary>
     /// This is an internal API that supports the EfTurso infrastructure and not
     /// subject to the same compatibility standards as public APIs.
@@ -43,10 +45,19 @@ public class TursoQuerySqlGenerator : SqliteQuerySqlGenerator
     {
     }
 
+    /// <summary>
+    /// This is an internal API that supports the EfTurso infrastructure and not
+    /// subject to the same compatibility standards as public APIs.
+    /// </summary>
+    public TursoQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies, bool exactDecimals)
+        : base(dependencies)
+        => _exactDecimals = exactDecimals;
+
     /// <inheritdoc />
     protected override Expression VisitSqlFunction(SqlFunctionExpression sqlFunctionExpression)
     {
-        if (AggregateFunctions.TryGetValue(sqlFunctionExpression.Name, out var builtIn)
+        if (!_exactDecimals
+            && AggregateFunctions.TryGetValue(sqlFunctionExpression.Name, out var builtIn)
             && sqlFunctionExpression.Arguments is { Count: 1 } arguments)
         {
             // An aggregate over DISTINCT operands arrives as DistinctExpression: the cast goes inside it.

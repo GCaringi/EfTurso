@@ -44,6 +44,7 @@ public static class TursoServiceCollectionExtensions
     /// <item><see cref="ITursoRelationalConnection"/> / <see cref="TursoRelationalConnection"/> instead of the Sqlite connection,</item>
     /// <item><see cref="TursoDatabaseCreator"/> instead of the Sqlite database creator,</item>
     /// <item><see cref="TursoModificationCommandBatchFactory"/>, which sends several rows of <c>SaveChanges</c> per request,</item>
+    /// <item><see cref="TursoCompiledQueryCacheKeyGenerator"/>, for the queries with exact decimals,</item>
     /// <item><see cref="TursoOptionsExtension"/> as the provider identifier.</item>
     /// </list>
     /// </remarks>
@@ -85,7 +86,11 @@ public static class TursoServiceCollectionExtensions
             .TryAdd<IUpdateSqlGenerator, SqliteUpdateSqlGenerator>()
             .TryAdd<ISqlExpressionFactory, SqliteSqlExpressionFactory>()
             .TryAdd<IRelationalParameterBasedSqlProcessorFactory, SqliteParameterBasedSqlProcessorFactory>()
-            .TryAddProviderSpecificServices(b => b.TryAddScoped<ITursoRelationalConnection, TursoRelationalConnection>())
+            .TryAdd<ICompiledQueryCacheKeyGenerator, TursoCompiledQueryCacheKeyGenerator>()
+            .TryAdd<ISingletonOptions, TursoSingletonOptions>(p => p.GetRequiredService<TursoSingletonOptions>())
+            .TryAddProviderSpecificServices(b => b
+                .TryAddSingleton<TursoSingletonOptions, TursoSingletonOptions>()
+                .TryAddScoped<ITursoRelationalConnection, TursoRelationalConnection>())
             .TryAddCoreServices();
 
         return services;
