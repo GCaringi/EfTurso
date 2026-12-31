@@ -124,6 +124,15 @@ public sealed class SqliteFileTests : IDisposable
     }
 
     [Fact]
+    public void ServerVersion_can_be_read_for_the_first_time_inside_a_transaction()
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        Assert.StartsWith("3.", connection.ServerVersion, StringComparison.Ordinal);
+        transaction.Commit();
+    }
+
+    [Fact]
     public void Only_a_new_file_gets_the_WAL_mode()
     {
         using (var connection = Open())

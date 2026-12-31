@@ -177,8 +177,7 @@ public sealed class TursoConnection : DbConnection
             EnsureOpen();
             if (_serverVersion is null)
             {
-                using var command = CreateCommand();
-                command.CommandText = "SELECT sqlite_version()";
+                using var command = new TursoCommand("SELECT sqlite_version()", this, CurrentTransaction);
                 _serverVersion = Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? string.Empty;
             }
 

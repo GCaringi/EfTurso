@@ -30,6 +30,16 @@ public class TursoDatabaseConnectionTests
     }
 
     [Fact]
+    public void ServerVersion_can_be_read_for_the_first_time_inside_a_transaction()
+    {
+        using var database = new TemporaryDatabase();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        Assert.StartsWith("3.", connection.ServerVersion, StringComparison.Ordinal);
+        transaction.Commit();
+    }
+
+    [Fact]
     public async Task GetSchema_describes_the_tables_of_a_file()
     {
         using var database = new TemporaryDatabase();
