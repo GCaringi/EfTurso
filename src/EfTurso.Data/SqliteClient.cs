@@ -31,10 +31,12 @@ internal sealed unsafe class SqliteClient : LocalClient
         _connection = ConnectionHandle.Open(path, mode);
         try
         {
-            fixed (byte* name = "regexp\0"u8)
-            {
-                Check(sqlite3_create_function_v2(Handle, name, 2, Utf8 | Deterministic, 0, &Regexp, null, null, 0));
-            }
+            Register("regexp\0"u8, 2, &Regexp);
+            Register("vector\0"u8, 1, &ToVector);
+            Register("vector32\0"u8, 1, &ToVector);
+            Register("vector_extract\0"u8, 1, &VectorToText);
+            Register("vector_distance_cos\0"u8, 2, &CosineDistance);
+            Register("vector_distance_l2\0"u8, 2, &EuclideanDistance);
 
             // A server enforces them, SQLite as it was compiled.
             Execute(foreignKeys ? "PRAGMA foreign_keys = ON" : "PRAGMA foreign_keys = OFF");
@@ -49,6 +51,15 @@ internal sealed unsafe class SqliteClient : LocalClient
         {
             _connection.Dispose();
             throw;
+        }
+    }
+
+    // The name ends with a zero.
+    private void Register(ReadOnlySpan<byte> name, int arguments, delegate* unmanaged[Cdecl]<nint, int, nint*, void> function)
+    {
+        fixed (byte* text = name)
+        {
+            Check(sqlite3_create_function_v2(Handle, text, arguments, Utf8 | Deterministic, 0, function, null, null, 0));
         }
     }
 
@@ -372,7 +383,7 @@ internal sealed unsafe class SqliteClient : LocalClient
         };
         if (message?.StartsWith("no such function: vector", StringComparison.OrdinalIgnoreCase) == true)
         {
-            message += ". SQLite has no vector functions: they need a libSQL server, such as Turso Cloud, or Turso Database";
+            message += ". A SQLite file only has vector, vector32, vector_extract, vector_distance_cos and vector_distance_l2";
         }
 
         return new TursoException($"SQLite error: {message ?? status.ToString(CultureInfo.InvariantCulture)}", code)
@@ -598,6 +609,83 @@ internal sealed unsafe class SqliteClient : LocalClient
             SetError(context, ex.Message);
         }
     }
+
+    // ---- the vector functions of libSQL
+
+    // The bytes belong to SQLite, and are good until the function returns.
+    private static ReadOnlySpan<byte> ReadVector(nint value)
+    {
+        switch (sqlite3_value_type(value))
+        {
+            case 3:
+                var text = sqlite3_value_text(value);
+                return SqliteVectors.Parse(new ReadOnlySpan<byte>(text, sqlite3_value_bytes(value)));
+
+            case 4:
+                var blob = sqlite3_value_blob(value);
+                var vector = new ReadOnlySpan<byte>(blob, sqlite3_value_bytes(value));
+                SqliteVectors.Check(vector);
+                return vector;
+
+            case var type:
+                var name = type switch { 1 => "INTEGER", 2 => "FLOAT", _ => "NULL" };
+                throw new FormatException($"vector: unexpected value type: got {name}, expected TEXT or BLOB");
+        }
+    }
+
+#pragma warning disable CA1031 // It becomes the error of the statement.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ToVector(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            SetResult(context, HranaValue.Blob(ReadVector(arguments[0]).ToArray()));
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void VectorToText(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            SetResult(context, HranaValue.Text(SqliteVectors.Format(ReadVector(arguments[0]))));
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void CosineDistance(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            sqlite3_result_double(context, SqliteVectors.Cosine(ReadVector(arguments[0]), ReadVector(arguments[1])));
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void EuclideanDistance(nint context, int count, nint* arguments)
+    {
+        try
+        {
+            sqlite3_result_double(context, SqliteVectors.Euclidean(ReadVector(arguments[0]), ReadVector(arguments[1])));
+        }
+        catch (Exception ex)
+        {
+            SetError(context, ex.Message);
+        }
+    }
+#pragma warning restore CA1031
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ShouldStop(nint state)

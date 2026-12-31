@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace EfTurso.FunctionalTests;
 
 /// <summary>
-/// Vectors (#281): a <c>float[]</c> in a column <c>F32_BLOB(n)</c> and the distances in LINQ. A SQLite file stores them, but has no
-/// functions for them.
+/// Vectors (#281): a <c>float[]</c> in a column <c>F32_BLOB(n)</c> and the distances in LINQ. On a SQLite
+/// file the functions are those of EfTurso.Data (#283).
 /// </summary>
 [Collection("Cloud")]
 [Trait("Category", "CloudSmoke")]
@@ -115,13 +115,6 @@ public class TursoVectorTests
         {
             var question = new[] { 1f, 0f, 0f };
             var nearest = context.Items.OrderBy(d => EF.Functions.VectorDistanceCosine(d.Embedding, question)).Select(d => d.Id);
-            if (TursoTestTarget.IsSqlite)
-            {
-                var error = await Assert.ThrowsAsync<TursoException>(() => nearest.ToListAsync());
-                Assert.Contains("SQLite has no vector functions", error.Message, StringComparison.Ordinal);
-                return;
-            }
-
             Assert.Equal([1, 2, 3, 4], await nearest.ToListAsync());
             Assert.Equal([1, 2], await nearest.Take(2).ToListAsync());
             Assert.Equal([1, 2], await context.Items.Where(d => EF.Functions.VectorDistanceCosine(question, d.Embedding) < 0.5)
@@ -154,12 +147,6 @@ public class TursoVectorTests
         {
             var question = new[] { 3f, 4f };
             var query = context.Items.OrderBy(d => d.Id).Select(d => (double?)EF.Functions.VectorDistanceL2(d.Summary, question));
-            if (TursoTestTarget.IsSqlite)
-            {
-                await Assert.ThrowsAsync<TursoException>(() => query.ToListAsync());
-                return;
-            }
-
             var distances = await query.Take(3).ToListAsync();
             Near([Math.Sqrt(38.25), 0], [distances[0]!.Value, distances[2]!.Value]);
             Assert.Null(distances[1]);
