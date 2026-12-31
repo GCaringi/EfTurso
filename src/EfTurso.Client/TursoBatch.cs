@@ -21,7 +21,7 @@ public sealed class TursoBatch : DbBatch
     private readonly TursoBatchCommandCollection _commands = new();
     private TursoConnection? _connection;
     private DbTransaction? _transaction;
-    private int _timeout = TursoCommand.DefaultCommandTimeout;
+    private int? _timeout;
 
     // The cancellation source of the execution in progress, if any. Cancel() fires it from another thread.
     private CancellationTokenSource? _execution;
@@ -63,7 +63,7 @@ public sealed class TursoBatch : DbBatch
     /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public override int Timeout
     {
-        get => _timeout;
+        get => _timeout ?? _connection?.DefaultTimeout ?? TursoCommand.DefaultCommandTimeout;
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
@@ -180,7 +180,7 @@ public sealed class TursoBatch : DbBatch
     }
 
     private TimeSpan Limit
-        => _timeout == 0 ? System.Threading.Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_timeout);
+        => Timeout is > 0 and var seconds ? TimeSpan.FromSeconds(seconds) : System.Threading.Timeout.InfiniteTimeSpan;
 
     // Checks everything that can be checked without a request (connection, transaction, statements, parameters) and
     // builds the statements, so a mistake fails before anything is sent.
@@ -205,7 +205,8 @@ public sealed class TursoBatch : DbBatch
             }
 
             command.RecordsAffectedValue = -1;
-            statements.Add(new HranaBatchStatement(command.CommandText, null, TursoCommand.BuildNamedArgs(command.Parameters), wantRows));
+            statements.Add(new HranaBatchStatement(
+                command.CommandText, null, TursoCommand.BuildNamedArgs(command.Parameters, connection.Formats), wantRows));
         }
 
         return (client, commands, statements);
@@ -258,6 +259,6 @@ public sealed class TursoBatch : DbBatch
 
         var affected = results.Sum(r => r.AffectedRowCount);
         var connectionToClose = (behavior & CommandBehavior.CloseConnection) != 0 ? connection : null;
-        return new TursoDataReader(sets, TursoCommand.ToInt32(affected), connectionToClose);
+        return new TursoDataReader(sets, TursoCommand.ToInt32(affected), connectionToClose, connection?.Formats);
     }
 }

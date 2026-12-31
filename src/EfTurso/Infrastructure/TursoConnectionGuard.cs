@@ -36,4 +36,23 @@ internal static class TursoConnectionGuard
                 $"The connection was created for another engine. {UseMethod} works with the connections of {ProviderEngine.Instance.GetType().Assembly.GetName().Name}.");
         }
     }
+
+    /// <summary>
+    /// Refuses the formats that EF Core does not know. It writes a <see cref="Guid"/> or a <see cref="DateTime"/> into the SQL
+    /// by itself, and translates the functions on dates, always for the default formats: with another one a query would not
+    /// find the values that a parameter wrote.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The connection string sets another format.</exception>
+    internal static void RequireDefaultFormats(DbConnection connection)
+    {
+        if (connection is TursoConnection { Formats: var formats } && formats != TursoFormats.Default)
+        {
+            var key = formats.Guid != TursoFormats.Default.Guid ? TursoConnectionStringBuilder.GuidFormatKey
+                : formats.DateTime != TursoFormats.Default.DateTime ? TursoConnectionStringBuilder.DateTimeFormatKey
+                : TursoConnectionStringBuilder.DateTimeKindKey;
+            throw new NotSupportedException(
+                $"'{key}' in the connection string is for ADO.NET only: the SQL of EF Core would not match the values. "
+                + "Remove it, and set a value converter on the property, for example HasConversion<byte[]>() for a Guid stored as a BLOB.");
+        }
+    }
 }

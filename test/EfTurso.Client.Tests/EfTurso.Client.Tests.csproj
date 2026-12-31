@@ -17,6 +17,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\TursoTestTarget.cs" Link="Shared\TursoTestTarget.cs" />
     <Compile Include="..\Shared\SchemaChecks.cs" Link="Shared\SchemaChecks.cs" />
+    <Compile Include="..\Shared\OptionChecks.cs" Link="Shared\OptionChecks.cs" />
     <Compile Include="..\Shared\NewStreamHandler.cs" Link="Shared\NewStreamHandler.cs" />
   </ItemGroup>
 

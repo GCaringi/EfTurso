@@ -50,6 +50,82 @@ public class TursoDatabaseContextTests
         }
     }
 
+    private sealed class Item
+    {
+        public Guid Id { get; set; }
+        public DateTime Day { get; set; }
+    }
+
+    private class Items(DbContextOptions options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Item>();
+    }
+
+    // A type of its own, because EF Core keeps one model for each type of context.
+    private sealed class BlobItems(DbContextOptions options) : Items(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Item>().Property(i => i.Id).HasConversion<byte[]>();
+    }
+
+    [Theory]
+    [InlineData("Guid Format=Blob", "Guid Format")]
+    [InlineData("DateTime Format=UnixSeconds", "DateTime Format")]
+    [InlineData("DateTime Kind=Utc", "DateTime Kind")]
+    public async Task A_format_that_EF_Core_does_not_know_is_refused(string option, string key)
+    {
+        await using var context = new Items(new DbContextOptionsBuilder().UseTursoDatabase($"Data Source=:memory:;{option}").Options);
+        Assert.Contains($"'{key}'", Assert.Throws<NotSupportedException>(() => context.Database.EnsureCreated()).Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<NotSupportedException>(() => context.Set<Item>().ToListAsync());
+
+        // An open connection of the application, and a string set later, are refused too.
+        await using var connection = new TursoDatabaseDataSource($"Data Source=:memory:;{option}").CreateConnection();
+        await connection.OpenAsync();
+        await using var second = new Items(new DbContextOptionsBuilder().UseTursoDatabase(connection).Options);
+        await Assert.ThrowsAsync<NotSupportedException>(() => second.Set<Item>().ToListAsync());
+        await using var third = new Items(new DbContextOptionsBuilder().UseTursoDatabase("Data Source=:memory:").Options);
+        third.Database.SetConnectionString($"Data Source=:memory:;{option}");
+        await Assert.ThrowsAsync<NotSupportedException>(() => third.Set<Item>().ToListAsync());
+    }
+
+    // What the message of the error suggests has to give the same bytes as the option.
+    [Fact]
+    public async Task A_converter_reads_what_ADO_NET_writes_with_Guid_Format_Blob()
+    {
+        using var database = new TemporaryDatabase();
+        var id = Guid.NewGuid();
+        await using var context = new BlobItems(new DbContextOptionsBuilder().UseTursoDatabase($"Data Source={database.FilePath}").Options);
+        await context.Database.EnsureCreatedAsync();
+        await using (var connection = new TursoDatabaseDataSource($"Data Source={database.FilePath};Guid Format=Blob").CreateConnection())
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO \"Item\" (\"Id\", \"Day\") VALUES (@id, '2026-12-31')";
+            command.Parameters.AddWithValue("@id", id);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        Assert.Equal(id, (await context.Set<Item>().SingleAsync(i => i.Id == id)).Id);
+    }
+
+    [Fact]
+    public async Task The_other_options_work_with_EF_Core()
+    {
+        using var database = new TemporaryDatabase();
+        await using (var context = new Items(new DbContextOptionsBuilder().UseTursoDatabase($"Data Source={database.FilePath};Default Timeout=30;Foreign Keys=False").Options))
+        {
+            await context.Database.EnsureCreatedAsync();
+            Assert.Equal(0, await context.Database.SqlQueryRaw<int>("SELECT foreign_keys AS Value FROM pragma_foreign_keys").SingleAsync());
+        }
+
+        await using var read = new Items(new DbContextOptionsBuilder().UseTursoDatabase($"Data Source={database.FilePath};Mode=ReadOnly").Options);
+        Assert.Empty(await read.Set<Item>().ToListAsync());
+        read.Add(new Item());
+        await Assert.ThrowsAsync<DbUpdateException>(() => read.SaveChangesAsync());
+        Assert.Contains("ReadOnly", Assert.Throws<InvalidOperationException>(() => read.Database.EnsureDeleted()).Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(database.FilePath));
+    }
+
     private static BlogContext Create(TemporaryDatabase database, Action<EfTurso.Database.Infrastructure.TursoDbContextOptionsBuilder>? options = null)
         => new(new DbContextOptionsBuilder<BlogContext>().UseTursoDatabase(database.ConnectionString, options).Options);
 

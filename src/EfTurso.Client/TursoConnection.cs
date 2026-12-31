@@ -85,6 +85,8 @@ public sealed class TursoConnection : DbConnection
 
             _connectionString = value;
             _parsed = null;
+            _formats = null;
+            _defaultTimeout = null;
         }
     }
 
@@ -100,7 +102,47 @@ public sealed class TursoConnection : DbConnection
         => LocalPath ?? (Uri.TryCreate(TryParse()?.Server, UriKind.Absolute, out var uri) ? uri.Host : string.Empty);
 
     /// <summary>The path of a local file or <c>:memory:</c>; <see langword="null"/> for a server.</summary>
-    internal string? LocalPath => TryParse()?.DataSource is { Length: > 0 } path ? path : null;
+    internal string? LocalPath
+    {
+        get
+        {
+            try
+            {
+                return Parsed.LocalPath;
+            }
+            catch (ArgumentException)
+            {
+                return null; // see TryParse
+            }
+        }
+    }
+
+    private TursoFormats? _formats;
+    private int? _defaultTimeout;
+
+    /// <summary>How the values are stored.</summary>
+    /// <exception cref="ArgumentException">The connection string is not valid.</exception>
+    internal TursoFormats Formats => _formats ??= Parsed.GetFormats();
+
+    /// <summary>Whether the connection string asks to only read a local file.</summary>
+    /// <exception cref="ArgumentException">The connection string is not valid.</exception>
+    internal bool IsReadOnly => Parsed.Mode == TursoOpenMode.ReadOnly;
+
+    /// <summary>The timeout of the commands without one of their own. A wrong value is reported by <see cref="Open"/>.</summary>
+    internal int DefaultTimeout
+    {
+        get
+        {
+            try
+            {
+                return _defaultTimeout ??= Parsed.DefaultTimeout ?? TursoCommand.DefaultCommandTimeout;
+            }
+            catch (ArgumentException)
+            {
+                return TursoCommand.DefaultCommandTimeout;
+            }
+        }
+    }
 
     /// <summary>The connection string parsed once and cached until <see cref="ConnectionString"/> changes.</summary>
     private TursoConnectionStringBuilder Parsed
@@ -239,6 +281,7 @@ public sealed class TursoConnection : DbConnection
     /// </summary>
     /// <exception cref="InvalidOperationException">The connection string has neither a <c>Server</c> nor a <c>Data Source</c>
     /// value, or it names a local file and this connection can only reach a server.</exception>
+    /// <exception cref="ArgumentException">A value of the connection string is wrong, or does not apply to the database.</exception>
     /// <exception cref="TursoException">The local file cannot be opened.</exception>
     public override void Open()
     {
@@ -247,10 +290,15 @@ public sealed class TursoConnection : DbConnection
             return;
         }
 
+        // A wrong option fails here, not at the first command that needs it.
         var builder = Parsed;
-        if (LocalPath is { } path)
+        builder.Validate();
+        _ = builder.DefaultTimeout;
+        _ = Formats;
+        var foreignKeys = builder.ForeignKeys;
+        if (builder.LocalPath is { } path)
         {
-            OpenLocal(builder, path);
+            OpenLocal(path, builder.Mode, foreignKeys);
             return;
         }
 
@@ -263,28 +311,25 @@ public sealed class TursoConnection : DbConnection
         }
 
         _client = _httpClient is { } provided
-            ? new HranaHttpClient(server, provided, builder.Token, builder.MaxResponseSize)
+            ? new HranaHttpClient(server, provided, builder.Token, builder.MaxResponseSize) { ForeignKeys = foreignKeys }
             : new HranaHttpClient(
                 server,
                 builder.Token,
                 builder.MaxResponseSize,
                 builder.ConnectionLifetime is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
-                builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null);
+                builder.ConnectTimeout is { } connect ? TimeSpan.FromSeconds(connect) : null)
+            {
+                ForeignKeys = foreignKeys,
+            };
         Streaming = streaming;
         SetState(ConnectionState.Open);
     }
 
-    private void OpenLocal(TursoConnectionStringBuilder builder, string path)
+    private void OpenLocal(string path, TursoOpenMode mode, bool foreignKeys)
     {
-        if (!string.IsNullOrEmpty(builder.Token))
-        {
-            throw new ArgumentException(
-                "The connection string has a local file and a token. For a server write 'Server' with its whole address, for a local file remove the token.");
-        }
-
         var engine = Engine ?? throw new InvalidOperationException(
             "This connection can only reach a server. To open a local file create it with TursoSqliteDataSource, of the package EfTurso.Data.");
-        _client = engine.Open(path);
+        _client = engine.Open(path, mode, foreignKeys);
         Streaming = false; // it is about the answers of a server
         SetState(ConnectionState.Open);
     }

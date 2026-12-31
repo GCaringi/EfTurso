@@ -17,13 +17,24 @@ internal sealed unsafe class TursoDatabaseClient : LocalClient
 
     private readonly TursoDatabaseHandle _connection;
 
-    public TursoDatabaseClient(string path)
+    public TursoDatabaseClient(string path, TursoOpenMode mode, bool foreignKeys)
     {
+        // The engine creates every file it opens.
+        if (mode is TursoOpenMode.ReadOnly or TursoOpenMode.ReadWrite && !File.Exists(path))
+        {
+            throw new TursoException($"{ErrorPrefix}cannot open '{path}': the file does not exist, and the mode is {mode}.", "SQLITE_CANTOPEN");
+        }
+
         _connection = TursoDatabaseHandle.Open(path);
         try
         {
             // Off on every new connection of this engine, which then accepts rows that refer to nothing.
-            Execute("PRAGMA foreign_keys=ON");
+            Execute(foreignKeys ? "PRAGMA foreign_keys=ON" : "PRAGMA foreign_keys=OFF");
+            if (mode == TursoOpenMode.ReadOnly)
+            {
+                // The connections of the process share one database, so only this one can be limited.
+                Execute("PRAGMA query_only=1");
+            }
         }
         catch
         {

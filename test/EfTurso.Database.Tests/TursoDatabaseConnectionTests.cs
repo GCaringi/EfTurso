@@ -37,6 +37,48 @@ public class TursoDatabaseConnectionTests
         await TestInfrastructure.SchemaChecks.RunAsync(connection, limited: true);
     }
 
+    private static TursoConnection OpenWith(string connectionString)
+    {
+        var connection = new TursoDatabaseDataSource(connectionString).CreateConnection();
+        connection.Open();
+        return connection;
+    }
+
+    [Fact]
+    public async Task The_options_of_the_connection_string_apply_to_a_file()
+    {
+        using var database = new TemporaryDatabase();
+        await TestInfrastructure.OptionChecks.RunAsync(options => OpenWith($"{database.ConnectionString};{options}"));
+
+        using var memory = OpenWith("Mode=Memory");
+        Assert.Equal(":memory:", memory.DataSource);
+        Assert.Equal(1L, memory.Scalar("SELECT 1"));
+    }
+
+    [Fact]
+    public void The_mode_decides_whether_a_file_is_created_and_written()
+    {
+        using var database = new TemporaryDatabase();
+        foreach (var mode in new[] { "ReadOnly", "ReadWrite" })
+        {
+            Assert.Equal("SQLITE_CANTOPEN", Assert.Throws<TursoException>(() => OpenWith($"{database.ConnectionString};Mode={mode}")).SqliteCode);
+            Assert.False(File.Exists(database.FilePath));
+        }
+
+        using var write = OpenWith($"{database.ConnectionString};Mode=ReadWriteCreate");
+        write.Run("CREATE TABLE t (v)");
+        using var read = OpenWith($"{database.ConnectionString};Mode=ReadOnly");
+        foreach (var sql in new[] { "INSERT INTO t VALUES (2)", "CREATE TABLE u (v)", "DROP TABLE t" })
+        {
+            Assert.Contains("query_only", Assert.Throws<TursoException>(() => read.Run(sql)).Message, StringComparison.Ordinal);
+        }
+
+        // The connections of the process share the file, and the others still write.
+        using var other = OpenWith($"{database.ConnectionString};Mode=ReadWrite");
+        Assert.Equal(1, other.Run("INSERT INTO t VALUES (1)"));
+        Assert.Equal(1L, read.Scalar("SELECT COUNT(*) FROM t"));
+    }
+
     [Fact]
     public void Values_come_back_as_they_were()
     {

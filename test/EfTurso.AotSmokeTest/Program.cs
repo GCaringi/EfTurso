@@ -127,7 +127,7 @@ static async Task CheckFileAsync(string engine, Func<string, DbDataSource> creat
     var folder = Directory.CreateTempSubdirectory("efturso-aot-");
     try
     {
-        await using var source = create($"Data Source={Path.Combine(folder.FullName, "app.db")}");
+        await using var source = create($"Data Source={Path.Combine(folder.FullName, "app.db")};Mode=ReadWriteCreate;Guid Format=Blob;DateTime Format=UnixSeconds");
         await using var file = await source.OpenConnectionAsync();
         await using var command = file.CreateCommand();
         command.CommandText = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Apple'), (2, 'Banana')";
@@ -137,6 +137,11 @@ static async Task CheckFileAsync(string engine, Func<string, DbDataSource> creat
         Check($"{engine}: REGEXP on a file", "Apple", await command.ExecuteScalarAsync());
         command.Parameters.Clear();
         Check($"{engine}: GetSchema on a file", 2, (await file.GetSchemaAsync("Columns", ["t"])).Rows.Count);
+        command.CommandText = "SELECT typeof(@id) || typeof(@day)";
+        Add(command, "@id", Guid.NewGuid());
+        Add(command, "@day", DateTime.UtcNow);
+        Check($"{engine}: formats of the connection string", "blobinteger", await command.ExecuteScalarAsync());
+        command.Parameters.Clear();
         command.CommandText = "INSERT INTO t VALUES (1, 'again')";
         try
         {

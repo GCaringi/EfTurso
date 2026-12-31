@@ -282,6 +282,9 @@ internal sealed class HranaHttpClient : ITursoClient
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
 
+    /// <summary>Whether each stream enforces the foreign keys (the default) or ignores them.</summary>
+    public bool ForeignKeys { get; init; } = true;
+
     private static int ValidateMaxResponseSize(int? value)
         => value is null ? DefaultMaxResponseSize
             : value > 0 ? value.Value
@@ -803,7 +806,7 @@ internal sealed class HranaHttpClient : ITursoClient
         ThrowIfBroken();
         added = new AddedRequests(ForeignKeys: _baton is null, Begin: _beginPending, AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
         return HranaRequestWriter.Write(
-            _baton, request, added.ForeignKeys, added.Begin, added.AutocommitCheck ? HranaTrailer.AutocommitCheck : HranaTrailer.Close);
+            _baton, request, added.ForeignKeys ? ForeignKeys : null, added.Begin, added.AutocommitCheck ? HranaTrailer.AutocommitCheck : HranaTrailer.Close);
     }
 
     private void ThrowIfBroken()
@@ -1866,7 +1869,7 @@ internal sealed class HranaHttpClient : ITursoClient
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(query.Sql);
         ThrowIfBroken();
-        return CreateMessage(HranaRequestWriter.WriteCursor(query), CursorUri);
+        return CreateMessage(HranaRequestWriter.WriteCursor(query, ForeignKeys), CursorUri);
     }
 
     private async Task<HranaCursor?> StartCursorAsync(

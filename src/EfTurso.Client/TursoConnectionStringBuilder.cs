@@ -10,7 +10,7 @@ namespace EfTurso.Client;
 /// </summary>
 /// <remarks>
 /// Values can be quoted (<c>Token="a;b"</c>) like in any ADO.NET connection string. Keys are case
-/// insensitive; <c>AuthToken</c> is a synonym of <c>Token</c>, and <c>Data Source</c> of <c>Server</c> when its value is the
+/// insensitive, and so are the spaces inside them; <c>AuthToken</c> is a synonym of <c>Token</c>, and <c>Data Source</c> of <c>Server</c> when its value is the
 /// address of a server. A connection string has only one of the two.
 /// Unknown keys throw <see cref="ArgumentException"/>, so a typo fails at once instead of running
 /// without authentication. <see cref="ToString"/> masks the token because builders end up in logs;
@@ -26,6 +26,20 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     internal const string ConnectionLifetimeKey = "ConnectionLifetime";
     internal const string ConnectTimeoutKey = "ConnectTimeout";
     internal const string StreamingKey = "Streaming";
+    internal const string ModeKey = "Mode";
+    internal const string DefaultTimeoutKey = "Default Timeout";
+    internal const string ForeignKeysKey = "Foreign Keys";
+    internal const string GuidFormatKey = "Guid Format";
+    internal const string DateTimeFormatKey = "DateTime Format";
+    internal const string DateTimeKindKey = "DateTime Kind";
+
+    private const string MemoryPath = ":memory:";
+
+    private static readonly string[] AllKeys =
+    [
+        ServerKey, DataSourceKey, TokenKey, DatabaseKey, MaxResponseSizeKey, ConnectionLifetimeKey, ConnectTimeoutKey, StreamingKey,
+        ModeKey, DefaultTimeoutKey, ForeignKeysKey, GuidFormatKey, DateTimeFormatKey, DateTimeKindKey,
+    ];
 
     private const string MaskedToken = "********";
 
@@ -145,11 +159,116 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     /// <exception cref="ArgumentException">The value is neither <c>true</c> nor <c>false</c>.</exception>
     public bool Streaming
     {
-        get => GetValue(StreamingKey) is { } text
-            && (bool.TryParse(text, out var value)
-                ? value
-                : throw new ArgumentException($"'{StreamingKey}' must be true or false, not '{text}'.", StreamingKey));
+        get => GetBool(StreamingKey, whenMissing: false);
         set => SetValue(StreamingKey, value ? "true" : null);
+    }
+
+    /// <summary>
+    /// How a local file is opened (default <see cref="TursoOpenMode.ReadWriteCreate"/>). It is refused with a server, where a
+    /// read-only token does the same.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not one of <see cref="TursoOpenMode"/>.</exception>
+    public TursoOpenMode Mode
+    {
+        get => GetEnum<TursoOpenMode>(ModeKey);
+        set => SetEnum(ModeKey, value);
+    }
+
+    /// <summary>
+    /// The timeout, in seconds, of the commands and batches that do not set their own (default
+    /// <see cref="TursoCommand.DefaultCommandTimeout"/>). <c>0</c> means no limit.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not a whole number of seconds, zero or more.</exception>
+    public int? DefaultTimeout
+    {
+        get => GetInt(DefaultTimeoutKey, allowZero: true);
+        set => SetValue(DefaultTimeoutKey, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Whether the foreign keys are enforced (default <see langword="true"/>).</summary>
+    /// <exception cref="ArgumentException">The value is neither <c>true</c> nor <c>false</c>.</exception>
+    public bool ForeignKeys
+    {
+        get => GetBool(ForeignKeysKey, whenMissing: true);
+        set => SetValue(ForeignKeysKey, value ? null : "false");
+    }
+
+    /// <summary>
+    /// How a <see cref="Guid"/> is stored (default <see cref="TursoGuidFormat.Text"/>). For ADO.NET only: EF Core refuses
+    /// another format, because its SQL would not match the values.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not one of <see cref="TursoGuidFormat"/>.</exception>
+    public TursoGuidFormat GuidFormat
+    {
+        get => GetEnum<TursoGuidFormat>(GuidFormatKey);
+        set => SetEnum(GuidFormatKey, value);
+    }
+
+    /// <summary>
+    /// How a <see cref="DateTime"/> and a <see cref="DateTimeOffset"/> are stored (default
+    /// <see cref="TursoDateTimeFormat.Text"/>). For ADO.NET only, like <see cref="GuidFormat"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not one of <see cref="TursoDateTimeFormat"/>.</exception>
+    public TursoDateTimeFormat DateTimeFormat
+    {
+        get => GetEnum<TursoDateTimeFormat>(DateTimeFormatKey);
+        set => SetEnum(DateTimeFormatKey, value);
+    }
+
+    /// <summary>
+    /// The kind of the dates in the database. With <see cref="System.DateTimeKind.Utc"/> or
+    /// <see cref="System.DateTimeKind.Local"/> a <see cref="DateTime"/> of the other kind is converted when it is written, and
+    /// every one read has this kind. With <see cref="System.DateTimeKind.Unspecified"/>, the default, the kind is not kept.
+    /// For ADO.NET only, like <see cref="GuidFormat"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not one of <see cref="System.DateTimeKind"/>.</exception>
+    public DateTimeKind DateTimeKind
+    {
+        get => GetEnum<DateTimeKind>(DateTimeKindKey);
+        set => SetEnum(DateTimeKindKey, value);
+    }
+
+    /// <summary>The path of a local file or <c>:memory:</c>; <see langword="null"/> for a server.</summary>
+    internal string? LocalPath
+        => DataSource is { Length: > 0 } path ? path
+            : string.IsNullOrEmpty(Server) && Mode == TursoOpenMode.Memory ? MemoryPath
+            : null;
+
+    internal TursoFormats GetFormats() => new(GuidFormat, DateTimeFormat, DateTimeKind);
+
+    /// <summary>Refuses the options that do not apply to the database.</summary>
+    /// <exception cref="ArgumentException">An option does not apply.</exception>
+    internal void Validate()
+    {
+        var mode = Mode; // also reports a wrong value
+        if (LocalPath is not { } path)
+        {
+            if (!string.IsNullOrEmpty(Server) && base.ContainsKey(ModeKey))
+            {
+                throw new ArgumentException(
+                    $"'{ModeKey}' is for a local file and the connection string has a server. To only read from a server use a read-only token.");
+            }
+
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(Token))
+        {
+            throw new ArgumentException(
+                "The connection string has a local file and a token. For a server write 'Server' with its whole address, for a local file remove the token.");
+        }
+
+        if (mode == TursoOpenMode.Memory && path != MemoryPath)
+        {
+            throw new ArgumentException(
+                $"'{ModeKey}=Memory' does not use a file and the connection string has '{path}'. Remove one of the two.");
+        }
+
+        if (mode is TursoOpenMode.ReadOnly or TursoOpenMode.ReadWrite && path == MemoryPath)
+        {
+            throw new ArgumentException(
+                $"'{ModeKey}={mode}' needs a database that exists, and one in memory is always new. Remove '{ModeKey}'.");
+        }
     }
 
     /// <inheritdoc />
@@ -205,6 +324,37 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
         return masked.ConnectionString;
     }
 
+    private bool GetBool(string key, bool whenMissing)
+        => GetValue(key) is not { } text ? whenMissing
+            : bool.TryParse(text, out var value) ? value
+            : throw new ArgumentException($"'{key}' must be true or false, not '{text}'.", key);
+
+    // Only the names: Enum.Parse takes numbers and lists too.
+    private T GetEnum<T>(string key)
+        where T : struct, Enum
+    {
+        if (GetValue(key) is not { } text)
+        {
+            return default;
+        }
+
+        var names = Enum.GetNames<T>();
+        return Array.FindIndex(names, n => n.Equals(text, StringComparison.OrdinalIgnoreCase)) is >= 0 and var index
+            ? Enum.Parse<T>(names[index])
+            : throw new ArgumentException($"'{key}' must be {string.Join(", ", names[..^1])} or {names[^1]}, not '{text}'.", key);
+    }
+
+    private void SetEnum<T>(string key, T value)
+        where T : struct, Enum
+    {
+        if (!Enum.IsDefined(value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), value, $"Not a value of '{key}'.");
+        }
+
+        SetValue(key, value.Equals(default(T)) ? null : value.ToString());
+    }
+
     private int? GetInt(string key, bool allowZero)
     {
         var text = GetValue(key);
@@ -242,49 +392,18 @@ public sealed class TursoConnectionStringBuilder : DbConnectionStringBuilder
     private static string Canonical(string keyword)
     {
         ArgumentNullException.ThrowIfNull(keyword);
-        var key = keyword.Trim();
-        if (key.Equals(ServerKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return ServerKey;
-        }
-
-        if (key.Equals(DataSourceKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return DataSourceKey;
-        }
-
-        if (key.Equals(TokenKey, StringComparison.OrdinalIgnoreCase) || key.Equals("AuthToken", StringComparison.OrdinalIgnoreCase))
+        var key = WithoutSpaces(keyword);
+        if (key.Equals("AuthToken", StringComparison.OrdinalIgnoreCase))
         {
             return TokenKey;
         }
 
-        if (key.Equals(DatabaseKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return DatabaseKey;
-        }
-
-        if (key.Equals(MaxResponseSizeKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return MaxResponseSizeKey;
-        }
-
-        if (key.Equals(ConnectionLifetimeKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return ConnectionLifetimeKey;
-        }
-
-        if (key.Equals(ConnectTimeoutKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return ConnectTimeoutKey;
-        }
-
-        if (key.Equals(StreamingKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return StreamingKey;
-        }
-
-        throw new ArgumentException(
-            $"Keyword not supported: '{keyword}'. Supported keywords are Server, Data Source, Token (AuthToken), Database, MaxResponseSize, ConnectionLifetime, ConnectTimeout and Streaming.",
-            nameof(keyword));
+        return Array.Find(AllKeys, k => WithoutSpaces(k).Equals(key, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException(
+                $"Keyword not supported: '{keyword}'. Supported keywords are {string.Join(", ", AllKeys)} and AuthToken.",
+                nameof(keyword));
     }
+
+    // Some keys have spaces and some do not, so both ways are accepted for all of them.
+    private static string WithoutSpaces(string keyword) => keyword.Replace(" ", string.Empty, StringComparison.Ordinal);
 }
