@@ -30,6 +30,14 @@ public class TursoDatabaseConnectionTests
     }
 
     [Fact]
+    public async Task GetSchema_describes_the_tables_of_a_file()
+    {
+        using var database = new TemporaryDatabase();
+        await using var connection = database.Open();
+        await TestInfrastructure.SchemaChecks.RunAsync(connection, limited: true);
+    }
+
+    [Fact]
     public void Values_come_back_as_they_were()
     {
         using var database = new TemporaryDatabase();
