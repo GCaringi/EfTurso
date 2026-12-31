@@ -39,6 +39,9 @@ public class TursoServiceParityTests(ITestOutputHelper output)
         typeof(TursoSingletonOptions).FullName!,
         "Microsoft.EntityFrameworkCore.Infrastructure.ISingletonOptions",
         "Microsoft.EntityFrameworkCore.Query.ICompiledQueryCacheKeyGenerator",
+        // Vectors (#281).
+        "Microsoft.EntityFrameworkCore.Storage.IRelationalTypeMappingSource",
+        "Microsoft.EntityFrameworkCore.Query.IMethodCallTranslatorProvider",
         // Several modification commands per request instead of one (#143).
         "Microsoft.EntityFrameworkCore.Update.IModificationCommandBatchFactory",
     ];

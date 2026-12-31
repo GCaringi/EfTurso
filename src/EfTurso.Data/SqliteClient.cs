@@ -370,6 +370,11 @@ internal sealed unsafe class SqliteClient : LocalClient
             26 => "SQLITE_NOTADB",
             _ => "SQLITE_ERROR",
         };
+        if (message?.StartsWith("no such function: vector", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            message += ". SQLite has no vector functions: they need a libSQL server, such as Turso Cloud, or Turso Database";
+        }
+
         return new TursoException($"SQLite error: {message ?? status.ToString(CultureInfo.InvariantCulture)}", code)
         {
             TransactionBusy = (status & 0xFF) == Busy,
