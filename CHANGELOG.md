@@ -18,6 +18,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `TursoException` (#270), the base type of `HranaException`: the error of a database wherever it is, with the SQLite code in `SqliteCode`. `HranaException` stays the error of a server, so a `catch` written for it works as before.
 
 ### Changed
+- **Breaking for existing data:** a `decimal` is stored in one form, the one of `Microsoft.Data.Sqlite`: `10m` and `10.00m` are both `10.0`, `1.50m` is `1.5` (#322). See the entry under "Fixed" for the reason. No digit is lost, but the zeros at the end do not come back. Values stored by an earlier version keep the old form, and `==` can stop finding them. Convert each `decimal` column once, for example in a migration with `migrationBuilder.Sql`:
+
+  ```sql
+  UPDATE "Products" SET "Price" = CASE
+      WHEN "Price" NOT LIKE '%.%' THEN "Price" || '.0'
+      WHEN rtrim("Price", '0') LIKE '%.' THEN rtrim("Price", '0') || '0'
+      ELSE rtrim("Price", '0') END
+  WHERE typeof("Price") = 'text';
+  ```
 - Reading a BLOB of 16 bytes as a `Guid` still fails with a `FormatException`, but the message now names `Guid Format=Blob` (#278).
 - `TursoCommand.Transaction` is a `TursoTransaction` (#276). Code that assigns a variable declared as `DbTransaction` to it needs a cast or `var`, and so does code that keeps the task of `ExecuteReaderAsync` as `Task<DbDataReader>`. A transaction of another provider is refused when it is assigned, not when the command runs. Code that only uses `DbConnection` and `DbCommand` does not change.
 - The `DbType` of a new `TursoParameter` is `String`, as after `ResetDbType`, instead of `AnsiString` (#276). It still has no effect on the value.
@@ -27,6 +36,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **Breaking:** the package `EfTurso.Data` is now `EfTurso.Client` (#270), and so is the namespace of `TursoConnection`, `TursoCommand`, `HranaException` and its other public types. Replace `using EfTurso.Data;` with `using EfTurso.Client;`, and a direct reference to the package `EfTurso.Data` with `EfTurso.Client`. `EfTurso` brings the new package with it. The name `EfTurso.Data` is now the package for local files (#271). Code that only calls `UseTurso` does not change.
 
 ### Fixed
+- `==`, `!=`, `Contains`, `Distinct` and `GroupBy` over `decimal` give the right rows (#322). The values are compared as texts, and the same number could be stored as `10`, `10.0` or `10.00`: `p.Price == 10m` did not find a price saved as `10m`, without an error. For existing data see "Changed".
 - `TursoConnection.ServerVersion` can be read for the first time inside a transaction (#314). It failed with an `InvalidOperationException`, unless it had been read before the transaction began.
 - A connection whose transaction could not be rolled back by `Dispose`, for example because the server did not answer, can be used again (#274). Its next commands failed with "The transaction stream was lost after a failed request".
 - Foreign keys are enforced on a server that runs Turso Database (#269). The engine leaves them off, so a row that referred to nothing was saved without an error and `ON DELETE CASCADE` did nothing. The provider now sends `PRAGMA foreign_keys=ON` at the head of the request that opens each stream, to every server: no extra round trip, and nothing changes on libSQL, which already enforces them. A `PRAGMA foreign_keys=OFF` of the application still works for the rest of its stream.

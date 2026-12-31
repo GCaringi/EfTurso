@@ -94,7 +94,7 @@ public class HranaRequestBodyTests
         { 0.1f, """{"type":"float","value":0.10000000149011612}""" },
         { double.MaxValue, """{"type":"float","value":1.7976931348623157E+308}""" },
         { double.Epsilon, """{"type":"float","value":5E-324}""" },
-        { 12.3400m, """{"type":"text","value":"12.3400"}""" },
+        { 12.3400m, """{"type":"text","value":"12.34"}""" },
         { "", """{"type":"text","value":""}""" },
         { "a+b/c=d 'x' <tag> & é 日本語", """{"type":"text","value":"a+b/c=d 'x' <tag> & é 日本語"}""" },
         { "\"q\" \\ \t\r\n \u0001 \u2028", """{"type":"text","value":"\"q\" \\ \t\r\n \u0001 \u2028"}""" },
