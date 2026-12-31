@@ -266,7 +266,7 @@ public class TursoLostStreamTests
     {
         var id = Guid.NewGuid().ToString("N");
         var (parent, child) = ("cfp_" + id, "cfc_" + id);
-        using var connection = new TursoConnection(TursoTestTarget.ConnectionString);
+        using var connection = new TursoConnection(TursoTestTarget.ClientConnectionString);
         connection.Open();
         Run(connection, null, $"CREATE TABLE {parent} (id INTEGER PRIMARY KEY)");
         Run(connection, null, $"CREATE TABLE {child} (id INTEGER PRIMARY KEY, p INTEGER REFERENCES {parent}(id) DEFERRABLE INITIALLY DEFERRED)");

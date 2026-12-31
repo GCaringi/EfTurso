@@ -201,7 +201,9 @@ internal sealed class HranaHttpClient : ITursoClient
         => CheckServerUrl(serverUrl, out var uri) is { } problem ? throw new ArgumentException(problem, nameof(serverUrl)) : uri;
 
     // What the dashboard and the CLI of Turso write: turso:// is for the databases of the new engine.
-    private static readonly string[] TursoSchemes = ["libsql://", "turso://"];
+    private const string TursoDatabaseScheme = "turso://";
+
+    private static readonly string[] TursoSchemes = ["libsql://", TursoDatabaseScheme];
 
     // The rules of ValidateServerUrl: what is wrong with the URL, or null when it can be used.
     private static string? CheckServerUrl(string? serverUrl, out Uri uri)
@@ -282,8 +284,14 @@ internal sealed class HranaHttpClient : ITursoClient
         _maxResponseSize = ValidateMaxResponseSize(maxResponseSize);
     }
 
-    /// <summary>Whether each stream enforces the foreign keys (the default) or ignores them.</summary>
-    public bool ForeignKeys { get; init; } = true;
+    /// <summary>
+    /// What a stream that can write says about the foreign keys: on, off, or nothing, which leaves the choice to the
+    /// server (the default). libSQL enforces them by itself, so nothing is sent to it (#330).
+    /// </summary>
+    public bool? ForeignKeys { get; set; }
+
+    /// <summary>Whether the address says that the server runs the new engine of Turso.</summary>
+    public static bool IsTursoDatabaseUrl(string serverUrl) => serverUrl.StartsWith(TursoDatabaseScheme, StringComparison.OrdinalIgnoreCase);
 
     private static int ValidateMaxResponseSize(int? value)
         => value is null ? DefaultMaxResponseSize
@@ -805,7 +813,7 @@ internal sealed class HranaHttpClient : ITursoClient
     {
         ThrowIfBroken();
         added = new AddedRequests(
-            ForeignKeys: _baton is null && NeedsForeignKeys(request),
+            ForeignKeys: ForeignKeys is not null && _baton is null && NeedsForeignKeys(request),
             Begin: _beginPending,
             AutocommitCheck: _keepStreamOpen && !EndsTransaction(request));
         return HranaRequestWriter.Write(
