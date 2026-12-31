@@ -4,7 +4,7 @@ using System.Text;
 namespace EfTurso.TestInfrastructure;
 
 /// <summary>
-/// Plays the part of the server for the statement every new stream starts with (<c>PRAGMA foreign_keys=ON</c>), so that
+/// Plays the part of the server for the statement a new stream that can write starts with (<c>PRAGMA foreign_keys=ON</c>), so that
 /// the simulated servers behind it only see, and only answer, what each test is about. The statement itself is tested
 /// in <c>TursoForeignKeysTests</c>, without this handler.
 /// </summary>

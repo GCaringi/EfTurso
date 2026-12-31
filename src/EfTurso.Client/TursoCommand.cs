@@ -352,10 +352,11 @@ public sealed class TursoCommand : DbCommand
             ?? ToReader(await ExecuteCoreAsync(wantRows: true, cancellationToken).ConfigureAwait(false), behavior);
     }
 
-    // Streaming=true (#145). Only for a query: a write must not depend on whether its rows are read to the end. And only
-    // outside a transaction, where a cursor would block the other commands (sqld) or lose the transaction (Turso Cloud).
+    // Streaming=true (#145). Only for a query: a write must not depend on whether its rows are read to the end,
+    // and a cursor does not turn the foreign keys on. And only outside a transaction, where a cursor would block the other
+    // commands (sqld) or lose the transaction (Turso Cloud).
     private bool CanStream
-        => Connection is { Streaming: true, CurrentTransaction: null } && SqlStatementSplitter.IsQuery(CommandText);
+        => Connection is { Streaming: true, CurrentTransaction: null } && !SqlStatementSplitter.NeedsForeignKeys(CommandText);
 
     // Null when the command cannot be streamed.
     private TursoDataReader? OpenCursor(CommandBehavior behavior)

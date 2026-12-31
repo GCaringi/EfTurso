@@ -5,7 +5,7 @@ namespace EfTurso.Client.Tests;
 
 /// <summary>
 /// The foreign keys are enforced on every server. libSQL does it by itself; the new engine of Turso leaves them off on
-/// each new stream, so the client turns them on in the same request that opens the stream.
+/// each new stream, so the client turns them on in the same request that opens the stream, unless it only reads (#327).
 /// </summary>
 public class TursoForeignKeysTests
 {
@@ -60,7 +60,7 @@ public class TursoForeignKeysTests
     }
 
     [Fact]
-    public void Every_request_outside_a_transaction_turns_them_on_and_the_result_is_the_one_of_the_statement()
+    public void Every_write_outside_a_transaction_turns_them_on_and_the_result_is_the_one_of_the_statement()
     {
         var server = new Server();
         using var connection = Open(server);
@@ -70,6 +70,39 @@ public class TursoForeignKeysTests
 
         Assert.Equal([Pragma, "DELETE FROM t", "close"], server.Requests[0]);
         Assert.Equal([Pragma, "DELETE FROM u", "close"], server.Requests[1]);
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM t", false)]
+    [InlineData("-- DELETE\nVALUES (1)", false)]
+    [InlineData("WITH a AS (SELECT 1) SELECT * FROM a", false)]
+    [InlineData("SELECT * FROM pragma_foreign_keys", true)]
+    [InlineData("PRAGMA foreign_keys", true)]
+    [InlineData("WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a", true)]
+    [InlineData("INSERT INTO t VALUES (1) RETURNING id", true)]
+    [InlineData("REPLACE INTO t VALUES (1)", true)]
+    [InlineData("DROP TABLE t", true)]
+    [InlineData("EXPLAIN SELECT 1", true)]
+    public void Only_a_request_that_reads_goes_without_them(string sql, bool sent)
+    {
+        var server = new Server();
+        using var connection = Open(server);
+
+        Assert.Equal(sent ? 1 : 0, Run(connection, sql)); // the result is still the one of the statement
+
+        Assert.Equal(sent ? [Pragma, sql, "close"] : [sql, "close"], server.Requests[0]);
+    }
+
+    [Fact]
+    public void A_transaction_that_begins_with_a_query_turns_them_on()
+    {
+        var server = new Server();
+        using var connection = Open(server);
+        using var transaction = (TursoTransaction)connection.BeginTransaction();
+
+        Run(connection, "SELECT 1", transaction);
+
+        Assert.Equal([Pragma, "BEGIN", "SELECT 1", "get_autocommit"], server.Requests[0]);
     }
 
     [Fact]
@@ -126,6 +159,10 @@ public class TursoForeignKeysTests
     [InlineData("script")]
     [InlineData("transaction")]
     [InlineData("immediate")]
+    [InlineData("returning")]
+    [InlineData("with")]
+    [InlineData("query and write")]
+    [InlineData("transaction after a query")]
     public async Task The_server_refuses_a_row_that_refers_to_nothing(string how)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -159,6 +196,39 @@ public class TursoForeignKeysTests
                             command.CommandText = orphan;
                             batch.BatchCommands.Add(command);
                             batch.ExecuteNonQuery();
+                        }
+
+                        break;
+                    case "query and write":
+                        using (var batch = connection.CreateBatch())
+                        {
+                            foreach (var sql in new[] { "SELECT 1", orphan })
+                            {
+                                var command = batch.CreateBatchCommand();
+                                command.CommandText = sql;
+                                batch.BatchCommands.Add(command);
+                            }
+
+                            batch.ExecuteNonQuery();
+                        }
+
+                        break;
+                    case "returning":
+                        using (var command = connection.CreateCommand())
+                        {
+                            command.CommandText = orphan + " RETURNING id";
+                            command.ExecuteScalar();
+                        }
+
+                        break;
+                    case "with":
+                        Run(connection, $"WITH a AS (SELECT 1 AS id, 99 AS p) INSERT INTO {child} SELECT id, p FROM a");
+                        break;
+                    case "transaction after a query":
+                        using (var transaction = (TursoTransaction)connection.BeginTransaction())
+                        {
+                            Run(connection, "SELECT 1", transaction); // reads no table, so a write of another test cannot lock it out
+                            Run(connection, orphan, transaction);
                         }
 
                         break;
