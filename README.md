@@ -218,7 +218,7 @@ await using var connection = await source.OpenConnectionAsync();
 - Errors are a `TursoException`, with the same codes in `SqliteCode`. `HranaException` is only for a server: catch `TursoException` in code that uses both.
 - SQLite works on the thread that calls it, so the asynchronous methods complete before they return, also when they wait for another writer.
 - `Regex.IsMatch` runs with the regular expressions of .NET. Turso Cloud uses PCRE2, which differs in a few details ([compatibility page](https://github.com/GCaringi/EfTurso/blob/master/docs/COMPATIBILITY.md#querying)).
-- The engine is plain SQLite. What libSQL adds, such as its [vector functions](#vectors), needs a server. A file has no connection pool: every `Open` opens it again.
+- The engine is plain SQLite. What libSQL adds needs a server, such as its vector indexes. The [vector functions](#vectors) for 32-bit numbers are there, written in C#. A file has no connection pool: every `Open` opens it again.
 - `Streaming`, the HTTP settings and [tracing](#tracing) are about a server and have no effect. A file together with `Server` or `Token` is refused.
 
 ### Functions written in C#
@@ -566,8 +566,8 @@ var nearest = await context.Documents
 
 | Method | SQL | libSQL | Turso Database | SQLite file |
 | --- | --- | --- | --- | --- |
-| `VectorDistanceCosine` | `vector_distance_cos` | Yes | Yes | No |
-| `VectorDistanceL2` | `vector_distance_l2` | Yes | Yes | No |
+| `VectorDistanceCosine` | `vector_distance_cos` | Yes | Yes | Yes |
+| `VectorDistanceL2` | `vector_distance_l2` | Yes | Yes | Yes |
 | `VectorDistanceDot` | `vector_distance_dot` | No | Yes, only in the package `EfTurso.Database` | No |
 
 - With `UseTursoDatabase` the methods need `using EfTurso.Database;`.
@@ -575,7 +575,7 @@ var nearest = await context.Documents
 - The distance to a `null` vector is NULL, which comes first in the order: add `Where(d => d.Embedding != null)`.
 - The query reads every row. Vector indexes have no LINQ method yet.
 - A subquery cannot order by a distance from a column of the outer query (`no such column`): SQLite has this limit for every expression. Use a join.
-- A SQLite file stores and reads vectors, but a query with a distance fails, with a message that says so.
+- On a SQLite file the functions are written in C#, with the bytes and the results of libSQL, so that tests need no server and the vectors can move between the two. SQL written by hand has `vector`, `vector32`, `vector_extract`, `vector_distance_cos` and `vector_distance_l2`, only for vectors of 32-bit numbers. They exist only in connections of this provider: another program that opens the file does not have them.
 - Adding a required vector column to a table that exists: `dotnet ef migrations add` writes an empty vector as the default value, which is refused when the migration runs. Put a vector of the right length there, or make the property nullable.
 - Without the column type a `float[]` is a JSON text, as in the Sqlite provider. The methods work on it too, but it is larger and nothing checks its length.
 
